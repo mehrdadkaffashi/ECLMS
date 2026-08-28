@@ -38,7 +38,17 @@ def _to_record(event: Event) -> AuditEventModel:
 
 class SqlAuditStore:
   async def append(self, event: Event) -> None:
+    """Record an event, skipping it if already recorded.
+
+    Delivery is at-least-once (the durable bus redelivers unacknowledged
+    messages), so an event whose row was flushed but whose acknowledgement was
+    lost would otherwise raise an IntegrityError on re-delivery. ``event_id``
+    is the primary key, which makes the append idempotent.
+    """
     async with unit_of_work() as session:
+      existing = await session.get(AuditEventModel, event.event_id)
+      if existing is not None:
+        return
       session.add(_to_record(event))
       await session.flush()
 

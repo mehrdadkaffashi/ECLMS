@@ -77,6 +77,11 @@ class Settings(BaseSettings):
   redis_url: str = 'redis://localhost:6379/0'
   redis_event_stream: str = 'eclms:events'
   redis_consumer_group: str = 'eclms:messages'
+  #: Per-worker consumer name. Must differ between replicas: two workers sharing
+  #: one consumer share a single pending-entries list, which defeats crash
+  #: recovery. Defaults to ``<hostname>-<pid>``; set explicitly for a stable
+  #: name in a fixed deployment.
+  redis_consumer_name: str = ''
 
   # API
   api_v1_prefix: str = '/api/v1'

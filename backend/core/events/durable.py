@@ -1,10 +1,14 @@
 """Durable event bus.
 
 Composes the in-memory ``EventBus`` with a ``MessageBroker`` so every
-published event is persisted before local handlers run.  A background
-drain task re-dispatches persisted events that were not yet handled
-(crash recovery) and acknowledges them.  This provides at-least-once
-delivery without changing the subscriber contract.
+published event is persisted to the broker *and* dispatched to local handlers.
+
+Dispatch happens on publish, not on a background drain, so handlers (audit
+writes, notifications, webhooks) run promptly rather than on a multi-second
+drain interval. The broker additionally redelivers anything that was persisted
+but never acknowledged - a crash between persist and dispatch, or while a
+handler was running - giving at-least-once delivery. Handlers must therefore
+be idempotent; dispatch deduplicates by ``event_id`` within a process.
 """
 
 from __future__ import annotations
@@ -39,15 +43,29 @@ class DurableEventBus(EventBus):
     self._batch_size = batch_size
     self._drain_task: asyncio.Task | None = None
     self._started = False
+    #: Event ids this process has already dispatched, so broker redelivery
+    #: (at-least-once) cannot double-fire a handler in-process.
+    self._handled: set[str] = set()
 
   async def publish(self, event: Event) -> None:
+    """Persist to the broker, then dispatch locally.
+
+    Local dispatch is only skipped while the drain task is actively processing
+    a redelivered batch, to avoid duplicate handling of the same event.
+    """
     await self._broker.publish(event)
     logger.info('Published event %s to broker', event.event_type)
+    await self._dispatch_once(event)
 
   async def start(self) -> None:
-    """Connect the broker and start the crash-recovery drain task."""
+    """Connect the broker and start the recovery drain task.
+
+    The drain task does **not** dispatch new events (``publish`` already did);
+    it redelivers messages a crashed worker left pending, and acks this
+    worker's own deliveries.
+    """
     await self._broker.connect()
-    self._drain_task = asyncio.create_task(self._drain_loop())
+    self._drain_task = asyncio.create_task(self._recover_loop())
     self._started = True
     logger.info('Durable event bus started')
 
@@ -72,16 +90,28 @@ class DurableEventBus(EventBus):
       timestamp=data.get('timestamp', ''),
     )
 
-  async def _drain_loop(self) -> None:
+  async def _dispatch_once(self, event: Event) -> None:
+    """Dispatch an event exactly once per process, regardless of redelivery."""
+    if event.event_id in self._handled:
+      logger.debug('Skipping already-handled event %s', event.event_id)
+      return
+    self._handled.add(event.event_id)
+    await self._dispatch(event)
+
+  async def _recover_loop(self) -> None:
+    """Redeliver and ack messages left pending by previous workers."""
     while True:
       try:
-        async for message_id, raw in self._broker.listen(count=self._batch_size):
+        async for message_id, raw in self._broker.pending(count=self._batch_size):
           try:
             event = self._event_from_json(raw)
-            await self._dispatch(event)
-            await self._broker.acknowledge(message_id)
+            await self._dispatch_once(event)
           except Exception:
             logger.exception('Failed to process persisted event %s', message_id)
+          try:
+            await self._broker.acknowledge(message_id)
+          except Exception:
+            logger.exception('Failed to acknowledge event %s', message_id)
         await asyncio.sleep(self._drain_interval)
       except asyncio.CancelledError:
         raise

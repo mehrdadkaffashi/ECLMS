@@ -71,6 +71,7 @@ def _build_event_bus(settings) -> DurableEventBus | EventBus:
       url=settings.redis_url,
       stream=settings.redis_event_stream,
       group=settings.redis_consumer_group,
+      consumer=settings.redis_consumer_name,
     )
     logger.info('Event transport: durable (Redis)')
     return DurableEventBus(broker)

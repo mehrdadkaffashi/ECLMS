@@ -25,3 +25,12 @@ class MessageBroker(ABC):
   @abstractmethod
   async def close(self) -> None:
     raise NotImplementedError
+
+  async def pending(self, count: int = 100):
+    """Yield messages presumably abandoned by a crashed consumer.
+
+    Default delivers nothing so simple in-memory brokers need not implement
+    crash recovery. ``listen`` is where new messages arrive.
+    """
+    return
+    yield  # pragma: no cover - generator prologue
