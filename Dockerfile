@@ -19,6 +19,10 @@ USER eclms
 
 EXPOSE 8000
 
-# Run schema migrations, then start uvicorn.  --proxy-headers honours the
-# X-Forwarded-* headers set by the TLS-terminating reverse proxy.
-CMD ["sh", "-c", "alembic upgrade head && uvicorn backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-server-header"]
+# NOTE: schema migrations do NOT run here. They are a one-shot job
+# (`migrate` service in docker-compose.yml) that runs before the API starts,
+# so N replicas never race `alembic upgrade head` against each other. The API
+# refuses to serve a schema it does not understand rather than silently drift
+# from it. Compose's `depends_on` health conditions handle start ordering.
+# --proxy-headers honours the X-Forwarded-* headers set by the reverse proxy.
+CMD ["sh", "-c", "uvicorn backend.main:app --host 0.0.0.0 --port 8000 --proxy-headers --no-server-header"]

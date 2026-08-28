@@ -47,6 +47,12 @@ def fresh_settings(monkeypatch, test_temp_roots):
 
   monkeypatch.setenv('ECLMS_DATABASE_URL', f'sqlite+aiosqlite:///{temp_root / "eclms.db"}')
   monkeypatch.setenv('ECLMS_STORAGE_ROOT', str(temp_root / 'storage'))
+  # Tests build the schema from ORM metadata at app startup. Production never
+  # does this - Alembic is the sole schema authority (roadmap item 8.5) - but
+  # stepping a fresh SQLite DB through all 17 migrations per test would double
+  # the suite runtime; schema-vs-migration agreement is checked by
+  # tests/test_migrations.py and the PostgreSQL CI job.
+  monkeypatch.setenv('ECLMS_AUTO_CREATE_SCHEMA', 'true')
   get_settings.cache_clear()
   try:
     yield

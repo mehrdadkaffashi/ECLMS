@@ -58,6 +58,12 @@ class Settings(BaseSettings):
   #: Recycled pooled connections after N seconds to avoid stale sockets
   #: from idle connections killed by the server or a firewall.
   database_pool_recycle: int = 3600
+  #: Test-only: build the schema from ORM metadata at startup. Production must
+  #: never set this - `alembic upgrade head` is the sole schema authority
+  #: (ADR-001, roadmap item 8.5). Running `create_all` alongside migrations
+  #: produced two model/migration divergences that are documented in the
+  #: migration files.
+  auto_create_schema: bool = False
 
   # Storage
   storage_root: str = './var/storage'

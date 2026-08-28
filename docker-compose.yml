@@ -33,6 +33,21 @@ services:
       timeout: 3s
       retries: 10
 
+  # One-shot schema migration. Runs to completion before the API starts, so
+  # N API replicas never race `alembic upgrade head` against each other.
+  # `docker compose run --rm migrate` re-runs it later.
+  migrate:
+    build: .
+    container_name: eclms-compose-migrate
+    restart: 'no'
+    environment:
+      ECLMS_ENVIRONMENT: ${ECLMS_ENVIRONMENT:-development}
+      ECLMS_DATABASE_URL: postgresql+asyncpg://${ECLMS_DB_USER:-eclms}:${ECLMS_DB_PASSWORD:-eclms}@db:5432/${ECLMS_DB_NAME:-eclms}
+    depends_on:
+      db:
+        condition: service_healthy
+    command: ['alembic', 'upgrade', 'head']
+
   api:
     build: .
     container_name: eclms-compose-api
@@ -70,6 +85,8 @@ services:
         condition: service_healthy
       keycloak:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     volumes:
       - eclms-compose-storage:/app/var/storage
     healthcheck:

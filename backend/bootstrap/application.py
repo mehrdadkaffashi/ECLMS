@@ -181,8 +181,16 @@ def create_app() -> FastAPI:
     init_database()
     db_ok = await check_database_health()
     if db_ok:
-      await create_schema()
-      await _seed_dev_admin(settings)
+      # Alembic is the sole schema authority in any deployed environment
+      # (ADR-001, roadmap item 8.5). Running Base.metadata.create_all alongside
+      # migrations produced two model/migration divergences documented in the
+      # migration files. Tests opt into a fast in-memory schema via
+      # ECLMS_AUTO_CREATE_SCHEMA; a deployment starts after `alembic upgrade
+      # head`.
+      runtime_settings = get_settings()
+      if runtime_settings.auto_create_schema:
+        await create_schema()
+      await _seed_dev_admin(runtime_settings)
     logger.info('Database health: %s', 'ok' if db_ok else 'unavailable')
     if isinstance(event_bus, DurableEventBus):
       await event_bus.start()
