@@ -10,11 +10,14 @@ concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 jobs:
   backend:
-    name: Backend (ruff + pytest)
+    name: Backend (ruff + pytest + coverage)
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
 
     steps:
       - name: Checkout
@@ -32,13 +35,23 @@ jobs:
       - name: Ruff
         run: ruff check backend infrastructure shared tests
 
-      - name: Pytest
+      # Coverage is gated by [tool.coverage.report] fail_under in pyproject.toml.
+      # It is a ratchet: raise it as coverage improves, never lower it.
+      - name: Pytest with coverage gate
         env:
           ECLMS_ENVIRONMENT: test
           ECLMS_JSON_LOGS: 'false'
           ECLMS_SCHEDULER_ENABLED: 'false'
           ECLMS_EVENT_TRANSPORT: memory
-        run: pytest tests/ -q --tb=short
+        run: pytest tests/ -q --tb=short --cov --cov-report=term --cov-report=xml
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          if-no-files-found: warn
 
   migrations:
     name: Migrations (PostgreSQL round-trip)
@@ -122,3 +135,133 @@ jobs:
 
       - name: Build (tsc -b && vite build)
         run: npm run build
+
+  audit:
+    name: Dependency audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install package and pip-audit
+        run: |
+          pip install -e "."
+          pip install pip-audit
+
+      # Advisory for now: backend dependencies use floating >= ranges, so a new
+      # upstream advisory would break unrelated PRs. Pinning is roadmap item 9.9;
+      # flip continue-on-error off once versions are pinned.
+      - name: pip-audit
+        continue-on-error: true
+        run: pip-audit --strict --desc
+
+      - name: npm audit
+        continue-on-error: true
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
+  codeql:
+    name: CodeQL (${{ matrix.language }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      security-events: write
+      actions: read
+
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [python, javascript-typescript]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@v3
+        with:
+          languages: ${{ matrix.language }}
+          queries: security-and-quality
+
+      - name: Analyze
+        uses: github/codeql-action/analyze@v3
+        with:
+          category: /language:${{ matrix.language }}
+
+  docker:
+    name: Docker build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Buildx
+        uses: docker/setup-buildx-action@v3
+
+      # Neither image was ever built in CI, so a broken Dockerfile shipped
+      # undetected.
+      - name: Build API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          load: true
+          tags: eclms-api:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Build proxy image (frontend + nginx)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./frontend
+          file: ./deploy/proxy/Dockerfile
+          push: false
+          load: true
+          tags: eclms-proxy:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Scan API image
+        uses: aquasecurity/trivy-action@0.28.0
+        continue-on-error: true
+        with:
+          image-ref: eclms-api:ci
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: '0'
+
+      - name: Validate compose files
+        run: |
+          docker compose -f docker-compose.yml config --quiet
+          # The production overlay must refuse to start without its secrets.
+          if docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+               --profile production config --quiet 2>/dev/null; then
+            echo "::error::production overlay accepted missing secrets"
+            exit 1
+          fi
+          echo "production overlay correctly requires its secrets"
+          ECLMS_JWT_SECRET=ci-only-secret-of-at-least-thirty-two-characters \
+          ECLMS_CORS_ORIGINS='["https://eclms.example"]' \
+          ECLMS_DB_PASSWORD=ci-db-password \
+          ECLMS_OIDC_CLIENT_SECRET=ci-oidc-secret \
+          ECLMS_KEYCLOAK_ADMIN_PASSWORD=ci-keycloak-password \
+          docker compose -f docker-compose.yml -f docker-compose.prod.yml \
+            --profile production config --quiet

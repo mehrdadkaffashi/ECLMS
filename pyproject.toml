@@ -26,12 +26,18 @@ dependencies = [
   "boto3>=1.34",
   "python-docx>=1.1",
   "reportlab>=4.0",
+  # Imported directly by contracts/application/export_service.py to crop the
+  # letterhead bands out of an uploaded Word template. It previously resolved
+  # only as a transitive dependency of reportlab, so a resolver change would
+  # have broken PDF export.
+  "pillow>=10.0",
 ]
 
 [project.optional-dependencies]
 dev = [
   "pytest>=8",
   "pytest-asyncio>=0.24",
+  "pytest-cov>=5",
   "httpx>=0.27",
   "ruff>=0.6",
   "aiosqlite>=0.20",
@@ -43,6 +49,35 @@ include = ["backend*", "shared*", "infrastructure*"]
 [tool.pytest.ini_options]
 testpaths = ["backend", "tests"]
 asyncio_mode = "auto"
+
+[tool.coverage.run]
+source = ["backend", "infrastructure", "shared"]
+branch = true
+omit = [
+  # Alembic migrations are verified by the CI round-trip job, not by unit tests.
+  "infrastructure/database/migrations/*",
+]
+
+[tool.coverage.report]
+# Branch coverage gate. Measured 2026-08-28 over 6,413 statements / 1,018
+# branches:
+#   before Phase 7 tests   78%   (231 tests)
+#   after  Phase 7 tests   84%   (311 tests)
+#
+# standards/Testing_Standards.md sets 80% as the floor and requires branch
+# coverage ("Cover branches, not just statements"); the standard is now met.
+# This is a ratchet: raise it as coverage improves, never lower it. The largest
+# remaining gaps are redis_broker.py (26%), infrastructure/email (0%, dead
+# code), storage/local.py (61%), and seed.py (44%).
+fail_under = 83
+show_missing = true
+skip_covered = false
+exclude_also = [
+  "if TYPE_CHECKING:",
+  "raise NotImplementedError",
+  "if __name__ == .__main__.:",
+  "@abstractmethod",
+]
 
 [tool.ruff]
 line-length = 120

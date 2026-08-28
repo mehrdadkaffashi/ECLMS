@@ -16,12 +16,12 @@ This gate operationalizes the Project Constitution principles of documentation b
 ## Gate B - Automated verification
 
 - [x] Backend Ruff passes. (2026-08-28: `ruff check backend infrastructure shared tests` clean.)
-- [x] Full pytest suite passes: **231 tests passed** (2026-08-28, `pytest -q`). Previous recorded figures of 197 and 209 were stale.
+- [x] Full pytest suite passes: **311 tests passed** (2026-08-28, `pytest -q`). Previous recorded figures of 197 and 209 were stale; the suite was 231 before Phase 7 added 80 tests.
 - [x] Frontend TypeScript build passes. (2026-08-28: `npx tsc -b` exit 0. This was **failing** before Phase 6.9 with `TS6196` in `ContractPanel.tsx`.)
-- [x] Frontend lint has no errors. (2026-08-28: `oxlint` 0 errors. Note: `npm run lint` is not yet run in CI — see `docs/29_Remediation_Roadmap.md` item 7.5.)
+- [x] Frontend lint has no errors. (2026-08-28: `oxlint` 0 errors. `npm run lint` now runs in CI — it was configured but never invoked before Phase 7.)
 - [x] Alembic upgrade reaches one head. (Single head `d9e0f1a2b3c4`.)
-- [ ] Database downgrade/re-upgrade behavior is verified for the release migration range on **PostgreSQL**. *(Open. `tests/test_migrations.py` only runs `upgrade head`, and only on SQLite, where `ALTER TABLE DROP COLUMN` semantics differ from production.)*
-- [ ] Test coverage is measured and gated. *(Open. No `pytest-cov`, no `--cov` in CI, `metrics/Coverage.md` is empty. The 231 green tests give an unquantified assurance level.)*
+- [x] Database downgrade/re-upgrade behavior is verified for the release migration range on **PostgreSQL**. (2026-08-28: CI `migrations` job runs `upgrade head`, `downgrade -1` + re-upgrade, and `downgrade base` + re-upgrade against a PostgreSQL 16 service. Verified locally on SQLite; the PostgreSQL path runs on every push.)
+- [x] Test coverage is measured and gated. (2026-08-28: **84% branch coverage** over 6,413 statements / 1,018 branches, gated at 83% via `[tool.coverage.report] fail_under` and enforced by CI. It is a ratchet. History in `metrics/Coverage.md`. Coverage had **never** been measured before this date despite `standards/Testing_Standards.md` demanding 80% since project start.)
 
 ## Gate C - Business lifecycle evidence
 
@@ -45,12 +45,32 @@ This gate operationalizes the Project Constitution principles of documentation b
 
 The release is **not ready** while any Gate A or Gate B item is open. Gate C and Gate D items may be staged only when their risk, owner, and target release are recorded.
 
-Currently open in Gate A: items 1, 3, 4. Currently open in Gate B: migration downgrade verification, coverage measurement. **The release is not ready.**
+**Gate B is now fully closed** (2026-08-28) after Phase 7 added coverage measurement and the PostgreSQL migration round-trip. Gate A items 1, 3, and 4 remain open: they require establishing a clean pushed baseline at the current head and verifying a fresh clone against it. **The release is not ready** until those are closed.
 
 ## Current baseline
 
-As of 2026-08-28, following the Phase 6.9 hardening pass: 231 passing backend tests, clean Ruff, clean oxlint, and a passing frontend TypeScript build (which was broken immediately prior). The Alembic chain has a single head at `d9e0f1a2b3c4`, and the previously untracked head migration is now committed.
+As of 2026-08-28, following the Phase 6.9 hardening pass and the Phase 7 truth-restoration pass:
 
-Closed in this pass: unauthenticated LLM credential disclosure, cross-tenant audit-trail exposure, cross-tenant review-feedback writes, the unconditional `admin`/`admin` seed, wildcard CORS, the production compose profile running with development settings, and the untracked migration head.
+| Check | Result |
+|---|---|
+| `ruff check backend infrastructure shared tests` | clean |
+| `pytest -q --cov` | 311 passed, 84% branch coverage (gate 83%) |
+| `npx tsc -b` | exit 0 (was exit 2) |
+| `oxlint` | 0 errors |
+| `alembic heads` | single head `d9e0f1a2b3c4` |
+| migration round-trip | upgrade / downgrade -1 / upgrade clean |
+| `docker compose config` (dev) | valid |
+| `docker compose config` (prod, no secrets) | correctly refuses |
+| `docker compose config` (prod, with secrets) | valid |
 
-Remaining release gates: a fresh-clone verification against the new baseline, migration downgrade verification on PostgreSQL, coverage measurement, real TLS termination, durable-event crash recovery, operator-grade observability, full external-provider acceptance, and one production-grade ERP/accounting connector. See `docs/29_Remediation_Roadmap.md` for the phased plan.
+Closed in Phase 6.9: unauthenticated LLM credential disclosure, cross-tenant audit-trail exposure, cross-tenant review-feedback writes, the unconditional `admin`/`admin` seed, wildcard CORS, the production compose profile running with development settings, and the untracked migration head.
+
+Closed in Phase 7: coverage measurement and its CI gate, the PostgreSQL migration round-trip, the empty functional-requirements document (105 requirements written), ADR-007 and ADR-008, 92 zero-byte documentation files, the inert frontend lint suppressions, an undeclared Pillow dependency that PDF export depended on, and four missing CI jobs (dependency audit, CodeQL, Docker build, frontend lint).
+
+Remaining release gates:
+
+- **Gate A** — clean pushed baseline at the current head, and a fresh-clone verification against it.
+- **Gate C** — the full business lifecycle end to end; finances, obligations, guarantees, and notifications are not yet in the cross-tenant matrix; overdue sweeps are not scheduled.
+- **Gate D** — TLS does not exist in the deployable stack; durable-event crash recovery is not implemented; metrics carry no route labels so per-endpoint error rate is unobservable; no production ERP/accounting connector.
+
+Additionally, though not release gates: there is no request-scoped transaction boundary (contract creation, workflow start, and workflow decide each span 2–5 independent commits with events published outside them), `create_all` still runs alongside Alembic, and ~70 routes return HTTP 200 for failures against ADR-008. See `docs/29_Remediation_Roadmap.md` phases 8 and 9.

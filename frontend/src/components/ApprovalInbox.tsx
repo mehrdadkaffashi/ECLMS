@@ -75,7 +75,8 @@ export default function ApprovalInbox({ headers, user, contracts, onOpenContract
     finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, []);
 
   const contractById = useMemo(() => new Map(contracts.map(contract => [contract.id, contract])), [contracts]);
   const rows = workflows.map(workflow => {

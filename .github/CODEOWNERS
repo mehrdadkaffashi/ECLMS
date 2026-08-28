@@ -1,0 +1,36 @@
+# Code owners for ECLMS.
+#
+# Referenced by branch protection to require review on the paths that carry the
+# most risk. Replace the placeholder handle with real GitHub teams or users;
+# a CODEOWNERS entry pointing at a non-existent account silently matches nobody.
+
+# Default owner for anything not matched below.
+*                                       @project-maintainer
+
+# Security-critical: authorization guards, settings validation, app bootstrap.
+/backend/api/security.py                @project-maintainer
+/backend/api/abac.py                    @project-maintainer
+/backend/api/middleware/                @project-maintainer
+/backend/config/settings.py             @project-maintainer
+/backend/bootstrap/application.py       @project-maintainer
+/backend/core/security/                 @project-maintainer
+
+# Schema authority. A migration merged without review can be unrecoverable.
+/infrastructure/database/migrations/     @project-maintainer
+/infrastructure/database/models/         @project-maintainer
+
+# Tenancy boundary: every repository must scope by organization (ADR-007).
+/infrastructure/database/repositories/   @project-maintainer
+
+# Deployment, secrets handling, and CI gates.
+/docker-compose.yml                     @project-maintainer
+/docker-compose.prod.yml                @project-maintainer
+/Dockerfile                             @project-maintainer
+/deploy/                                @project-maintainer
+/.github/                               @project-maintainer
+/.env.example                           @project-maintainer
+
+# Architectural decisions and the release gate.
+/architecture/ADR/                      @project-maintainer
+/quality/Release_Readiness.md           @project-maintainer
+/docs/29_Remediation_Roadmap.md         @project-maintainer

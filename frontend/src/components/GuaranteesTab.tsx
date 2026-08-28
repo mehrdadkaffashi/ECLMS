@@ -9,7 +9,8 @@ export default function GuaranteesTab({ headers, contracts }: Props) {
   const [form, setForm] = useState({ contract_id: '', guarantee_type: 'performance', direction: 'RECEIVED', amount: '', currency: 'IRR', issuer: '', beneficiary: '', serial_number: '', valid_from: '', expires_on: '' });
   const api = async (path: string, opts: RequestInit = {}) => { const res = await fetch(path, { ...opts, headers }); const data = await res.json(); if (!data.success) throw new Error(data.error?.message || 'Request failed'); return data.data; };
   const load = async () => { try { const all = await Promise.all(contracts.map(c => api(`/api/v1/contracts/${c.id}/guarantees`))); setItems(all.flatMap(x => x.items || [])); setWarnings((await api('/api/v1/contracts/guarantees/warnings?days=30')).items || []); } catch (e: any) { setError(e.message); } };
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [contracts.length]);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [contracts.length]);
   const create = async (e: React.FormEvent) => { e.preventDefault(); try { await api(`/api/v1/contracts/${form.contract_id}/guarantees`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, amount: Number(form.amount) }) }); setMsg('Guarantee registered'); setOpen(false); await load(); } catch (e: any) { setError(e.message); } };
   const title = (id: string) => contracts.find(c => c.id === id)?.title || id.slice(0, 8);
   const field = (key: keyof typeof form, label: string, type = 'text') => <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>{label}<input type={type} value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })} required style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '4px', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px' }} /></label>;

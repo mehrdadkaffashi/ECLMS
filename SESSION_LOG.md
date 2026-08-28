@@ -742,3 +742,107 @@ frontend: npx oxlint                             → 0 errors, 2 warnings
   deployable proxy is nginx on port 80.
 
 ---
+---
+## Session 2026-08-28 (continued) - Phase 7 Truth Restoration
+
+Closed the gap between what the documentation asserted and what the code does, and
+gave CI the ability to measure what the standards demand.
+
+### Findings that motivated the work
+
+1. **Coverage had never been measured.** `standards/Testing_Standards.md` demanded
+   80% since the project began; `pytest-cov` was not installed and
+   `metrics/Coverage.md` was a zero-byte file. First measurement: **78% branch
+   coverage** over 231 tests.
+2. **`export_service.py` (319 lines) had zero tests** despite five consecutive
+   `fix:` commits (3ca6170, 16826de, 33a7f84, cf1d331, 15e8db0). The rework cost of
+   the coverage gap was already on the record.
+3. **`rich_text.py` had zero tests** and is the server-side XSS boundary for
+   contract bodies - the frontend editor transmits raw `innerHTML`.
+4. **Pillow was an undeclared dependency.** `export_service.py` imports it
+   directly; it resolved only transitively through reportlab. Found because the new
+   export tests failed on a clean install.
+5. **Eight `eslint-disable-next-line` comments were inert** - the project uses
+   oxlint. Effects believed reviewed had never been linted.
+6. **`docs/11_Functional_Requirements.md` was 0 bytes** while 13 documents traced
+   to it and `docs/27_Traceability.md:122` declared no requirement may remain
+   unimplemented. 100 of 214 markdown files were empty.
+7. **CI never built either Docker image, never ran the frontend lint script, and
+   had no dependency or security scanning.**
+
+### Changes
+
+- `pyproject.toml`: `pytest-cov` added; `[tool.coverage.run]` with `branch = true`
+  and migrations excluded; `[tool.coverage.report] fail_under = 83` as a ratchet.
+  Pillow declared with the reason in a comment.
+- `tests/test_contract_rich_text.py` (47 tests) and `tests/test_contract_export.py`
+  (33 tests). Coverage 78% -> **84%**, suite 231 -> **311**.
+- `.github/workflows/ci.yml`: 2 jobs -> 6. Added coverage gate + artifact, a
+  `migrations` job with a real PostgreSQL 16 service running the full
+  upgrade/downgrade/re-upgrade cycle including `downgrade base`, frontend lint,
+  `pip-audit` + `npm audit`, CodeQL for Python and TypeScript, and a `docker` job
+  building both images with Trivy plus a compose check asserting the production
+  overlay refuses to start without its secrets.
+- `.github/dependabot.yml` for pip, npm, Actions, and Docker.
+- Frontend: `headers` in `App.tsx` is now `useMemo`'d on the token so its identity
+  is stable; the eight inert suppressions converted to `oxlint-disable`;
+  `AdminCenterTab` now lists `headers` as a real dependency. `.oxlintrc.json`
+  gained `jsx-a11y` and `typescript/no-explicit-any`, surfacing 168 tracked
+  warnings.
+- 92 zero-byte markdown files removed, plus the `agents/`, `prompts/`, `tools/`,
+  and `meetings/` directories. Six rewritten with real content: `docs/README.md`,
+  `architecture/README.md`, `standards/README.md`,
+  `quality/Definition_of_Done.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
+- `docs/11_Functional_Requirements.md`: 105 requirements (71 Implemented, 17
+  Partial, 17 Not implemented), each with its evidence or roadmap reference.
+- `architecture/ADR/ADR-008` - error envelope and HTTP status codes.
+- `metrics/Coverage.md` with the measured figure, history, and the remaining gaps.
+- `.opencode/skills/` - seven skills; `opencode.json` permissions;
+  `.github/CODEOWNERS`; `.github/pull_request_template.md`.
+- `quality/Release_Readiness.md` Gate B closed with pasted evidence; drift register
+  updated (32 -> 36 items, with each fixed item marked by the phase that fixed it).
+
+### Verification
+
+```
+ruff check backend infrastructure shared tests   -> All checks passed!
+pytest -q --cov                                  -> 311 passed, 84% branch (gate 83%)
+alembic upgrade head / downgrade -1 / upgrade    -> clean
+frontend: npx tsc -b                             -> exit 0
+frontend: npx oxlint                             -> 0 errors
+docker compose config (dev)                      -> exit 0
+docker compose config (prod, no secrets)         -> exit 1, correctly refuses
+docker compose config (prod, with secrets)       -> exit 0
+zero-byte markdown files remaining               -> 0
+```
+
+### Key Decisions
+
+- **The coverage gate is pinned at the measured number, not the aspirational one.**
+  It was set to 78 when that was the truth, then raised to 83 once the new tests
+  landed. Pinning it above reality would have made every unrelated PR red; pinning
+  it below reality would let coverage regress silently.
+- **Zero-byte files were deleted rather than filled.** 92 placeholder documents
+  presented a governance structure that did not exist. Anything genuinely planned
+  is now a numbered roadmap item. Six that other documents actively depended on
+  were written properly instead.
+- **The functional requirements were written backwards from the code.** Writing
+  aspirational requirements would have recreated the drift the phase exists to
+  remove. Every row states what is true today, with 17 rows honestly marked
+  `Not implemented`.
+- **`no-explicit-any` and `jsx-a11y` are warnings, not errors.** 168 warnings on
+  existing code would block every PR if they were errors. The count is now visible
+  and tracked; enforcement tightens in Phase 10 as the numbers come down.
+- **Dependency audit is advisory (`continue-on-error`).** All 18 backend
+  dependencies use floating `>=` ranges, so a new upstream advisory would break
+  unrelated PRs. It becomes blocking once versions are pinned (item 9.9).
+
+### Remaining Next Focus
+
+- Phase 8 (transactional integrity): request-scoped unit of work, transactional
+  outbox, durable-bus PEL reclaim, remove `create_all` from startup, and the
+  ADR-008 status-code migration across ~70 routes.
+- Gate A: establish a clean pushed baseline at the current head and verify a fresh
+  clone against it.
+- Restore TLS termination (item 9.4) - the `Caddyfile` remains dead configuration
+  and the deployable proxy is nginx on port 80.

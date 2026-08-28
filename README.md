@@ -93,16 +93,19 @@ See `.env.example` for every key and `DEPLOYMENT.md` for the full reference.
 ## Tests & Lint
 
 ```bash
-pytest              # 231 tests (backend modules + integration suite)
+pytest --cov        # 311 tests, 84% branch coverage (gated at 83%)
 ruff check .        # Python lint
 cd frontend && npm run lint && npm run build   # frontend lint + typecheck + build
 ```
 
-Coverage is not yet measured — see `docs/29_Remediation_Roadmap.md` item 7.4.
+The coverage gate in `pyproject.toml` is a ratchet — raise it as coverage
+improves, never lower it. History in `metrics/Coverage.md`. The frontend has no
+tests yet (`docs/29_Remediation_Roadmap.md` item 10.8).
 
-CI runs three jobs on every push (`.github/workflows/ci.yml`): backend
-(ruff + pytest), migrations (PostgreSQL upgrade/downgrade round-trip), and frontend
-(lint + typecheck + build).
+CI runs six jobs on every push (`.github/workflows/ci.yml`): backend
+(ruff + pytest + coverage gate), migrations (PostgreSQL upgrade/downgrade
+round-trip), frontend (lint + typecheck + build), dependency audit, CodeQL, and
+Docker build for both images.
 
 ## Project Layout
 
@@ -119,16 +122,26 @@ frontend/         React 19 + Vite SPA
 infrastructure/   Database, storage, messaging provider contracts
 shared/           Cross-cutting types and utilities
 deploy/           Keycloak realm, proxy config
-docs/             Specifications and design documents
+docs/             Specifications, requirements, and the remediation roadmap
 architecture/     ADRs, C4 model, sequence diagrams
+standards/        Coding, API, security, testing, localization standards
+quality/          Release gate and definition of done
+metrics/          Measured coverage
+.opencode/skills/ Project workflows encoded as agent skills
 ```
 
 ## Documentation
 
-- `DEPLOYMENT.md` — runtime topology, environment reference, operations
+- **`docs/29_Remediation_Roadmap.md`** — current completion assessment, the phased
+  plan, and the register of documentation-vs-code contradictions. **Start here.**
+- `docs/11_Functional_Requirements.md` — 105 requirements, each marked
+  Implemented / Partial / Not implemented with its evidence
+- `DEPLOYMENT.md` — runtime topology, environment reference, operations, and the
+  known security gaps
+- `CONTRIBUTING.md` — the non-negotiables and why each exists
+- `quality/Release_Readiness.md` — the release gate and its evidence rule
+- `quality/Definition_of_Done.md` — what "done" means here
+- `architecture/ADR/` — ADR-001 to ADR-008
+- `metrics/Coverage.md` — measured coverage and its history
 - `PROJECT_STATE.md` — phase-by-phase implementation status
-- `docs/29_Remediation_Roadmap.md` — current completion assessment, phased plan, and
-  the register of documentation-vs-code contradictions. **Start here.**
-- `SESSION_LOG.md` — detailed development history
-- `docs/` — module specifications and the product roadmap
-- `quality/Release_Readiness.md` — release gate checklist
+- `SESSION_LOG.md` — development history with decisions and verification output

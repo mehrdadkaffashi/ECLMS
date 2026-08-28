@@ -75,7 +75,8 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
     }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, []);
 
   const loadPayments = async (cid: string) => {
     try {

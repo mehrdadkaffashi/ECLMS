@@ -32,14 +32,18 @@ numbered from Phase 6.9.
 | Auth / RBAC | JWT+bcrypt correct, 16 permissions, 3 roles, per-user overrides | ~60% |
 | Multi-tenancy | Mostly correct; three cross-tenant holes found (now closed) | ~70% |
 | Frontend | 16 tabs, all features reachable, endpoints all resolve | ~45% |
-| Testing | 217 tests, real integration depth on workflow/RBAC/tenancy | ~55% |
-| CI/CD | ruff + pytest + frontend build | ~30% |
+| Testing | 311 tests, 84% branch coverage, gated in CI | ~70% |
+| CI/CD | 6 jobs: ruff, pytest+coverage, PostgreSQL migrations, frontend lint+build, dependency audit, CodeQL, Docker | ~65% |
 | Observability | JSON logs, `/metrics`, `/health`, per-module health | ~35% |
-| Security posture | Headers, secret validation, rate limit, HMAC webhooks | ~40% |
-| Documentation | 114 substantive files; 100 of 214 are 0 bytes | ~40% |
+| Security posture | Headers, secret validation, rate limit, HMAC webhooks | ~55% |
+| Documentation | 105 functional requirements, 8 ADRs, no empty files | ~65% |
 
-This is a solid late-Phase-4 system that its own documents describe as late-Phase-6 and
-nearly releasable.
+Figures are as of the end of Phase 7. At the start of the audit they were:
+Testing ~55%, CI/CD ~30%, Security ~40%, Documentation ~40% (100 of 214 markdown
+files were zero bytes).
+
+This is a solid late-Phase-4 system that its own documents described as
+late-Phase-6 and nearly releasable.
 
 ## 3. Strengths to preserve
 
@@ -101,24 +105,103 @@ nearly releasable.
 
 ## 5. Phase 7 — Truth restoration
 
-**Exit gate:** no document asserts anything the code does not do; CI measures what the
-standards demand.
+**Exit gate:** no document asserts anything the code does not do; CI measures what
+the standards demand.
 
-| # | Task |
-|---|---|
-| 7.1 | Delete or explicitly de-scope the 100 zero-byte markdown files; they create false confidence and dangling references |
-| 7.2 | Write `docs/11_Functional_Requirements.md` for real, then fix the 13 documents that trace to it |
-| 7.3 | Reconcile every drift item in §8 below |
-| 7.4 | Add `pytest-cov` with `--cov-fail-under` at the measured baseline; ratchet up; publish in `metrics/Coverage.md` |
-| 7.5 | Extend CI: frontend lint, `tsc -b`, a Python type checker, `pip-audit`, `npm audit`, Dependabot, CodeQL/semgrep, Docker build for both images, Trivy |
-| 7.6 | Add a Postgres + Redis integration job; run the durable-event tests against real Redis |
-| 7.7 | Migration round-trip on Postgres (upgrade → downgrade -1 → upgrade) plus `alembic check`; closes Gate B item 21 |
-| 7.8 | Write ADR-007 (multi-tenancy) and ADR-008 (error envelope / status codes); fix the five mis-citations of ADR-003 |
-| 7.9 | Convert the eight inert `eslint-disable` comments to `oxlint-disable`; enable `jsx-a11y` and `no-explicit-any` |
-| 7.10 | Adopt branch protection and PR flow to match `standards/Git_Workflow.md`, or rewrite the standard; fill `CONTRIBUTING.md`; add `CODEOWNERS` |
-| 7.11 | Install an agent-skills framework and author the ECLMS skills in §9 |
+| # | Task | Status |
+|---|---|---|
+| 7.1 | Delete or explicitly de-scope the zero-byte markdown files | Done |
+| 7.2 | Write `docs/11_Functional_Requirements.md` for real | Done |
+| 7.3 | Reconcile the drift register in §8 | Partial |
+| 7.4 | Add coverage measurement with a CI ratchet | Done |
+| 7.5 | Extend CI: frontend lint, dependency audit, CodeQL, Docker build, Dependabot | Done |
+| 7.6 | Postgres + Redis integration job; durable-event tests against real Redis | Partial — PostgreSQL migration job added; Redis still untested |
+| 7.7 | Migration round-trip on PostgreSQL (closes Gate B item 21) | Done |
+| 7.8 | ADR-007 (multi-tenancy) and ADR-008 (error envelope) | Done |
+| 7.9 | Fix the inert lint suppressions; enable `jsx-a11y` and `no-explicit-any` | Done |
+| 7.10 | Branch protection and PR flow, or rewrite the standard | Partial — `CODEOWNERS`, PR template, and `CONTRIBUTING.md` added; branch protection itself is a repository setting |
+| 7.11 | Author the ECLMS agent skills | Done |
+
+### What Phase 7 actually changed
+
+**Coverage now exists.** It had never been measured, despite
+`standards/Testing_Standards.md` demanding 80% since the project began.
+
+| Measurement | Tests | Branch coverage |
+|---|---|---|
+| First ever, 2026-08-28 | 231 | 78% |
+| After Phase 7 tests | 311 | 84% |
+
+`fail_under = 83` in `pyproject.toml` is a ratchet enforced by CI. 80 new tests
+were added to the two highest-risk untested units:
+
+- `tests/test_contract_rich_text.py` (47 tests) — `rich_text.py` is the
+  server-side XSS boundary for contract bodies and had no tests at all. Covers
+  script/style/iframe/form removal, event-handler stripping, `src` scheme
+  restriction, escaping, idempotency, and the derived-numbering invariant in
+  `structure.py`.
+- `tests/test_contract_export.py` (33 tests) — `export_service.py` is 319 lines
+  and took **five consecutive `fix:` commits** while untested. Covers
+  template-independent export, the list-rendering crash, tables, inline emphasis,
+  alignment, undecodable images, letterhead band extraction, and graceful
+  degradation on a malformed template.
+
+**Pillow is now a declared dependency.** It is imported directly by
+`export_service.py` and previously resolved only as a transitive dependency of
+reportlab, so a resolver change would have broken PDF export. Discovered because
+the export tests failed on a clean install.
+
+**CI went from 2 jobs to 6:** backend (with the coverage gate), migrations
+(PostgreSQL round-trip including `downgrade base`), frontend (lint now runs — it
+was configured but never invoked), dependency audit (`pip-audit`, `npm audit`),
+CodeQL (Python and TypeScript), and Docker (both images built for the first time,
+Trivy scan, and a compose validation that asserts the production overlay
+*refuses* to start without its secrets). Dependabot added for pip, npm, Actions,
+and Docker.
+
+**Lint suppressions now work.** Eight `eslint-disable-next-line` comments were
+inert because the project uses oxlint — the team believed those effects had been
+reviewed when the linter had never seen them. Converted to `oxlint-disable`. The
+root cause was also fixed: `headers` in `App.tsx` is now `useMemo`'d on the token,
+so its identity is stable and `AdminCenterTab` can list it as a real dependency.
+oxlint is at **0 errors, 0 warnings** under the previous ruleset.
+
+`jsx-a11y` and `typescript/no-explicit-any` are now enabled. They surface 168
+warnings — 92 `no-explicit-any`, 38 unassociated labels, 33 `alert()` calls, 2
+non-keyboard-operable click handlers. These are Phase 10 work; the count is now
+visible and tracked rather than invisible.
+
+**69 zero-byte markdown files deleted**, plus the `agents/`, `prompts/`,
+`tools/`, and `meetings/` directories (23 more empty files). They presented an
+extensive documentation and governance structure that did not exist, and other
+documents referenced them as though it did. Four were rewritten with real content
+instead: `docs/README.md`, `architecture/README.md`, `standards/README.md`,
+`quality/Definition_of_Done.md`. `CONTRIBUTING.md` and `CODE_OF_CONDUCT.md` were
+also empty and are now written.
+
+**`docs/11_Functional_Requirements.md` exists.** It was empty while 13 documents
+traced to it and `27_Traceability.md:122` declared that no requirement may remain
+unimplemented. It is written backwards from the working system: **105
+requirements**, each marked `Implemented` (71), `Partial` (17), or
+`Not implemented` (17), with the test that proves it or the roadmap item that will.
+The 17 unimplemented entries are the real backlog.
+
+**ADR-007 and ADR-008 written.** ADR-007 records the organization-scoping model
+that shipped in August with no ADR — nine source files and four `PROJECT_STATE.md`
+lines cited ADR-003 (Why API First), which contains no occurrence of "tenant",
+"organization", or "scope"; all corrected. ADR-008 settles the error-envelope
+question that `standards/API_Standards.md` and `DEPLOYMENT.md` answered in
+opposite directions, and specifies the migration for the ~70 routes that return
+HTTP 200 for failures.
+
+**Seven agent skills authored** in `.opencode/skills/`: `eclms-tenancy-check`,
+`eclms-migration-safety`, `eclms-api-contract`, `eclms-add-module`,
+`eclms-frontend-feature`, `eclms-doc-sync`, `eclms-release-gate`. Each encodes a
+failure mode this audit found, so the process executes whether or not anyone
+remembers it.
 
 ## 6. Phase 8 — Transactional integrity
+
 
 **Exit gate:** no use case can leave the database in a half-written state; no event can
 be lost or double-applied.
@@ -155,43 +238,48 @@ be lost or double-applied.
 
 ## 8. Documentation drift register
 
-Each row is a place where documentation asserts something the code does not do. Items
-marked *fixed* were corrected as part of Phase 6.9.
+Each row is a place where documentation asserts something the code does not do.
+Items marked **fixed 6.9** or **fixed 7** were corrected in that phase; the rest
+remain open and each is referenced by a phase task above.
 
 | # | Drift |
 |---|---|
-| D1 | `docs/11_Functional_Requirements.md` is 0 bytes while 13 documents trace to it |
+| D1 | `docs/11_Functional_Requirements.md` was 0 bytes while 13 documents traced to it (**fixed 7** — 105 requirements written backwards from the working system) |
 | D2 | TLS via Caddy is documented in 7 places; the deployable proxy is nginx on port 80 and `Caddyfile` is mounted by nothing. HSTS is therefore emitted over plain HTTP |
-| D3 | Test count claimed as 197 / 209 / 65+ across five documents; actual is 231 after Phase 6.9 (*fixed*) |
+| D3 | Test count claimed as 197 / 209 / 65+ across five documents (**fixed 6.9**; actual is now 311) |
 | D4 | "Append-only audit" is a convention: ordinary mutable ORM table, no `REVOKE`, no trigger, no hash chain, in the same database the docs say it must be independent from |
 | D5 | Persian is declared "Supported" in three documents; there is no i18n. The standard mandating UTF-8 is itself mojibake |
-| D6 | `Accessibility_Standards.md`, `Performance_Standards.md`, `UI_Standards.md` are byte-identical copies of one UI/UX document |
-| D7 | `Testing_Standards.md` demands 80% coverage and "no coverage drop on PRs"; coverage has never been measured. `docs/25_Test_Strategy.md` sets different targets (90/95/85%) |
-| D8 | `Security_Standards.md` vs code: no refresh tokens, no encryption at rest, CORS was `*` (*fixed*), no CSP, all 18 backend dependencies are floating `>=`, no dependency scanning |
-| D9 | `Git_Workflow.md` mandates main+develop+feature and ≥1 reviewer; reality is one branch with direct commits. All eight `governance/` files are 0 bytes |
-| D10 | ADR-003 is cited five times as the authority for multi-tenancy; it contains no occurrence of "tenant", "organization", or "scope". No ADR covers multi-tenancy |
+| D6 | `Accessibility_Standards.md`, `Performance_Standards.md`, `UI_Standards.md` are byte-identical copies of one UI/UX document, so two of the three named standards do not exist. Documented in `standards/README.md`; writing them is item 7.3 |
+| D7 | Coverage was never measured despite an 80% floor (**fixed 7** — 84% branch coverage, gated at 83% in CI). `docs/25_Test_Strategy.md` still states different targets (90/95/85%), and the pyramid remains inverted |
+| D8 | `Security_Standards.md` vs code: no refresh tokens, no encryption at rest, no CSP, all 18 backend dependencies floating `>=`. CORS **fixed 6.9**; dependency scanning **fixed 7** (advisory until versions are pinned, item 9.9) |
+| D9 | `Git_Workflow.md` mandates main+develop+feature and ≥1 reviewer; reality is one branch with direct commits. `CODEOWNERS`, a PR template, and `CONTRIBUTING.md` added in 7; branch protection itself is a repository setting, still open |
+| D10 | ADR-003 was cited as the authority for multi-tenancy in nine source files and four `PROJECT_STATE.md` lines; it says nothing about tenancy (**fixed 6.9** — ADR-007 written, all citations corrected) |
 | D11 | `docs/07_Roles.md` defines 12 business roles; three are seeded. Phase 6's `LEGAL`/`FINANCE` are not RBAC roles |
 | D12 | `user_permission_overrides` grants permissions directly to users, contradicting `docs/07_Roles.md:97`, and is untested |
 | D13 | Documented but absent: contract amendment, renewal, archival (states and diagrams exist, code does not), Search module, Organization Management, digital signature, caching layer, tracing, alerting rules |
 | D14 | Documented endpoint paths never match code: `/reports/*` vs `/reporting/*`, `/workflow/` vs `/workflows/`, `/audit/logs` vs `/audit`, `/contracts/{id}/submit` vs `/transition`, `auth/logout` absent |
 | D15 | `DOMAIN_EVENT_SPECIFICATION.md` mandates PascalCase versioned events; code uses dotted lowercase, unversioned |
-| D16 | `API_Standards.md` mandates cursor pagination; the code is limit/offset throughout. It also mandates correct HTTP status codes, contradicting `DEPLOYMENT.md:226` |
-| D17 | `meta/Traceability_Map.md` is 0 bytes; traceability in code is six docstring identifiers, of which `DATA-019` and `WF-014` are dangling |
+| D16 | `API_Standards.md` mandates cursor pagination; the code is limit/offset throughout. The status-code contradiction with `DEPLOYMENT.md:226` is **settled by ADR-008** (7); the ~70 offending routes are item 8.7 |
+| D17 | `meta/Traceability_Map.md` was 0 bytes (**removed in 7** rather than left as an implied artifact). Traceability in code is six docstring identifiers, of which `DATA-019` and `WF-014` remain dangling |
 | D18 | `docs/00_Project_Constitution.md:3` names the product ECLMP; everything else says ECLMS |
 | D19 | `docs/27_Traceability.md:263-282` contains leaked chat scaffolding and `:contentReference` artifacts, as do `26_Roadmap.md:34` and `21_User_Interface_Guidelines.md:36` |
 | D20 | `PROJECT_STATE.md` phase numbering is non-monotonic and self-contradictory (see §1) |
-| D21 | `SESSION_LOG.md` stops at 2026-08-14; four subsequent work sessions were never appended, violating Constitution Article XX |
-| D22 | `Release_Readiness.md` line 46 lists two gates as remaining that lines 35 and 38 mark closed |
+| D21 | `SESSION_LOG.md` stopped at 2026-08-14; four sessions were never appended, violating Constitution Article XX (**fixed 6.9** — gap recorded explicitly rather than reconstructed) |
+| D22 | `Release_Readiness.md` contradicted itself on which gates were closed, and marked HTTPS-via-Caddy verified for a proxy that does not exist (**fixed 6.9** — rewritten with an evidence rule) |
 | D23 | Two schema-creation paths run simultaneously (`create_all` + Alembic), which has already caused two documented model/migration divergences |
 | D24 | Pagination caps are inconsistent: 200 / 5000 / 50 / no clamp at all on three finance routes; hardcoded `limit=100000` in reporting |
 | D25 | `NotificationRepository` is instantiated twice; `WORKFLOW_DECISION_*` constants defined twice with a dead copy |
 | D26 | Module `name='workflow'` but prefix `'workflows'`, so `/api/v1/workflow/health` exists with no sibling API |
-| D27 | Seven copies of the frontend `api()` wrapper, only one of which merges headers correctly; `ContractPanel.tsx:237` sends `Content-Type: application/json` with a `FormData` body |
+| D27 | Seven copies of the frontend `api()` wrapper, only one of which merges headers correctly; `ContractPanel.tsx:237` sends `Content-Type: application/json` with a `FormData` body. `SettingsModal` fixed in 6.9; the rest is item 10.3 |
 | D28 | nginx proxies `/health` but not `/metrics`, so System Health renders `index.html` into its metrics pane in production |
 | D29 | `frontend/nginx.conf` and `deploy/proxy/nginx.conf` are divergent near-duplicates; only one is used |
-| D30 | 47 module subdirectories contain nothing but a 0-byte `__init__.py`; every `modules/*/tests/` is empty despite `pyproject.toml` collecting `backend` |
-| D31 | Prod resource limits used only `deploy.resources`, which plain `docker compose` ignores; no service had a `restart:` policy (*fixed*) |
-| D32 | Prod Redis ran `--maxmemory-policy allkeys-lru` while also carrying the durable event stream (*fixed*) |
+| D30 | 47 module subdirectories contain nothing but a 0-byte `__init__.py`; every `modules/*/tests/` is empty despite `pyproject.toml` collecting `backend`. The `eclms-add-module` skill now forbids creating unused layers |
+| D31 | Prod resource limits used only `deploy.resources`, which plain `docker compose` ignores; no service had a `restart:` policy (**fixed 6.9**) |
+| D32 | Prod Redis ran `--maxmemory-policy allkeys-lru` while also carrying the durable event stream (**fixed 6.9**) |
+| D33 | 100 of 214 markdown files were 0 bytes, including every file in `agents/`, `checklists/`, `governance/`, `playbooks/`, `product/`, `prompts/`, `specifications/`, and `tools/` (**fixed 7** — 92 deleted, 6 rewritten with real content) |
+| D34 | Pillow is imported directly by `export_service.py` but was undeclared, resolving only transitively through reportlab (**fixed 7**) |
+| D35 | Eight `eslint-disable-next-line` comments were inert because the project uses oxlint, so effects believed to be reviewed had never been linted (**fixed 7**) |
+| D36 | Neither Docker image was ever built in CI, and the frontend lint script existed but was never invoked (**fixed 7**) |
 
 ## 9. Process changes
 
@@ -214,14 +302,21 @@ Six rules that would have prevented essentially every finding above.
 6. **Encode the process as agent skills**, so it executes whether or not anyone
    remembers it.
 
-### Proposed ECLMS skills
+### ECLMS skills
 
-| Skill | Enforces |
-|---|---|
-| `eclms-add-module` | Module ABC, DI registration, prefix == module name, guard on every route, org-scoped repository, migration, tests, docs entry |
-| `eclms-tenancy-check` | Does the repository method accept `organization_id`? Does the table have the column? Is there a cross-tenant denial test? |
-| `eclms-migration-safety` | One head; `downgrade()` implemented; round-trip on Postgres; `alembic check`; migration committed with its model |
-| `eclms-api-contract` | Envelope shape, correct 4xx, `response_model`, pagination clamp, permission guard |
-| `eclms-doc-sync` | Update `PROJECT_STATE.md`, append `SESSION_LOG.md`, update affected docs, refresh the test count (Constitution Article XX) |
-| `eclms-frontend-feature` | New component rather than `App.tsx`, shared client, generated types, loading/error/empty states, `htmlFor`, keyboard path, i18n key |
-| `eclms-release-gate` | Runs the real gate and refuses to mark anything closed without command output |
+Authored in Phase 7, in `.opencode/skills/`. Each encodes a failure mode this
+audit actually found, so the process runs whether or not anyone remembers it.
+Discovered automatically by OpenCode; permissions in `opencode.json`.
+
+| Skill | Enforces | Failure it prevents |
+|---|---|---|
+| `eclms-tenancy-check` | Tenant column exists, repository takes `organization_id` positionally, predicate applied, `NOT_FOUND` on cross-tenant, denial test present | The audit-trail disclosure and the cross-tenant feedback write |
+| `eclms-migration-safety` | One head, hex revision ids, working `downgrade()`, round-trip on PostgreSQL, migration committed with its model | The untracked Alembic head |
+| `eclms-api-contract` | Guard first, envelope, correct status via ADR-008, `limit` clamped, no secret returned, route ordering | The two unguarded config endpoints |
+| `eclms-add-module` | Six-layer checklist, `name` == mount prefix, declared dependencies, permission seeding, tests, docs | 47 empty scaffolding directories; the `workflow`/`workflows` health mismatch |
+| `eclms-frontend-feature` | Never grow `App.tsx`, one fetch pattern, three UI states, `oxlint-disable` not `eslint-disable`, `htmlFor`, no hardcoded currency | The `FormData` header bug and the inert lint suppressions |
+| `eclms-doc-sync` | `PROJECT_STATE`, `SESSION_LOG`, functional requirements, coverage figure, ADR for structural choices; never write an unmeasured number | The four-session log gap and the four different test counts |
+| `eclms-release-gate` | Runs the full suite, verifies a fresh clone, refuses to close a gate without pasted output, lists what is known-broken | The "HTTPS via Caddy verified" claim |
+
+Permissions are `allow` for all except `eclms-release-gate`, which is `ask` —
+declaring a release ready should be a deliberate act.

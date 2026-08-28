@@ -570,5 +570,94 @@ Current blockers for release readiness (see `quality/Release_Readiness.md`):
   workflow decide each span 2–5 independent commits with events published outside them.
 - ERP/accounting connectors remain scaffolded/dry-run integrations.
 
-Next focus: Phase 7 (truth restoration — reconcile the 32-item documentation drift
-register, add coverage measurement, extend CI) then Phase 8 (transactional integrity).
+Next focus: Phase 7 (truth restoration — reconcile the 32-item drift register, add
+coverage measurement, extend CI) then Phase 8 (transactional integrity).
+
+### 🔄 Phase 7 — Truth restoration (2026-08-28)
+
+Closing the gap between what the documentation asserted and what the code does,
+and giving CI the ability to measure what the standards demand.
+
+**Coverage now exists.** It had never been measured, despite
+`standards/Testing_Standards.md` demanding 80% since the project began and
+`metrics/Coverage.md` being a zero-byte file.
+
+| Measurement | Tests | Branch coverage |
+|---|---|---|
+| First ever, 2026-08-28 | 231 | 78% |
+| After Phase 7 tests | 311 | 84% |
+
+`fail_under = 83` in `pyproject.toml` is a ratchet enforced by CI. 80 tests were
+added to the two highest-risk untested units:
+
+- `tests/test_contract_rich_text.py` (47) — `rich_text.py` is the server-side XSS
+  boundary for contract bodies and had no tests. Covers script/style/iframe/form
+  removal, event-handler stripping, `src` scheme restriction, HTML escaping,
+  idempotency, and the derived-numbering invariant in `structure.py`.
+- `tests/test_contract_export.py` (33) — `export_service.py` is 319 lines and took
+  **five consecutive `fix:` commits** while untested. Covers template-independent
+  export, the list-rendering crash, tables, inline emphasis, alignment,
+  undecodable images, letterhead band extraction, and graceful degradation on a
+  malformed template.
+
+**Pillow was an undeclared dependency.** `export_service.py` imports it directly
+to crop the letterhead bands; it resolved only transitively through reportlab, so
+a resolver change would have broken PDF export. Found because the new export tests
+failed on a clean install.
+
+**CI went from 2 jobs to 6:**
+
+| Job | Adds |
+|---|---|
+| backend | coverage gate + artifact upload |
+| migrations | PostgreSQL 16 service, `upgrade` → `downgrade -1` → `upgrade` → `downgrade base` → `upgrade` |
+| frontend | `npm run lint` now runs (it existed but was never invoked) |
+| audit | `pip-audit`, `npm audit` (advisory until dependencies are pinned) |
+| codeql | Python and TypeScript, `security-and-quality` queries |
+| docker | both images built for the first time, Trivy scan, and a compose check asserting the production overlay **refuses** to start without its secrets |
+
+Dependabot added for pip, npm, GitHub Actions, and Docker.
+
+**Lint suppressions now work.** Eight `eslint-disable-next-line` comments were
+inert because the project uses oxlint — effects believed to have been reviewed had
+never been linted. Converted to `oxlint-disable`, and the root cause fixed:
+`headers` in `App.tsx` is now `useMemo`'d on the token, so its identity is stable
+and `AdminCenterTab` lists it as a real dependency. `jsx-a11y` and
+`typescript/no-explicit-any` enabled, surfacing 168 tracked warnings (92 `any`, 38
+unassociated labels, 33 `alert()` calls) — Phase 10 work, now visible.
+
+**92 zero-byte markdown files removed**, including every file in `agents/`,
+`checklists/`, `governance/`, `playbooks/`, `product/`, `prompts/`,
+`specifications/`, `tools/`, and `meetings/`. They presented a documentation and
+governance structure that did not exist while other documents referenced them as
+though it did. Six were rewritten with real content: `docs/README.md`,
+`architecture/README.md`, `standards/README.md`, `quality/Definition_of_Done.md`,
+`CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
+
+**`docs/11_Functional_Requirements.md` exists.** It was empty while 13 documents
+traced to it and `docs/27_Traceability.md:122` declared that no requirement may
+remain unimplemented. Written backwards from the working system: **105
+requirements** — 71 `Implemented`, 17 `Partial`, 17 `Not implemented` — each with
+the test that proves it or the roadmap item that will. The 17 unimplemented
+entries are the real backlog.
+
+**ADR-007 and ADR-008 written.** ADR-007 records the organization-scoping model
+that shipped in August with no ADR. ADR-008 settles the error-envelope question
+that `standards/API_Standards.md` and `DEPLOYMENT.md` answered in opposite
+directions, and specifies the migration for the ~70 routes returning HTTP 200 for
+failures.
+
+**Seven agent skills authored** in `.opencode/skills/`, each encoding a failure
+mode this audit found: `eclms-tenancy-check`, `eclms-migration-safety`,
+`eclms-api-contract`, `eclms-add-module`, `eclms-frontend-feature`,
+`eclms-doc-sync`, `eclms-release-gate`. Also `CODEOWNERS`, a PR template with the
+verification checklist, and `opencode.json` permissions.
+
+**Gate B is now fully closed.** Coverage is measured and gated; the migration
+round-trip runs against PostgreSQL. Gate A items 1, 3, and 4 remain open — they
+need a clean pushed baseline at the current head and a fresh-clone verification
+against it.
+
+Next focus: Phase 8 (transactional integrity) — request-scoped unit of work,
+transactional outbox, durable-bus PEL reclaim, remove `create_all` from startup,
+and the ADR-008 status-code migration.

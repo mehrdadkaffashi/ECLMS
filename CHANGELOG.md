@@ -2,6 +2,82 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-28 — Phase 7: truth restoration
+
+Verification:
+
+- **Test coverage is now measured and gated.** It never had been, despite
+  `standards/Testing_Standards.md` demanding 80% since the project began and
+  `metrics/Coverage.md` being an empty file. First measurement was **78% branch
+  coverage**; after this pass it is **84%**, gated at 83% in CI as a ratchet.
+- **80 new tests** for the two highest-risk untested units. `rich_text.py` (47
+  tests) is the server-side XSS boundary for contract bodies and had none.
+  `export_service.py` (33 tests) is 319 lines and had taken **five consecutive
+  `fix:` commits** while untested — the rework cost of the coverage gap was
+  already on the record. Suite: 231 → **311**.
+- **Pillow was an undeclared dependency.** `export_service.py` imports it directly
+  to crop letterhead bands out of an uploaded Word template; it resolved only
+  transitively through reportlab, so a resolver change would have broken PDF
+  export. Found because the new tests failed on a clean install.
+
+CI, 2 jobs → 6:
+
+- Coverage gate and report artifact on the backend job.
+- New `migrations` job: a real PostgreSQL 16 service running
+  `upgrade head` → `downgrade -1` → re-upgrade → `downgrade base` → re-upgrade.
+  The suite runs on SQLite, where `ALTER TABLE DROP COLUMN` behaves differently,
+  so a green suite was never evidence that a downgrade worked. **Closes Gate B.**
+- Frontend lint now runs. `npm run lint` existed and was configured but was never
+  invoked by CI.
+- New `audit` job: `pip-audit` and `npm audit`, advisory until dependencies are
+  pinned (all 18 backend dependencies use floating `>=` ranges).
+- New `codeql` job for Python and TypeScript.
+- New `docker` job: both images built for the first time, Trivy scan, and a compose
+  check that asserts the production overlay **refuses** to start without its
+  secrets.
+- Dependabot for pip, npm, GitHub Actions, and Docker.
+
+Frontend:
+
+- **Eight `eslint-disable-next-line` comments were inert** because the project uses
+  oxlint — effects believed to have been reviewed had never been linted. Converted
+  to `oxlint-disable`, and the root cause fixed: `headers` in `App.tsx` is now
+  `useMemo`'d on the token so its identity is stable, letting `AdminCenterTab` list
+  it as a genuine dependency.
+- `jsx-a11y` and `typescript/no-explicit-any` enabled. 168 warnings surfaced (92
+  `any`, 38 unassociated labels, 33 `alert()` calls) — Phase 10 work, now counted
+  rather than invisible.
+
+Documentation:
+
+- **`docs/11_Functional_Requirements.md` exists.** It was empty while 13 documents
+  traced to it and `docs/27_Traceability.md` declared that no requirement may
+  remain unimplemented. Written backwards from the working system: **105
+  requirements** — 71 `Implemented`, 17 `Partial`, 17 `Not implemented` — each with
+  the test that proves it or the roadmap item that will.
+- **92 zero-byte markdown files removed**, including every file in `agents/`,
+  `checklists/`, `governance/`, `playbooks/`, `product/`, `prompts/`,
+  `specifications/`, `tools/`, and `meetings/`. They presented a documentation and
+  governance structure that did not exist while other documents referenced it as
+  though it did. Six were rewritten with real content instead: `docs/README.md`,
+  `architecture/README.md`, `standards/README.md`,
+  `quality/Definition_of_Done.md`, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`.
+- **ADR-008** settles the error-envelope question that `standards/API_Standards.md`
+  and `DEPLOYMENT.md` answered in opposite directions, and specifies the migration
+  for the ~70 routes that return HTTP 200 for failures.
+- `metrics/Coverage.md` records the measured figure, its history, and the remaining
+  gaps — roughly 4 points of the shortfall is dead code that should be deleted
+  rather than covered.
+
+Process:
+
+- **Seven agent skills** in `.opencode/skills/`, each encoding a failure mode this
+  audit found: `eclms-tenancy-check`, `eclms-migration-safety`,
+  `eclms-api-contract`, `eclms-add-module`, `eclms-frontend-feature`,
+  `eclms-doc-sync`, `eclms-release-gate`.
+- `CODEOWNERS` covering the security, schema, tenancy, and deployment paths; a PR
+  template carrying the verification checklist; `opencode.json` skill permissions.
+
 ## 2026-08-28 — Phase 6.9: security and integrity hardening
 
 Security fixes (each closes a defect found in a full-repository audit; see

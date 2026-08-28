@@ -32,7 +32,8 @@ export default function IntegrationsTab({ headers }: Props) {
     finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, []);
 
   const sync = async (id: string) => {
     setSyncing(id); setError(''); setMessage('');

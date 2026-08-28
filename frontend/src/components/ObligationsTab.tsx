@@ -59,7 +59,11 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
     }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [statusFilter]);
+  // `load` is recreated on every render, so listing it would loop. The real fix
+  // is a data-fetching layer with stable callbacks (roadmap item 10.4); until
+  // then the dependency is intentionally narrowed to the filter.
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [statusFilter]);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();

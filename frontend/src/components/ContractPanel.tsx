@@ -137,7 +137,8 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
     } catch (e: any) { setError(e.message); }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [contractId]);
+  // oxlint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, [contractId]);
 
   const startEdit = () => {
     if (!detail) return;

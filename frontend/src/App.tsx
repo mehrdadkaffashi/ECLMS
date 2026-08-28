@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { 
   Shield, FileText, GitBranch, Users, CheckCircle2, XCircle, 
   RefreshCw, LogOut, AlertCircle, Plus, UserPlus, Bell, Webhook, Activity,
@@ -167,7 +167,16 @@ export default function App() {
   const [whEvent, setWhEvent] = useState('*');
   const [whSecret, setWhSecret] = useState('');
 
-  const headers: Record<string, string> = token ? { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' };
+  // Memoized on the token so the object identity is stable across renders.
+  // Every child receives this and several use it as an effect dependency; an
+  // inline literal changed identity on every render, which is why those effects
+  // needed dependency suppressions.
+  const headers: Record<string, string> = useMemo(
+    (): Record<string, string> => (token
+      ? { 'Authorization': `Bearer ${token}`, 'Content-Type': 'application/json' }
+      : { 'Content-Type': 'application/json' }),
+    [token],
+  );
 
   // The fetch helpers are component-local and recreated on render. Re-running
   // this bootstrap effect for each helper identity would create request loops;
