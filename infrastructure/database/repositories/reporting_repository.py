@@ -21,14 +21,14 @@ from infrastructure.database.models.finances import (
 )
 from infrastructure.database.models.obligations import ObligationModel
 from infrastructure.database.models.workflow import WorkflowInstanceModel, WorkflowStepModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 class SqlReportingRepository:
   """Aggregate queries for contract/workflow/finance/obligation analytics."""
 
   async def contracts_by_state(self, *, organization_id: str) -> dict[str, int]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(ContractModel.state, func.count())
         .where(ContractModel.organization_id == organization_id)
@@ -37,14 +37,14 @@ class SqlReportingRepository:
       return {state: count for state, count in (await session.execute(stmt)).all()}
 
   async def contract_total(self, *, organization_id: str) -> int:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(func.count()).select_from(ContractModel).where(
         ContractModel.organization_id == organization_id
       )
       return (await session.scalar(stmt)) or 0
 
   async def contract_avg_lifecycle_days(self, *, organization_id: str) -> float | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(func.count())
         .select_from(ContractModel)
@@ -62,7 +62,7 @@ class SqlReportingRepository:
       return round(float(seconds) / 86400.0, 2)
 
   async def workflow_overview(self, *, organization_id: str) -> dict:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       # Total workflows scoped via the owning contract's org.
       total_stmt = (
         select(func.count())
@@ -110,7 +110,7 @@ class SqlReportingRepository:
       }
 
   async def obligation_overview(self, *, organization_id: str) -> dict:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       by_status_stmt = (
         select(ObligationModel.status, func.count())
         .where(ObligationModel.organization_id == organization_id)
@@ -143,7 +143,7 @@ class SqlReportingRepository:
       }
 
   async def finance_overview(self, *, organization_id: str) -> dict:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       total_value = (await session.scalar(
         select(func.coalesce(func.sum(FinancePaymentModel.amount), 0.0)).where(
           FinancePaymentModel.organization_id == organization_id,
@@ -214,7 +214,7 @@ class SqlReportingRepository:
         year += 1
         month = 1
 
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       contract_rows = (await session.execute(
         select(ContractModel.created_at).where(ContractModel.organization_id == organization_id)
       )).scalars().all()

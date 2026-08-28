@@ -24,7 +24,7 @@ from backend.modules.notifications.application.notification_service import (
   WebhookSubscription,
 )
 from infrastructure.database.models.integration import WebhookDeliveryModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 logger = logging.getLogger('eclms.integration')
 
@@ -132,7 +132,7 @@ class WebhookDeliveryService:
     from backend.core.utils import new_id
 
     delivery_id = new_id()
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(
         WebhookDeliveryModel(
           id=delivery_id,
@@ -145,5 +145,5 @@ class WebhookDeliveryService:
           delivered_at=utc_now(),
         )
       )
-      await session.commit()
+      await session.flush()
     return delivery_id

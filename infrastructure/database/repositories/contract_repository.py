@@ -17,7 +17,7 @@ from backend.core.utils import new_id
 from backend.modules.contracts.domain.contract import Contract
 from backend.modules.contracts.domain.structure import numbered_structure
 from infrastructure.database.models.contracts import ContractModel, ContractVersionModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 def _to_domain(model: ContractModel) -> Contract:
@@ -43,7 +43,7 @@ def _to_domain(model: ContractModel) -> Contract:
 
 class SqlContractRepository:
   async def get_by_id(self, contract_id: str) -> Contract | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       model = await session.get(ContractModel, contract_id)
       return _to_domain(model) if model else None
 
@@ -54,7 +54,7 @@ class SqlContractRepository:
     return contract
 
   async def save(self, contract: Contract) -> Contract:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       existing = await session.get(ContractModel, contract.id)
       if existing is None:
         session.add(
@@ -88,11 +88,11 @@ class SqlContractRepository:
         existing.effective_date = contract.effective_date
         existing.expiry_date = contract.expiry_date
         existing.updated_at = contract.updated_at
-      await session.commit()
+      await session.flush()
     return contract
 
   async def list_all(self, *, organization_id: str, limit: int = 100, offset: int = 0) -> list[Contract]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(ContractModel)
         .where(ContractModel.organization_id == organization_id)
@@ -104,7 +104,7 @@ class SqlContractRepository:
       return [_to_domain(m) for m in models]
 
   async def count(self, *, organization_id: str) -> int:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(ContractModel.id)
         .where(ContractModel.organization_id == organization_id)
@@ -117,7 +117,7 @@ class SqlContractRepository:
 
     Written in the same transaction as the parent contract save.
     """
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(ContractVersionModel.version_number).where(
         ContractVersionModel.contract_id == contract.id
       )
@@ -149,12 +149,12 @@ class SqlContractRepository:
         .where(ContractModel.id == contract.id)
         .values(current_version_id=version_id, updated_at=contract.updated_at)
       )
-      await session.commit()
+      await session.flush()
     contract.current_version_id = version_id
     return version_number
 
   async def list_versions(self, contract_id: str) -> list[dict]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(ContractVersionModel)
         .where(ContractVersionModel.contract_id == contract_id)

@@ -2,6 +2,11 @@
 
 Orchestrates contract creation and state transitions, publishing domain
 events so other modules can react without direct coupling.
+
+Use cases that write more than once wrap their work in ``unit_of_work`` so the
+whole aggregate lands or none of it does. Before this, ``create_contract``
+performed two independent commits and a failure between them left a contract
+row with ``current_version_id = NULL``.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ from backend.core.exceptions import NotFoundError, ValidationError
 from backend.core.utils import utc_now
 from backend.modules.contracts.domain.contract import Contract
 from backend.modules.contracts.domain.template import get_template, prepare_from_template
+from infrastructure.database import unit_of_work
 
 if TYPE_CHECKING:
   from backend.core.events import EventBus
@@ -56,20 +62,23 @@ class ContractService:
       owner_id=owner_id,
     )
     contract.tags = self._normalize_tags(tags)
-    await self._repository.save(contract)
-    await self._repository.create_version(contract, content=content, structure=structure)
-    await self._event_bus.publish(
-      Event(
-        event_type='contract.created',
-        source_module='contracts',
-        payload={
-          'contract_id': contract.id,
-          'reference_number': contract.reference_number,
-          'version': contract.current_version_id,
-        },
-        metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': owner_id, 'organization_id': organization_id},
+    # The contract row and its first version are one unit: a contract with no
+    # version is not a valid aggregate.
+    async with unit_of_work():
+      await self._repository.save(contract)
+      await self._repository.create_version(contract, content=content, structure=structure)
+      await self._event_bus.publish(
+        Event(
+          event_type='contract.created',
+          source_module='contracts',
+          payload={
+            'contract_id': contract.id,
+            'reference_number': contract.reference_number,
+            'version': contract.current_version_id,
+          },
+          metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': owner_id, 'organization_id': organization_id},
+        )
       )
-    )
     return contract
 
   async def create_from_template(
@@ -96,18 +105,21 @@ class ContractService:
       content, normalized_fields = prepare_from_template(template, field_values)
     except ValueError as exc:
       raise ValidationError(str(exc)) from exc
-    contract = await self.create_contract(
-      title=title,
-      reference_number=reference_number,
-      counterparty=counterparty,
-      organization_id=organization_id,
-      owner_id=owner_id,
-      tags=tags,
-      content=content,
-    )
-    contract.template_key = template.key
-    contract.template_fields = normalized_fields
-    await self._repository.save(contract)
+    # One transaction spanning creation and provenance, so `contract.created`
+    # is not observable before `template_key` is persisted.
+    async with unit_of_work():
+      contract = await self.create_contract(
+        title=title,
+        reference_number=reference_number,
+        counterparty=counterparty,
+        organization_id=organization_id,
+        owner_id=owner_id,
+        tags=tags,
+        content=content,
+      )
+      contract.template_key = template.key
+      contract.template_fields = normalized_fields
+      await self._repository.save(contract)
     return contract
 
   async def update_contract(
@@ -133,31 +145,33 @@ class ContractService:
     if tags is not None:
       contract.tags = self._normalize_tags(tags)
     contract.updated_at = utc_now()
-    await self._repository.save(contract)
-    await self._repository.create_version(contract, content=content, structure=structure)
-    await self._event_bus.publish(
-      Event(
-        event_type='contract.updated',
-        source_module='contracts',
-        payload={'contract_id': contract.id, 'version': contract.current_version_id},
-        metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': contract.owner_id, 'organization_id': organization_id},
+    async with unit_of_work():
+      await self._repository.save(contract)
+      await self._repository.create_version(contract, content=content, structure=structure)
+      await self._event_bus.publish(
+        Event(
+          event_type='contract.updated',
+          source_module='contracts',
+          payload={'contract_id': contract.id, 'version': contract.current_version_id},
+          metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': contract.owner_id, 'organization_id': organization_id},
+        )
       )
-    )
     return contract
 
   async def transition(self, contract_id: str, new_state: str, *, organization_id: str) -> Contract:
     contract = await self._require_scoped(contract_id, organization_id)
     previous = contract.state
     contract.transition_to(new_state)
-    await self._repository.save(contract)
-    await self._event_bus.publish(
-      Event(
-        event_type='contract.state_changed',
-        source_module='contracts',
-        payload={'contract_id': contract.id, 'from': previous, 'to': contract.state},
-        metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': contract.owner_id, 'organization_id': organization_id},
+    async with unit_of_work():
+      await self._repository.save(contract)
+      await self._event_bus.publish(
+        Event(
+          event_type='contract.state_changed',
+          source_module='contracts',
+          payload={'contract_id': contract.id, 'from': previous, 'to': contract.state},
+          metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': contract.owner_id, 'organization_id': organization_id},
+        )
       )
-    )
     return contract
 
   async def get_contract(self, contract_id: str, *, organization_id: str) -> Contract:

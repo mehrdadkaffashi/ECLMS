@@ -19,7 +19,7 @@ from infrastructure.database.models.identity import (
   UserRoleModel,
 )
 from infrastructure.database.models.user_permission_overrides import UserPermissionOverrideModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 def _to_domain(model: UserModel) -> User:
@@ -40,25 +40,25 @@ def _to_domain(model: UserModel) -> User:
 
 class SqlUserRepository:
   async def get_by_username(self, username: str) -> User | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(UserModel).where(UserModel.username == username).options(selectinload(UserModel.roles))
       model = (await session.execute(stmt)).scalar_one_or_none()
       return _to_domain(model) if model else None
 
   async def get_by_id(self, user_id: str) -> User | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(UserModel).where(UserModel.id == user_id).options(selectinload(UserModel.roles))
       model = (await session.execute(stmt)).scalar_one_or_none()
       return _to_domain(model) if model else None
 
   async def get_by_email(self, email: str) -> User | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(UserModel).where(UserModel.email == email).options(selectinload(UserModel.roles))
       model = (await session.execute(stmt)).scalar_one_or_none()
       return _to_domain(model) if model else None
 
   async def save(self, user: User) -> User:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       existing = await session.get(UserModel, user.id)
       if existing is None:
         session.add(
@@ -82,11 +82,11 @@ class SqlUserRepository:
         existing.password_hash = user.password_hash
         existing.is_active = user.is_active
         existing.updated_at = user.updated_at
-      await session.commit()
+      await session.flush()
     return user
 
   async def list_all(self, *, organization_id: str, limit: int = 100, offset: int = 0) -> list[User]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(UserModel)
         .where(UserModel.organization_id == organization_id)
@@ -99,7 +99,7 @@ class SqlUserRepository:
 
   async def list_by_role_in_org(self, organization_id: str, role: str) -> list[User]:
     """Return active users in an organization that hold the given role."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(UserModel)
         .join(UserRoleModel, UserRoleModel.user_id == UserModel.id)
@@ -115,31 +115,31 @@ class SqlUserRepository:
       return [_to_domain(m) for m in models]
 
   async def assign_role(self, user_id: str, role_id: str) -> None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       link = UserRoleModel(user_id=user_id, role_id=role_id)
       session.add(link)
-      await session.commit()
+      await session.flush()
 
   async def list_roles(self) -> list[dict]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(RoleModel).order_by(RoleModel.name)
       models = (await session.execute(stmt)).scalars().all()
       return [{'id': r.id, 'name': r.name, 'description': r.description} for r in models]
 
   async def list_permissions(self) -> list[dict]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(PermissionModel).order_by(PermissionModel.code)
       models = (await session.execute(stmt)).scalars().all()
       return [{'id': p.id, 'code': p.code, 'description': p.description} for p in models]
 
   async def role_permissions(self, role_name: str) -> set[str]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(RoleModel).where(RoleModel.name == role_name).options(selectinload(RoleModel.permissions))
       role = (await session.execute(stmt)).scalar_one_or_none()
       return {permission.code for permission in role.permissions} if role else set()
 
   async def replace_role_permissions(self, role_name: str, permissions: set[str]) -> bool:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       role = (await session.execute(select(RoleModel).where(RoleModel.name == role_name))).scalar_one_or_none()
       if role is None:
         return False
@@ -147,11 +147,11 @@ class SqlUserRepository:
       valid = (await session.execute(select(PermissionModel).where(PermissionModel.code.in_(permissions)))).scalars().all()
       for permission in valid:
         session.add(RolePermissionModel(role_id=role.id, permission_id=permission.id))
-      await session.commit()
+      await session.flush()
       return True
 
   async def get_role_by_name(self, name: str) -> dict | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(RoleModel).where(RoleModel.name == name)
       model = (await session.execute(stmt)).scalar_one_or_none()
       if model is None:
@@ -160,7 +160,7 @@ class SqlUserRepository:
 
   async def permissions_for_user(self, user_id: str) -> set[str]:
     """Return the set of permission codes granted to a user via their roles."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(UserModel)
         .where(UserModel.id == user_id)
@@ -179,12 +179,12 @@ class SqlUserRepository:
       return permissions
 
   async def user_permission_overrides(self, user_id: str) -> set[str]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       rows = (await session.execute(select(UserPermissionOverrideModel).where(UserPermissionOverrideModel.user_id == user_id, UserPermissionOverrideModel.enabled.is_(True)))).scalars().all()
       return {row.permission_id for row in rows}
 
   async def replace_user_permissions(self, user_id: str, permissions: dict[str, bool]) -> bool:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       if await session.get(UserModel, user_id) is None:
         return False
       await session.execute(UserPermissionOverrideModel.__table__.delete().where(UserPermissionOverrideModel.user_id == user_id))
@@ -192,5 +192,5 @@ class SqlUserRepository:
       for permission, enabled in permissions.items():
         if permission in valid:
           session.add(UserPermissionOverrideModel(user_id=user_id, permission_id=permission, enabled=enabled))
-      await session.commit()
+      await session.flush()
       return True

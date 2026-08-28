@@ -10,7 +10,7 @@ from sqlalchemy.orm import selectinload
 
 from backend.core.utils import new_id, utc_now
 from infrastructure.database.models.documents_audit import DocumentModel, DocumentVersionModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 class SqlDocumentRepository:
@@ -22,7 +22,7 @@ class SqlDocumentRepository:
     title: str,
     created_by: str,
   ) -> DocumentModel:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       document = DocumentModel(
         id=new_id(),
         contract_id=contract_id,
@@ -32,7 +32,7 @@ class SqlDocumentRepository:
         created_at=utc_now(),
       )
       session.add(document)
-      await session.commit()
+      await session.flush()
       return document
 
   async def add_version(
@@ -43,7 +43,7 @@ class SqlDocumentRepository:
     content_hash: str,
     file_name: str,
   ) -> DocumentVersionModel:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(DocumentVersionModel.version_number).where(
         DocumentVersionModel.document_id == document_id
       )
@@ -58,11 +58,11 @@ class SqlDocumentRepository:
         created_at=utc_now(),
       )
       session.add(version)
-      await session.commit()
+      await session.flush()
       return version
 
   async def get_by_id(self, document_id: str) -> DocumentModel | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(DocumentModel)
         .where(DocumentModel.id == document_id)
@@ -71,7 +71,7 @@ class SqlDocumentRepository:
       return (await session.execute(stmt)).scalar_one_or_none()
 
   async def list_by_contract(self, contract_id: str) -> list[DocumentModel]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(DocumentModel)
         .where(DocumentModel.contract_id == contract_id)

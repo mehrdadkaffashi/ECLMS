@@ -9,7 +9,7 @@ from sqlalchemy import select
 from backend.core.exceptions import NotFoundError
 from backend.modules.obligations.domain.obligation import Obligation
 from infrastructure.database.models.obligations import ObligationModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 def _to_domain(model: ObligationModel) -> Obligation:
@@ -30,7 +30,7 @@ def _to_domain(model: ObligationModel) -> Obligation:
 
 class SqlObligationRepository:
   async def get_by_id(self, obligation_id: str) -> Obligation | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       model = await session.get(ObligationModel, obligation_id)
       return _to_domain(model) if model else None
 
@@ -41,7 +41,7 @@ class SqlObligationRepository:
     return obligation
 
   async def save(self, obligation: Obligation) -> Obligation:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       existing = await session.get(ObligationModel, obligation.id)
       if existing is None:
         session.add(
@@ -64,13 +64,13 @@ class SqlObligationRepository:
         existing.status = obligation.status
         existing.completed_at = obligation.completed_at
         existing.updated_at = obligation.updated_at
-      await session.commit()
+      await session.flush()
     return obligation
 
   async def list_for_contract(
     self, contract_id: str, *, organization_id: str, limit: int = 100, offset: int = 0
   ) -> list[Obligation]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(ObligationModel)
         .where(
@@ -87,7 +87,7 @@ class SqlObligationRepository:
   async def list_all(
     self, *, organization_id: str, status: str | None = None, limit: int = 100, offset: int = 0
   ) -> list[Obligation]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(ObligationModel).where(ObligationModel.organization_id == organization_id)
       if status is not None:
         stmt = stmt.where(ObligationModel.status == status)
@@ -97,7 +97,7 @@ class SqlObligationRepository:
 
   async def find_open_past_due(self, *, as_of: datetime) -> list[Obligation]:
     """Return OPEN obligations whose due_date is before ``as_of`` (for overdue sweep)."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(ObligationModel).where(
         ObligationModel.status == 'OPEN',
         ObligationModel.due_date < as_of,

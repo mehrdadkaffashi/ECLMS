@@ -6,12 +6,12 @@ from backend.core.utils import utc_now
 from backend.modules.contracts.domain.review import ReviewAssignment, ReviewFeedback
 from infrastructure.database.models.contract_reviews import ContractReviewAssignmentModel, ContractReviewFeedbackModel
 from infrastructure.database.models.contracts import ContractModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 class SqlContractReviewRepository:
   async def get(self, feedback_id: str) -> dict | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       row = await session.get(ContractReviewFeedbackModel, feedback_id)
       if row is None:
         return None
@@ -22,7 +22,7 @@ class SqlContractReviewRepository:
       }
 
   async def save(self, item: ReviewFeedback) -> ReviewFeedback:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(ContractReviewFeedbackModel(
         id=item.id, contract_id=item.contract_id, version_id=item.version_id,
         reviewer_id=item.reviewer_id, reviewer_role=item.reviewer_role,
@@ -30,11 +30,11 @@ class SqlContractReviewRepository:
         assignment_id=item.assignment_id,
         status=item.status, created_at=item.created_at,
       ))
-      await session.commit()
+      await session.flush()
     return item
 
   async def list_for_contract(self, contract_id: str) -> list[dict]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       rows = (await session.execute(select(ContractReviewFeedbackModel).where(
         ContractReviewFeedbackModel.contract_id == contract_id,
       ).order_by(ContractReviewFeedbackModel.created_at))).scalars().all()
@@ -46,16 +46,16 @@ class SqlContractReviewRepository:
       } for row in rows]
 
   async def decide(self, feedback_id: str, status: str) -> bool:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       row = await session.get(ContractReviewFeedbackModel, feedback_id)
       if row is None:
         return False
       row.status = status
-      await session.commit()
+      await session.flush()
       return True
 
   async def create_assignment(self, item: ReviewAssignment) -> ReviewAssignment:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(ContractReviewAssignmentModel(
         id=item.id, contract_id=item.contract_id, version_id=item.version_id,
         reviewer_role=item.reviewer_role, assignee_id=item.assignee_id,
@@ -63,18 +63,18 @@ class SqlContractReviewRepository:
         submitted_at=item.submitted_at, organization_id=item.organization_id,
         created_at=item.created_at,
       ))
-      await session.commit()
+      await session.flush()
     return item
 
   async def list_assignments(self, contract_id: str) -> list[ReviewAssignment]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       rows = (await session.execute(select(ContractReviewAssignmentModel).where(
         ContractReviewAssignmentModel.contract_id == contract_id,
       ).order_by(ContractReviewAssignmentModel.created_at))).scalars().all()
       return [_assignment_to_domain(row) for row in rows]
 
   async def list_open_assignments(self, organization_id: str, reviewer_role: str | None = None) -> list[dict]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(ContractReviewAssignmentModel, ContractModel)
         .join(ContractModel, ContractReviewAssignmentModel.contract_id == ContractModel.id)
@@ -97,23 +97,23 @@ class SqlContractReviewRepository:
       } for assignment, contract in rows]
 
   async def get_assignment(self, assignment_id: str) -> ReviewAssignment | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       row = await session.get(ContractReviewAssignmentModel, assignment_id)
       return _assignment_to_domain(row) if row else None
 
   async def submit_assignment(self, assignment_id: str) -> bool:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       row = await session.get(ContractReviewAssignmentModel, assignment_id)
       if row is None:
         return False
       row.status = 'SUBMITTED'
       row.submitted_at = utc_now()
-      await session.commit()
+      await session.flush()
       return True
 
   async def cancel_stale_open_assignments(self, contract_id: str, current_version_id: str) -> int:
     """Cancel open assignments that target a superseded official version."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(ContractReviewAssignmentModel).where(
         ContractReviewAssignmentModel.contract_id == contract_id,
         ContractReviewAssignmentModel.status == 'OPEN',
@@ -122,7 +122,7 @@ class SqlContractReviewRepository:
       rows = (await session.execute(stmt)).scalars().all()
       for row in rows:
         row.status = 'CANCELLED'
-      await session.commit()
+      await session.flush()
       return len(rows)
 
 

@@ -14,7 +14,7 @@ from infrastructure.database.models.identity import (
   RolePermissionModel,
   UserRoleModel,
 )
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 #: Static permission codes used by the application and RBAC middleware.
 PERMISSIONS = {
@@ -68,7 +68,7 @@ async def seed_roles_permissions() -> None:
   Idempotent: existing roles are converged to the current permission
   definitions so newly added permission codes attach to existing roles.
   """
-  async with get_session_factory()() as session:
+  async with unit_of_work() as session:
     org = await session.get(OrganizationModel, 'org-default')
     if org is None:
       session.add(
@@ -104,15 +104,15 @@ async def seed_roles_permissions() -> None:
         if link is None:
           session.add(RolePermissionModel(role_id=role.id, permission_id=code))
 
-    await session.commit()
+    await session.flush()
 
 
 async def assign_role(user_id: str, role_name: str) -> None:
   """Assign a role to a user (idempotent)."""
-  async with get_session_factory()() as session:
+  async with unit_of_work() as session:
     role = await session.get(RoleModel, role_name)
     if role is None:
       return
     link = UserRoleModel(user_id=user_id, role_id=role.id)
     session.add(link)
-    await session.commit()
+    await session.flush()

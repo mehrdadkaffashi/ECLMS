@@ -19,6 +19,7 @@ from backend.modules.contracts.domain.review import (
   ReviewFeedback,
 )
 from backend.modules.contracts.domain.template import get_template
+from infrastructure.database import unit_of_work
 
 
 class ContractReviewService:
@@ -44,44 +45,48 @@ class ContractReviewService:
     if active:
       raise ConflictError('Contract already has open review assignments', details={'roles': [item.reviewer_role for item in active]})
 
-    if contract.state == 'DRAFT':
-      await self._contracts.transition(contract_id, 'SUBMITTED', organization_id=organization_id)
-      contract = await self._contracts.get_contract(contract_id, organization_id=organization_id)
-    if contract.state == 'SUBMITTED':
-      await self._contracts.transition(contract_id, 'UNDER_REVIEW', organization_id=organization_id)
-
     template = get_template(contract.template_key) if contract.template_key else None
     sla_hours = template.review_sla_hours if template else DEFAULT_REVIEW_SLA_HOURS
 
-    created = []
-    for role in REVIEW_ROLES:
-      if role not in sla_hours:
-        continue
-      assignment = ReviewAssignment(
-        contract_id=contract.id,
-        version_id=contract.current_version_id,
-        reviewer_role=role,
-        organization_id=organization_id,
-        sla_hours=int(sla_hours[role]),
-        assignee_id=(assignees or {}).get(role),
-      )
-      await self._repository.create_assignment(assignment)
-      created.append(self._assignment_summary(assignment))
+    # Both role assignments plus the two contract transitions are one unit:
+    # a contract UNDER_REVIEW with only one of its parallel assignments created
+    # would silently skip a reviewer.
+    async with unit_of_work():
+      if contract.state == 'DRAFT':
+        await self._contracts.transition(contract_id, 'SUBMITTED', organization_id=organization_id)
+        contract = await self._contracts.get_contract(contract_id, organization_id=organization_id)
+      if contract.state == 'SUBMITTED':
+        await self._contracts.transition(contract_id, 'UNDER_REVIEW', organization_id=organization_id)
 
-    if self._event_bus is not None:
-      await self._event_bus.publish(
-        Event(
-          event_type='contract.review_requested',
-          source_module='contracts',
-          payload={
-            'contract_id': contract.id,
-            'reference_number': contract.reference_number,
-            'roles': [item['reviewer_role'] for item in created],
-            'due_at': max((item['due_at'] for item in created), default=None).isoformat() if created else None,
-          },
-          metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': actor_id, 'organization_id': organization_id},
+      created = []
+      for role in REVIEW_ROLES:
+        if role not in sla_hours:
+          continue
+        assignment = ReviewAssignment(
+          contract_id=contract.id,
+          version_id=contract.current_version_id,
+          reviewer_role=role,
+          organization_id=organization_id,
+          sla_hours=int(sla_hours[role]),
+          assignee_id=(assignees or {}).get(role),
         )
-      )
+        await self._repository.create_assignment(assignment)
+        created.append(self._assignment_summary(assignment))
+
+      if self._event_bus is not None:
+        await self._event_bus.publish(
+          Event(
+            event_type='contract.review_requested',
+            source_module='contracts',
+            payload={
+              'contract_id': contract.id,
+              'reference_number': contract.reference_number,
+              'roles': [item['reviewer_role'] for item in created],
+              'due_at': max((item['due_at'] for item in created), default=None).isoformat() if created else None,
+            },
+            metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': actor_id, 'organization_id': organization_id},
+          )
+        )
     return created
 
   async def list_assignments(self, contract_id, organization_id) -> list[dict]:
@@ -150,13 +155,17 @@ class ContractReviewService:
     contract = await self._contracts.get_contract(contract_id, organization_id=organization_id)
     if feedback['version_id'] != contract.current_version_id:
       raise ValidationError('Feedback targets an outdated version')
-    updated = await self._contracts.update_contract(
-      contract_id, content=new_content, organization_id=organization_id,
-    )
-    await self._repository.decide(feedback_id, 'ACCEPTED')
-    # A new official version supersedes the reviewed one; any parallel
-    # assignments still open against it are cancelled and must be re-issued.
-    await self._repository.cancel_stale_open_assignments(contract_id, updated.current_version_id)
+    # New version, feedback closure, and stale-assignment cancellation are one
+    # unit: accepted feedback with no resulting version, or a superseded
+    # assignment still open, are both invalid outcomes.
+    async with unit_of_work():
+      updated = await self._contracts.update_contract(
+        contract_id, content=new_content, organization_id=organization_id,
+      )
+      await self._repository.decide(feedback_id, 'ACCEPTED')
+      # A new official version supersedes the reviewed one; any parallel
+      # assignments still open against it are cancelled and must be re-issued.
+      await self._repository.cancel_stale_open_assignments(contract_id, updated.current_version_id)
     return updated
 
   @staticmethod

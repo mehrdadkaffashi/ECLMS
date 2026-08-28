@@ -57,7 +57,15 @@ def _build_event_bus(settings) -> DurableEventBus | EventBus:
 
   ``memory`` (default) uses the in-process bus.  ``redis`` persists every
   event to a Redis stream for at-least-once delivery and crash recovery.
+
+  The after-commit deferral hook is installed either way so an event published
+  inside a unit of work is dispatched only once the transaction is durable.
   """
+  from backend.core.events import set_transaction_hooks
+  from infrastructure.database import after_commit
+
+  set_transaction_hooks(after_commit)
+
   if settings.event_transport == 'redis':
     broker = RedisBroker(
       url=settings.redis_url,
@@ -120,28 +128,32 @@ async def _seed_dev_admin(settings) -> None:
   """
   from backend.modules.identity.application.auth_service import hash_password
   from backend.modules.identity.domain.user import User
+  from infrastructure.database import unit_of_work
   from infrastructure.database.repositories import SqlUserRepository
   from infrastructure.database.seed import assign_role, seed_roles_permissions
 
-  await seed_roles_permissions()
+  # Roles/permissions, the admin row, and its role link are one transaction:
+  # an admin account that exists without the ADMIN role is a footgun, and a
+  # half-seeded role catalog breaks the RBAC guards on every request.
+  async with unit_of_work():
+    await seed_roles_permissions()
 
-  if not settings.seed_dev_admin:
-    logger.info('Skipped bootstrap admin seeding (seed_dev_admin disabled)')
-    return
+    if not settings.seed_dev_admin:
+      return
 
-  username = settings.dev_admin_username
-  repository = SqlUserRepository()
-  if await repository.get_by_username(username) is None:
-    admin = User(
-      username=username,
-      email=f'{username}@eclms.local',
-      full_name='System Administrator',
-      password_hash=hash_password(settings.dev_admin_password),
-      organization_id='org-default',
-    )
-    await repository.save(admin)
-    await assign_role(admin.id, 'ADMIN')
-    logger.warning('Seeded development admin user %r - do not use this in a real deployment', username)
+    username = settings.dev_admin_username
+    repository = SqlUserRepository()
+    if await repository.get_by_username(username) is None:
+      admin = User(
+        username=username,
+        email=f'{username}@eclms.local',
+        full_name='System Administrator',
+        password_hash=hash_password(settings.dev_admin_password),
+        organization_id='org-default',
+      )
+      await repository.save(admin)
+      await assign_role(admin.id, 'ADMIN')
+      logger.warning('Seeded development admin user %r - do not use this in a real deployment', username)
 
 
 def create_app() -> FastAPI:

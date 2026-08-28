@@ -15,7 +15,7 @@ from infrastructure.database.models.finances import (
   FinanceCommitmentModel,
   FinancePaymentModel,
 )
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 def _to_domain_commitment(model: FinanceCommitmentModel) -> FinanceCommitment:
@@ -51,7 +51,7 @@ def _to_domain_payment(model: FinancePaymentModel) -> FinancePayment:
 
 class SqlFinanceRepository:
   async def get_commitment_by_id(self, commitment_id: str) -> FinanceCommitment | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       model = await session.get(FinanceCommitmentModel, commitment_id)
       return _to_domain_commitment(model) if model else None
 
@@ -62,7 +62,7 @@ class SqlFinanceRepository:
     return commitment
 
   async def get_payment_by_id(self, payment_id: str) -> FinancePayment | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       model = await session.get(FinancePaymentModel, payment_id)
       if model is None:
         return None
@@ -86,7 +86,7 @@ class SqlFinanceRepository:
     return payment
 
   async def save_commitment(self, commitment: FinanceCommitment) -> FinanceCommitment:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       existing = await session.get(FinanceCommitmentModel, commitment.id)
       if existing is None:
         session.add(
@@ -109,11 +109,11 @@ class SqlFinanceRepository:
         existing.currency = commitment.currency
         existing.status = commitment.status
         existing.updated_at = commitment.updated_at
-      await session.commit()
+      await session.flush()
     return commitment
 
   async def save_payment(self, payment: FinancePayment) -> FinancePayment:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       existing = await session.get(FinancePaymentModel, payment.id)
       if existing is None:
         session.add(
@@ -135,13 +135,13 @@ class SqlFinanceRepository:
         existing.status = payment.status
         existing.paid_at = payment.paid_at
         existing.updated_at = payment.updated_at
-      await session.commit()
+      await session.flush()
     return payment
 
   async def list_commitments_for_contract(
     self, contract_id: str, *, organization_id: str, limit: int = 100, offset: int = 0
   ) -> list[FinanceCommitment]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(FinanceCommitmentModel)
         .where(
@@ -163,7 +163,7 @@ class SqlFinanceRepository:
     limit: int = 100,
     offset: int = 0,
   ) -> list[FinanceCommitment]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(FinanceCommitmentModel).where(
         FinanceCommitmentModel.organization_id == organization_id
       )
@@ -176,7 +176,7 @@ class SqlFinanceRepository:
   async def list_payments_for_commitment(
     self, commitment_id: str, *, organization_id: str
   ) -> list[FinancePayment]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(FinancePaymentModel)
         .where(
@@ -210,7 +210,7 @@ class SqlFinanceRepository:
     limit: int = 100,
     offset: int = 0,
   ) -> list[FinancePayment]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(FinancePaymentModel).where(
         FinancePaymentModel.organization_id == organization_id
       )
@@ -235,7 +235,7 @@ class SqlFinanceRepository:
       return payments
 
   async def find_overdue_payments(self, *, as_of: datetime) -> list[FinancePayment]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(FinancePaymentModel).where(
         FinancePaymentModel.status == 'SCHEDULED',
         FinancePaymentModel.due_date < as_of,

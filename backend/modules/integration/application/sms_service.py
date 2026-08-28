@@ -18,7 +18,7 @@ from backend.core.logging import get_logger
 from backend.core.utils import new_id, utc_now
 from backend.modules.notifications.application.notification_service import NotificationService
 from infrastructure.database.models.integration import SmsDeliveryModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 logger = get_logger('eclms.integration.sms')
 
@@ -155,7 +155,7 @@ class SmsDeliveryService:
     error: str | None,
   ) -> str:
     delivery_id = new_id()
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(
         SmsDeliveryModel(
           id=delivery_id,
@@ -169,5 +169,5 @@ class SmsDeliveryService:
           delivered_at=utc_now(),
         )
       )
-      await session.commit()
+      await session.flush()
     return delivery_id

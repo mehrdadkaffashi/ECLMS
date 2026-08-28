@@ -18,7 +18,7 @@ from infrastructure.database.models.notifications import (
   NotificationModel,
   WebhookSubscriptionModel,
 )
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 class Notification(Entity):
@@ -63,7 +63,7 @@ class WebhookSubscription(Entity):
 
 class NotificationRepository:
   async def create_notification(self, notification: Notification) -> Notification:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(
         NotificationModel(
           id=notification.id,
@@ -76,11 +76,11 @@ class NotificationRepository:
           created_at=notification.created_at,
         )
       )
-      await session.commit()
+      await session.flush()
     return notification
 
   async def list_for_user(self, recipient_id: str, organization_id: str) -> list[Notification]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(NotificationModel)
         .where(
@@ -105,7 +105,7 @@ class NotificationRepository:
       ]
 
   async def count_unread(self, recipient_id: str, organization_id: str) -> int:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(func.count())
         .select_from(NotificationModel)
@@ -118,15 +118,15 @@ class NotificationRepository:
       return int((await session.execute(stmt)).scalar_one())
 
   async def mark_read(self, notification_id: str, organization_id: str) -> None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       m = await session.get(NotificationModel, notification_id)
       if m is None or m.organization_id != organization_id:
         raise NotFoundError(f'Notification not found: {notification_id}')
       m.is_read = True
-      await session.commit()
+      await session.flush()
 
   async def mark_all_read(self, recipient_id: str, organization_id: str) -> int:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       result = await session.execute(
         update(NotificationModel)
         .where(
@@ -136,11 +136,11 @@ class NotificationRepository:
         )
         .values(is_read=True)
       )
-      await session.commit()
+      await session.flush()
       return int(result.rowcount or 0)
 
   async def create_subscription(self, sub: WebhookSubscription) -> WebhookSubscription:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(
         WebhookSubscriptionModel(
           id=sub.id,
@@ -152,11 +152,11 @@ class NotificationRepository:
           created_at=sub.created_at,
         )
       )
-      await session.commit()
+      await session.flush()
     return sub
 
   async def list_subscriptions(self, organization_id: str) -> list[WebhookSubscription]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = select(WebhookSubscriptionModel).where(WebhookSubscriptionModel.organization_id == organization_id)
       models = (await session.execute(stmt)).scalars().all()
       return [
@@ -172,7 +172,7 @@ class NotificationRepository:
 
   async def list_active_for_event(self, organization_id: str, event_type: str) -> list[WebhookSubscription]:
     """Active subscriptions matching an event type (exact match or wildcard '*')."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(WebhookSubscriptionModel)
         .where(
@@ -202,7 +202,7 @@ class NotificationRepository:
     offset: int = 0,
   ) -> list[dict]:
     """Recent webhook delivery attempts for a subscription (newest first)."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(WebhookDeliveryModel)
         .where(
@@ -228,7 +228,7 @@ class NotificationRepository:
 
   async def delivery_summary(self, organization_id: str, subscription_id: str) -> dict:
     """Counts of successful vs failed deliveries for a subscription."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       total = 0
       failed = 0
       for row in (await session.execute(
@@ -250,7 +250,7 @@ class NotificationRepository:
     offset: int = 0,
   ) -> list[dict]:
     """Recent email delivery attempts for an organization (newest first)."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(EmailDeliveryModel)
         .where(EmailDeliveryModel.organization_id == organization_id)
@@ -276,7 +276,7 @@ class NotificationRepository:
 
   async def email_delivery_summary(self, organization_id: str) -> dict:
     """Counts of sent vs failed email deliveries for an organization."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       total = 0
       failed = 0
       for row in (await session.execute(
@@ -295,7 +295,7 @@ class NotificationRepository:
     offset: int = 0,
   ) -> list[dict]:
     """Recent SMS delivery attempts for an organization (newest first)."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(SmsDeliveryModel)
         .where(SmsDeliveryModel.organization_id == organization_id)
@@ -320,7 +320,7 @@ class NotificationRepository:
 
   async def sms_delivery_summary(self, organization_id: str) -> dict:
     """Counts of sent vs failed SMS deliveries for an organization."""
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       total = 0
       failed = 0
       for row in (await session.execute(

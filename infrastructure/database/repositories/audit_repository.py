@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from backend.core.events import Event
 from infrastructure.database.models.documents_audit import AuditEventModel
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 def _to_record(event: Event) -> AuditEventModel:
@@ -38,9 +38,9 @@ def _to_record(event: Event) -> AuditEventModel:
 
 class SqlAuditStore:
   async def append(self, event: Event) -> None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(_to_record(event))
-      await session.commit()
+      await session.flush()
 
   async def list_all(self, organization_id: str, *, limit: int = 100, offset: int = 0) -> list[dict]:
     """Return the calling tenant's audit events, newest first.
@@ -48,7 +48,7 @@ class SqlAuditStore:
     ``organization_id`` is required and always applied: an unscoped read of
     the audit trail is a cross-tenant disclosure.
     """
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(AuditEventModel)
         .where(AuditEventModel.organization_id == organization_id)

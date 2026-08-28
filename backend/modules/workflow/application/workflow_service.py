@@ -7,6 +7,11 @@ Orchestrates the approval lifecycle for a contract:
               the contract to APPROVED; rejection transitions it to
               REJECTED.  Every decision is persisted to history and
               published as a domain event.
+
+``start`` and ``decide`` each write several rows across two aggregates, so both
+run inside a single ``unit_of_work``. Previously ``decide`` spanned up to five
+independent commits - a crash mid-chain could leave the contract APPROVED while
+the workflow still said RUNNING, or vice versa.
 """
 
 from __future__ import annotations
@@ -28,6 +33,7 @@ from backend.modules.workflow.domain.workflow import (
   WorkflowInstance,
   WorkflowStep,
 )
+from infrastructure.database import unit_of_work
 
 if TYPE_CHECKING:
   from backend.core.events import EventBus
@@ -93,30 +99,33 @@ class WorkflowService:
       raise ConflictError(f'Contract already has a running workflow: {running.id}')
 
     workflow = WorkflowInstance(contract_id=contract_id, definition=definition, started_by=started_by)
-    await self._repository.create(workflow)
+    # The workflow row, the contract transition, and the history entry are one
+    # unit: a RUNNING workflow against a DRAFT contract is not a valid state.
+    async with unit_of_work():
+      await self._repository.create(workflow)
 
-    await self._contracts.transition(contract_id, CONTRACT_STATE_SUBMITTED, organization_id=organization_id)
+      await self._contracts.transition(contract_id, CONTRACT_STATE_SUBMITTED, organization_id=organization_id)
 
-    await self._repository.append_history(
-      workflow,
-      from_state='CREATED',
-      to_state='RUNNING',
-      actor_id=started_by,
-      reason='Workflow started',
-    )
-    await self._event_bus.publish(
-      Event(
-        event_type='workflow.started',
-        source_module='workflow',
-        payload={
-          'workflow_id': workflow.id,
-          'contract_id': contract_id,
-          'definition_id': definition_id,
-          'current_step': workflow.current_step.name if workflow.current_step else None,
-        },
-        metadata={'entity_type': 'workflow', 'entity_id': workflow.id, 'actor_id': started_by, 'organization_id': organization_id},
+      await self._repository.append_history(
+        workflow,
+        from_state='CREATED',
+        to_state='RUNNING',
+        actor_id=started_by,
+        reason='Workflow started',
       )
-    )
+      await self._event_bus.publish(
+        Event(
+          event_type='workflow.started',
+          source_module='workflow',
+          payload={
+            'workflow_id': workflow.id,
+            'contract_id': contract_id,
+            'definition_id': definition_id,
+            'current_step': workflow.current_step.name if workflow.current_step else None,
+          },
+          metadata={'entity_type': 'workflow', 'entity_id': workflow.id, 'actor_id': started_by, 'organization_id': organization_id},
+        )
+      )
     return workflow
 
   async def decide(
@@ -162,47 +171,51 @@ class WorkflowService:
     else:
       raise ConflictError(f'Unknown decision: {decision}')
 
-    await self._repository.save(workflow)
-    await self._repository.append_history(
-      workflow,
-      from_state='RUNNING',
-      to_state=workflow.status,
-      actor_id=actor_id,
-      reason=comment,
-    )
-
-    if workflow.is_approved:
-      if workflow.definition_id == EXECUTIVE_APPROVAL_WORKFLOW_ID:
-        await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_APPROVED, organization_id=organization_id)
-        await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_EXECUTED, organization_id=organization_id)
-        await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_ACTIVE, organization_id=organization_id)
-      else:
-        await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_APPROVED, organization_id=organization_id)
-    elif workflow.is_rejected:
-      # Rejection requires the contract to have reached review (state machine:
-      # SUBMITTED -> UNDER_REVIEW -> REJECTED).
-      if contract.state == CONTRACT_STATE_SUBMITTED:
-        await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id)
-      await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_REJECTED, organization_id=organization_id)
-    elif contract.state == CONTRACT_STATE_SUBMITTED:
-      # Intermediate approval: move the contract into review.
-      await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id)
-
-    await self._event_bus.publish(
-      Event(
-        event_type='workflow.step_decided',
-        source_module='workflow',
-        payload={
-          'workflow_id': workflow.id,
-          'contract_id': workflow.contract_id,
-          'step': step.name,
-          'decision': decision,
-          'workflow_status': workflow.status,
-          'next_step': workflow.current_step.name if workflow.current_step else None,
-        },
-        metadata={'entity_type': 'workflow', 'entity_id': workflow.id, 'actor_id': actor_id, 'organization_id': organization_id},
+    # The decision, its history entry, and every resulting contract transition
+    # are one unit. Previously this spanned up to five commits, so a crash could
+    # leave the workflow and the contract disagreeing about the outcome.
+    async with unit_of_work():
+      await self._repository.save(workflow)
+      await self._repository.append_history(
+        workflow,
+        from_state='RUNNING',
+        to_state=workflow.status,
+        actor_id=actor_id,
+        reason=comment,
       )
-    )
+
+      if workflow.is_approved:
+        if workflow.definition_id == EXECUTIVE_APPROVAL_WORKFLOW_ID:
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_APPROVED, organization_id=organization_id)
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_EXECUTED, organization_id=organization_id)
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_ACTIVE, organization_id=organization_id)
+        else:
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_APPROVED, organization_id=organization_id)
+      elif workflow.is_rejected:
+        # Rejection requires the contract to have reached review (state machine:
+        # SUBMITTED -> UNDER_REVIEW -> REJECTED).
+        if contract.state == CONTRACT_STATE_SUBMITTED:
+          await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id)
+        await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_REJECTED, organization_id=organization_id)
+      elif contract.state == CONTRACT_STATE_SUBMITTED:
+        # Intermediate approval: move the contract into review.
+        await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id)
+
+      await self._event_bus.publish(
+        Event(
+          event_type='workflow.step_decided',
+          source_module='workflow',
+          payload={
+            'workflow_id': workflow.id,
+            'contract_id': workflow.contract_id,
+            'step': step.name,
+            'decision': decision,
+            'workflow_status': workflow.status,
+            'next_step': workflow.current_step.name if workflow.current_step else None,
+          },
+          metadata={'entity_type': 'workflow', 'entity_id': workflow.id, 'actor_id': actor_id, 'organization_id': organization_id},
+        )
+      )
     return workflow
 
   async def pause(self, workflow_id: str, *, actor_id: str, organization_id: str, reason: str) -> WorkflowInstance:

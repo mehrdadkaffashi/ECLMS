@@ -19,7 +19,7 @@ from infrastructure.database.models.workflow import (
   WorkflowInstanceModel,
   WorkflowStepModel,
 )
-from infrastructure.database.session import get_session_factory
+from infrastructure.database.session import unit_of_work
 
 
 def _load_steps(instance: WorkflowInstanceModel, definition: WorkflowDefinition) -> list[WorkflowStep]:
@@ -81,7 +81,7 @@ class SqlWorkflowRepository:
     """List workflows through their owning contract's organization."""
     from backend.modules.workflow.domain.definitions import get_definition
 
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       conditions = [ContractModel.organization_id == organization_id]
       if status:
         conditions.append(WorkflowInstanceModel.status == status)
@@ -104,7 +104,7 @@ class SqlWorkflowRepository:
     return workflows
 
   async def create(self, workflow: WorkflowInstance) -> WorkflowInstance:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(
         WorkflowInstanceModel(
           id=workflow.id,
@@ -140,13 +140,13 @@ class SqlWorkflowRepository:
             delegated_at=step.delegated_at,
           )
         )
-      await session.commit()
+      await session.flush()
     return workflow
 
   async def get_by_id(self, workflow_id: str) -> WorkflowInstance | None:
     from backend.modules.workflow.domain.definitions import get_definition
 
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(WorkflowInstanceModel)
         .where(WorkflowInstanceModel.id == workflow_id)
@@ -167,7 +167,7 @@ class SqlWorkflowRepository:
     return workflow
 
   async def save(self, workflow: WorkflowInstance) -> WorkflowInstance:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       instance = await session.get(WorkflowInstanceModel, workflow.id)
       if instance is None:
         raise NotFoundError(f'Workflow not found: {workflow.id}')
@@ -195,7 +195,7 @@ class SqlWorkflowRepository:
           model.delegated_to = step.delegated_to
           model.delegated_at = step.delegated_at
 
-      await session.commit()
+      await session.flush()
     return workflow
 
   async def append_history(
@@ -207,7 +207,7 @@ class SqlWorkflowRepository:
     actor_id: str,
     reason: str | None = None,
   ) -> None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       session.add(
         WorkflowHistoryModel(
           id=new_id(),
@@ -219,10 +219,10 @@ class SqlWorkflowRepository:
           created_at=utc_now(),
         )
       )
-      await session.commit()
+      await session.flush()
 
   async def list_history(self, workflow_id: str) -> list[dict]:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(WorkflowHistoryModel)
         .where(WorkflowHistoryModel.instance_id == workflow_id)
@@ -241,7 +241,7 @@ class SqlWorkflowRepository:
       ]
 
   async def find_running_for_contract(self, contract_id: str) -> WorkflowInstance | None:
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(WorkflowInstanceModel)
         .where(WorkflowInstanceModel.contract_id == contract_id)
@@ -261,7 +261,7 @@ class SqlWorkflowRepository:
     """All running workflow instances (used by the escalation sweep)."""
     from backend.modules.workflow.domain.definitions import get_definition
 
-    async with get_session_factory()() as session:
+    async with unit_of_work() as session:
       stmt = (
         select(WorkflowInstanceModel)
         .where(WorkflowInstanceModel.status == 'RUNNING')
