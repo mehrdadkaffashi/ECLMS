@@ -163,15 +163,18 @@ jobs:
           pip install -e "."
           pip install pip-audit
 
+      # --skip-editable is required: `eclms` is installed editable and is not on
+      # PyPI, which pip-audit treats as a hard error otherwise.
       # Advisory for now: backend dependencies use floating >= ranges, so a new
       # upstream advisory would break unrelated PRs. Pinning is roadmap item 9.9;
       # flip continue-on-error off once versions are pinned.
       - name: pip-audit
         continue-on-error: true
-        run: pip-audit --strict --desc
+        env:
+          PYTHONIOENCODING: utf-8
+        run: pip-audit --skip-editable --desc
 
       - name: npm audit
-        continue-on-error: true
         working-directory: frontend
         run: npm audit --audit-level=high
 
