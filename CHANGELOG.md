@@ -2,6 +2,74 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-28 — Phase 6.9: security and integrity hardening
+
+Security fixes (each closes a defect found in a full-repository audit; see
+`docs/29_Remediation_Roadmap.md`):
+
+- **`/api/v1/config/llm-settings` is no longer unauthenticated.** Both the GET and
+  PATCH handlers were reachable without any credential — the only two of 101 routes
+  without a guard. The GET returned `llm_api_key` in plaintext; the PATCH allowed any
+  caller to repoint `llm_api_url`, which turned every `?provider=llm` review into a
+  contract-text exfiltration channel. Both now require `user.manage`, the key is
+  write-only (callers get presence plus a masked hint), the URL/model/timeout are
+  validated, and changes emit `config.llm_settings_updated` to the audit trail.
+- **Audit trail is organization-scoped.** `audit_events` had no `organization_id`
+  column, so any `user.manage` holder in any organization could read and CSV-export
+  every tenant's audit trail. Column added with a backfill (migration
+  `d9e0f1a2b3c4`), populated from event metadata on write, and enforced on every read.
+- **Review-feedback decisions are organization-scoped.**
+  `POST /contracts/feedback/{id}/decision` resolved the row by bare primary key with no
+  tenant predicate, allowing cross-tenant writes. It now resolves through the owning
+  contract and returns `NOT_FOUND` across tenants.
+- **The `admin`/`admin` bootstrap account is development-only.** It was previously
+  created on every startup in every environment. Gated on `ECLMS_SEED_DEV_ADMIN`, which
+  `Settings` forces off for production/staging. The credentials and the `password123`
+  provisioning default were removed from the frontend login and user-creation forms.
+- **CORS no longer defaults to a wildcard.** `cors_origins` defaults to `[]`, and `*`
+  is rejected outright in production/staging (it was `['*']` with
+  `allow_credentials=True`).
+- **The production compose profile now actually declares production.** It inherited
+  `ECLMS_ENVIRONMENT=development`, which disabled the JWT-secret validator, and no JWT
+  secret was set anywhere in compose. The overlay now requires `ECLMS_JWT_SECRET`,
+  `ECLMS_CORS_ORIGINS`, `ECLMS_DB_PASSWORD`, `ECLMS_OIDC_CLIENT_SECRET`, and
+  `ECLMS_KEYCLOAK_ADMIN_PASSWORD` with no fallbacks.
+
+Reliability and build fixes:
+
+- **Frontend build was broken on `main`**: `tsc -b` failed with `TS6196` on an unused
+  interface in `ContractPanel.tsx`.
+- **The Alembic head migration was untracked in git.** A fresh clone migrated to
+  `b7c8d9e0f1a2` and was missing `contract_review_assignments` while the ORM models and
+  repository already depended on it. Committed together with its eight tests
+  (Phase 6 slice 2: configurable review assignments with SLA tracking).
+- Compose hardening: `restart: unless-stopped` on every service (there was none),
+  CPU/memory limits that plain `docker compose` honours (`deploy.resources` is
+  Swarm-only and was inert), Keycloak state persisted to a volume, the proxy now waits
+  for API health, committed dev credentials moved to environment indirection, and
+  `--maxmemory-policy allkeys-lru` removed from the Redis that carries the durable
+  event stream — it could evict undelivered events.
+- CI: frontend lint now runs (it was configured but never invoked), and a new job
+  exercises the migration chain against **PostgreSQL** with a full
+  upgrade → downgrade → re-upgrade round-trip. The suite itself runs on SQLite, where
+  `ALTER TABLE DROP COLUMN` semantics differ from production.
+
+Regression guards and documentation:
+
+- `test_every_route_is_authenticated_or_explicitly_public` walks the live route table
+  and fails if any non-public endpoint answers an anonymous call, so a forgotten
+  permission guard cannot ship silently. RBAC is enforced per route with no
+  default-deny, which is how the config endpoints were missed.
+- 14 new hardening tests. Suite: **231 passing** (previously recorded as 197, 209, and
+  "65+" in different documents — all stale).
+- New `docs/29_Remediation_Roadmap.md`: honest per-layer completion assessment, a
+  phased plan (6.9 → 12), and a 32-item register of contradictions between the
+  documentation and the code.
+- `quality/Release_Readiness.md` rewritten with an evidence rule. Gate D's HTTPS item
+  is reopened: the `Caddyfile` is mounted by no service, the deployable proxy is nginx
+  on port 80, and neither compose file publishes 443 — so HSTS is currently advertised
+  over plain HTTP. The release remains **not ready** under the file's own rule.
+
 ## 2026-08-16 — Phase 6 slice 1: template-backed preparation
 
 - New `POST /api/v1/contracts/from-template`: validates the chosen template,

@@ -2,16 +2,19 @@ services:
   db:
     image: postgres:16
     container_name: eclms-compose-postgres
+    restart: unless-stopped
     environment:
-      POSTGRES_USER: eclms
-      POSTGRES_PASSWORD: eclms
-      POSTGRES_DB: eclms
+      # Credentials come from the environment (.env) so nothing is hardcoded.
+      # The defaults exist only so a local dev stack starts with no setup.
+      POSTGRES_USER: ${ECLMS_DB_USER:-eclms}
+      POSTGRES_PASSWORD: ${ECLMS_DB_PASSWORD:-eclms}
+      POSTGRES_DB: ${ECLMS_DB_NAME:-eclms}
     ports:
       - '5433:5432'
     volumes:
       - eclms-compose-pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ['CMD-SHELL', 'pg_isready -U eclms -d eclms']
+      test: ['CMD-SHELL', 'pg_isready -U ${ECLMS_DB_USER:-eclms} -d ${ECLMS_DB_NAME:-eclms}']
       interval: 5s
       timeout: 3s
       retries: 10
@@ -19,6 +22,7 @@ services:
   redis:
     image: redis:7-alpine
     container_name: eclms-compose-redis
+    restart: unless-stopped
     ports:
       - '6379:6379'
     volumes:
@@ -32,11 +36,13 @@ services:
   api:
     build: .
     container_name: eclms-compose-api
+    restart: unless-stopped
     ports:
       - '8000:8000'
     environment:
-      ECLMS_ENVIRONMENT: development
-      ECLMS_DATABASE_URL: postgresql+asyncpg://eclms:eclms@db:5432/eclms
+      ECLMS_ENVIRONMENT: ${ECLMS_ENVIRONMENT:-development}
+      ECLMS_JWT_SECRET: ${ECLMS_JWT_SECRET:-}
+      ECLMS_DATABASE_URL: postgresql+asyncpg://${ECLMS_DB_USER:-eclms}:${ECLMS_DB_PASSWORD:-eclms}@db:5432/${ECLMS_DB_NAME:-eclms}
       ECLMS_EVENT_TRANSPORT: memory
       ECLMS_REDIS_URL: redis://redis:6379/0
       ECLMS_SCHEDULER_ENABLED: 'true'
@@ -48,11 +54,13 @@ services:
       ECLMS_RATE_LIMIT_REQUESTS: '300'
       ECLMS_RATE_LIMIT_WINDOW_SECONDS: '60'
       ECLMS_MAX_REQUEST_BYTES: '20971520'
+      # Browser origins are explicit; the SPA is served by the proxy.
+      ECLMS_CORS_ORIGINS: ${ECLMS_CORS_ORIGINS:-["http://localhost","http://localhost:3000","http://localhost:8081"]}
       ECLMS_OIDC_ENABLED: 'true'
       ECLMS_OIDC_ISSUER: http://localhost:8080/realms/eclms
       ECLMS_OIDC_INTERNAL_ISSUER: http://keycloak:8080/realms/eclms
       ECLMS_OIDC_CLIENT_ID: eclms-api
-      ECLMS_OIDC_CLIENT_SECRET: eclms-dev-secret
+      ECLMS_OIDC_CLIENT_SECRET: ${ECLMS_OIDC_CLIENT_SECRET:-eclms-dev-secret}
       ECLMS_OIDC_REDIRECT_URI: http://localhost:8000/api/v1/identity/auth/oidc/callback
       ECLMS_OIDC_DEFAULT_ORG: org-default
     depends_on:
@@ -77,16 +85,18 @@ services:
   keycloak:
     image: quay.io/keycloak/keycloak:24.0
     container_name: eclms-compose-keycloak
+    restart: unless-stopped
     # Start in dev mode (embedded H2) and import the demo realm on first start.
     command: ['start-dev', '--import-realm']
     environment:
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${ECLMS_KEYCLOAK_ADMIN:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${ECLMS_KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_REALM_NAME: eclms
     ports:
       - '8080:8080'
     volumes:
       - ./deploy/keycloak/realm-eclms.json:/opt/keycloak/data/import/realm-eclms.json:ro
+      - eclms-compose-keycloakdata:/opt/keycloak/data/h2
     healthcheck:
       test: ['CMD-SHELL', 'exec 3<>/dev/tcp/127.0.0.1/8080; echo -e "GET /realms/eclms HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r" >&3; cat <&3 | head -n 1 | grep -q 200']
       interval: 10s
@@ -99,11 +109,13 @@ services:
       dockerfile: ../deploy/proxy/Dockerfile
     image: eclms-open-proxy
     container_name: eclms-compose-proxy
+    restart: unless-stopped
     ports:
       - '80:80'
       - '8081:80'
     depends_on:
-      - api
+      api:
+        condition: service_healthy
     healthcheck:
       test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://localhost/health']
       interval: 10s
@@ -114,3 +126,4 @@ volumes:
   eclms-compose-pgdata:
   eclms-compose-redisdata:
   eclms-compose-storage:
+  eclms-compose-keycloakdata:

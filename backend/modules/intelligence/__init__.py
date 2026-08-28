@@ -3,7 +3,7 @@
 Provides risk detection, clause analysis, semantic search, predictive
 alerts, and AI-assisted contract review over contracts, obligations,
 finances, and workflows.  Everything is read-only and org-scoped
-(ADR-003); nothing here mutates operational data.
+(ADR-007); nothing here mutates operational data.
 """
 
 from __future__ import annotations

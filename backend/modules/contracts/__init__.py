@@ -38,7 +38,7 @@ class ContractsModule(Module):
     event_bus = container.get_service('event_bus')
     service = ContractService(self._repositories['contracts'], event_bus)
     container.register_service('contracts.service', service)
-    container.register_service('contracts.review.service', ContractReviewService(self._repositories['reviews'], service))
+    container.register_service('contracts.review.service', ContractReviewService(self._repositories['reviews'], service, event_bus))
     container.register_service('contracts.guarantee.service', GuaranteeService(self._repositories['guarantees'], service))
     container.register_service('contracts.template.service', ContractTemplateService(self._repositories['templates'], self._storage))
 

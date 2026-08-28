@@ -48,6 +48,10 @@ class AuditEventModel(Base):
   event_type: Mapped[str] = mapped_column(String(100), index=True, nullable=False)
   source_module: Mapped[str] = mapped_column(String(50), nullable=False)
   actor_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+  #: Owning tenant, taken from the event metadata.  Nullable because
+  #: infrastructure-level events have no tenant; reads filter on it so one
+  #: tenant can never see another tenant's trail (ADR-007).
+  organization_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
   entity_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
   entity_id: Mapped[str | None] = mapped_column(String(32), nullable=True, index=True)
   before_state: Mapped[str | None] = mapped_column(Text, nullable=True)

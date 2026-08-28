@@ -21,9 +21,9 @@ async def list_audit_events(
   limit: int = 50,
   offset: int = 0,
 ):
-  _actor = await require_permission(request, 'user.manage')
+  actor = await require_permission(request, 'user.manage')
   store = request.app.state.container.get_service('audit.store')
-  events = await store.list_all(limit=max(1, min(limit, 200)), offset=max(0, offset))
+  events = await store.list_all(actor.organization_id, limit=max(1, min(limit, 200)), offset=max(0, offset))
   return {
     'success': True,
     'data': {
@@ -37,10 +37,10 @@ async def list_audit_events(
 
 @router.get('/export.csv')
 async def export_audit_csv(request: Request, limit: int = 500, offset: int = 0):
-  """Return audit events as a CSV download (user.manage)."""
-  await require_permission(request, 'user.manage')
+  """Return the caller's own organization audit events as a CSV download."""
+  actor = await require_permission(request, 'user.manage')
   store = request.app.state.container.get_service('audit.store')
-  events = await store.list_all(limit=max(1, min(limit, 5000)), offset=max(0, offset))
+  events = await store.list_all(actor.organization_id, limit=max(1, min(limit, 5000)), offset=max(0, offset))
   buffer = StringIO()
   writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS, extrasaction='ignore')
   writer.writeheader()

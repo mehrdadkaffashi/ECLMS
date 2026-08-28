@@ -95,8 +95,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'contracts' | 'approvals' | 'workflows' | 'users' | 'admin' | 'notifications' | 'audit' | 'reporting' | 'intelligence' | 'finances' | 'obligations' | 'guarantees' | 'imports' | 'integrations' | 'system'>('dashboard');
   
   // Auth state
-  const [username, setUsername] = useState('admin');
-  const [password, setPassword] = useState('admin');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
 
   // Data state
@@ -142,7 +142,7 @@ export default function App() {
   const [newUsername, setNewUsername] = useState('');
   const [newEmail, setNewEmail] = useState('');
   const [newFullName, setNewFullName] = useState('');
-  const [newPassword, setNewPassword] = useState('password123');
+  const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState('CONTRACT_MANAGER');
 
   const [transitionComment, setTransitionComment] = useState('');
@@ -695,9 +695,6 @@ export default function App() {
               Sign In
             </button>
           </form>
-          <div style={{ marginTop: '20px', fontSize: '12px', color: '#94a3b8', textAlign: 'center' }}>
-            Default Admin: <code>admin</code> / <code>admin</code>
-          </div>
         </div>
       </div>
     );

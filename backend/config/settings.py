@@ -30,6 +30,14 @@ class Settings(BaseSettings):
   app_version: str = '0.1.0'
   environment: str = 'development'
 
+  # Development provisioning
+  #: Seed the throwaway ``admin`` account on startup.  Forced off in
+  #: production/staging by ``_validate_secrets_for_environment`` so a real
+  #: deployment can never come up with a known password.
+  seed_dev_admin: bool = True
+  dev_admin_username: str = 'admin'
+  dev_admin_password: str = Field(default='admin', repr=False)
+
   # Logging
   log_level: str = 'INFO'
   json_logs: bool = True
@@ -72,7 +80,10 @@ class Settings(BaseSettings):
 
   # API
   api_v1_prefix: str = '/api/v1'
-  cors_origins: list[str] = Field(default_factory=lambda: ['*'])
+  #: Allowed browser origins.  Empty by default: a deployment must state its
+  #: origins explicitly.  ``*`` combined with credentialed requests is
+  #: rejected in production/staging (Security_Standards.md).
+  cors_origins: list[str] = Field(default_factory=list)
   # Honor X-Forwarded-* headers when behind a reverse proxy (TLS).
   trusted_proxy: bool = False
 
@@ -139,6 +150,10 @@ class Settings(BaseSettings):
         raise ValueError('ECLMS_JWT_SECRET must be set to a strong secret in production/staging')
       if len(self.jwt_secret) < 32:
         raise ValueError('ECLMS_JWT_SECRET must be at least 32 characters in production/staging')
+      if '*' in self.cors_origins:
+        raise ValueError('ECLMS_CORS_ORIGINS must list explicit origins in production/staging (wildcard is rejected)')
+      # A known-password bootstrap account must never exist outside development.
+      self.seed_dev_admin = False
     return self
 
 

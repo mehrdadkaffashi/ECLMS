@@ -84,7 +84,7 @@ Completed (2026-08-01)
 - Confirmed persistence directly in Postgres: 3 users, 10 contracts, 13 versions, 3 documents, 8 workflows, 19 workflow history rows, 50 audit events
 - NOTE: API returns errors via HTTP 200 envelope with `success: false` + `error.code` (EXEC-006 convention)
 
-### ✅ Phase 1 — Organization Scoping (Multi-Tenancy, ADR-003)
+### ✅ Phase 1 — Organization Scoping (Multi-Tenancy, ADR-007)
 Completed (2026-08-01)
 
 - Tenant is always derived from the authenticated user (JWT `org` claim / `user.organization_id`), never from request bodies
@@ -167,7 +167,7 @@ Completed (2026-08-06)
 ### ✅ Integration Module — Webhook Delivery
 Completed (2026-08-06)
 
-- Events now carry `organization_id` in metadata (all publishers: contracts, workflow, documents) — ADR-003 compliant, enables org-scoped delivery
+- Events now carry `organization_id` in metadata (all publishers: contracts, workflow, documents) — ADR-007 compliant, enables org-scoped delivery
 - `backend/modules/integration/application/webhook_service.py`: `WebhookDeliveryService` subscribes to the event bus (`subscribe_all`), matches active subscriptions by event type (exact or `*`), POSTs HMAC-SHA256-signed payloads (`X-ECLMS-Signature` header) via `httpx`, and records every attempt
 - `WebhookDeliveryModel` + migration `6dcb594622ee` (`webhook_deliveries` table: org, subscription, event type, url, status_code, error, delivered_at)
 - `NotificationRepository.list_active_for_event` added; integration module wired in `register_services`/`register_events`
@@ -292,14 +292,14 @@ Completed (2026-08-07)
   - **Workflows**: total, by-status distribution, average step approval time (org-scoped through the owning contract)
   - **Obligations**: total, by-status, overdue count, SLA compliance rate
   - **Finances**: total value, paid amount, payment completion rate, overdue payments, active exposure
-- `ReportingService` composes a single overview; API `GET /api/v1/reporting/overview` guarded by new `reporting.read` permission (seeded for ADMIN/CONTRACT_MANAGER/VIEWER), org-scoped (ADR-003).
+- `ReportingService` composes a single overview; API `GET /api/v1/reporting/overview` guarded by new `reporting.read` permission (seeded for ADMIN/CONTRACT_MANAGER/VIEWER), org-scoped (ADR-007).
 - Reports are derived views (RPT-022): never mutate operational data.
 - Tests: `tests/test_reporting.py` (6) — **122 passing tests (pytest), ruff clean**; compose `api` container rebuilt and live-started.
 
 ### ✅ Phase 4 — Intelligence Module (Risk, Clauses, Search, Alerts)
 Completed (2026-08-07)
 
-- New `Intelligence` module (`backend/modules/intelligence/`) delivering the remaining Phase 4 increments: risk detection, clause analysis, semantic search, and predictive alerts. Read-only and org-scoped (ADR-003).
+- New `Intelligence` module (`backend/modules/intelligence/`) delivering the remaining Phase 4 increments: risk detection, clause analysis, semantic search, and predictive alerts. Read-only and org-scoped (ADR-007).
 - **Risk Detection Rules Engine** (`domain/risk.py`, `application/risk_service.py`):
   - `RiskAssessment.calculate` → 0-100 score + level (LOW/MEDIUM/HIGH/CRITICAL), derived from the summed factor impacts and the most severe factor.
   - `RiskService.assess_contract_risk` evaluates: past-expiry active contracts (`CONTRACT_PAST_EXPIRY`), expiring within 30 days (`CONTRACT_EXPIRING_SOON`), overdue obligations (`OVERDUE_OBLIGATIONS`), overdue payment installments (`OVERDUE_PAYMENTS`).
@@ -489,14 +489,10 @@ Completed in the third hardening slice (2026-08-15):
 - Executed the backup/restore drill end to end against the live Compose database: `pg_dump` backup, restore into a scratch database with identical row counts, application boot against the restored database (`/health` ok, all 13 modules ok), and admin login verified. Evidence recorded in `quality/Release_Readiness.md` and `DEPLOYMENT.md` §10 — Gate D item closed.
 - Fixed a latent DOCX export crash (`add_rich_docx_content` used list-state variables before assignment) and restored a fully clean Ruff run.
 
-Current blockers for release readiness:
+Release-readiness blockers recorded at the time (superseded by the Phase 6.9 section below):
 
 - ERP/accounting connectors remain scaffolded/dry-run integrations.
 - Real external-provider acceptance tests remain to be demonstrated.
-
-Next focus:
-
-- Complete external-provider acceptance checks and the production-grade connector.
 
 ### 🔄 Phase 6 — Contract Manager Workflow (in progress)
 
@@ -507,5 +503,72 @@ Next focus:
   - `POST /api/v1/contracts/from-template` validates the template and its required commercial fields (unknown keys rejected), stores `template_key` + structured field values on the contract (Alembic migration `b7c8d9e0f1a2`), and renders the values into the initial contract version alongside a commercial-data schedule.
   - `GET /api/v1/contracts/{id}` now returns template provenance and field data.
   - Frontend "Use this template" opens a guided preparation form with dynamic fields and a required-guarantees reminder.
-  - Seven new tests (validation, API lifecycle, RBAC denial); suite at **209 passing**; Ruff clean; frontend lint + build pass.
-- Remaining Phase 6 slices: configurable review assignments with SLA tracking, value/risk approval routing, guarantee register states and alerts (partially present), Persian localization after workflow acceptance.
+  - Seven new tests (validation, API lifecycle, RBAC denial); Ruff clean; frontend lint + build pass.
+- **Slice 2 complete (2026-08-28): configurable review assignments with SLA tracking.**
+  - Parallel LEGAL/FINANCE assignments per official version with template-derived SLA hours, an SLA state derived at read time, a cross-contract review queue, and stale-assignment cancellation on merge (Alembic migration `c8d9e0f1a2b3`).
+  - Eight tests. Note: this migration and its tests were uncommitted for a period, during which the Alembic head was untracked in git — a fresh clone would have been missing `contract_review_assignments` while the models already depended on it. Committed in the Phase 6.9 pass.
+- Remaining Phase 6 slices: value/risk approval routing, guarantee register states and alerts (partially present), Persian localization after workflow acceptance.
+
+### 🔄 Phase 6.9 — Security and integrity hardening (2026-08-28)
+
+A full repository read (backend, frontend, infrastructure, tests, and all 214 markdown
+files) produced `docs/29_Remediation_Roadmap.md`, which is now the authoritative forward
+plan. The historical phase log above is frozen; forward work is numbered from 6.9
+because the earlier numbering had become non-monotonic and self-contradictory.
+
+Closed in this pass:
+
+- **Unauthenticated LLM credential disclosure.** `GET /api/v1/config/llm-settings`
+  returned `llm_api_key` in plaintext to any caller, and `PATCH` let any caller repoint
+  `llm_api_url`. These were the only two of 101 routes with no guard. Both now require
+  `user.manage`; the key is write-only (presence + masked hint only); the URL, model,
+  and timeout are validated; changes emit `config.llm_settings_updated` for the audit
+  trail.
+- **Cross-tenant audit-trail exposure.** `audit_events` had no `organization_id` column,
+  so any `user.manage` holder in any organization could read and CSV-export every
+  tenant's audit trail. Column added with a backfill (Alembic migration
+  `d9e0f1a2b3c4`), populated from event metadata on write, and every read is now scoped.
+- **Cross-tenant review-feedback writes.** `POST /contracts/feedback/{id}/decision`
+  resolved the row by bare primary key with no organization predicate. The decision now
+  resolves through the owning contract, so a cross-tenant call returns `NOT_FOUND`.
+- **Unconditional `admin`/`admin` seeding.** The bootstrap account was created on every
+  startup in every environment, gated only on whether the username existed. Now gated on
+  `settings.seed_dev_admin`, which `Settings` forces off for production/staging. The
+  credentials and the `password123` provisioning default were removed from the frontend.
+- **Wildcard CORS.** `cors_origins` defaulted to `['*']` with `allow_credentials=True`.
+  It now defaults to `[]` and a wildcard is rejected outright in production/staging.
+- **Production compose running with development settings.** The overlay never set
+  `ECLMS_ENVIRONMENT=production`, so it inherited `development` and the JWT-secret
+  validator was disabled — with no JWT secret set anywhere in compose. The overlay now
+  declares production and requires `ECLMS_JWT_SECRET`, `ECLMS_CORS_ORIGINS`,
+  `ECLMS_DB_PASSWORD`, `ECLMS_OIDC_CLIENT_SECRET`, and
+  `ECLMS_KEYCLOAK_ADMIN_PASSWORD` with no defaults.
+- **Broken frontend build.** `tsc -b` was failing with `TS6196` on an unused interface.
+- **Compose hardening.** `restart: unless-stopped` on every service (there was none),
+  effective CPU/memory limits under plain `docker compose` (the `deploy.resources` keys
+  are Swarm-only and were inert), Keycloak state persisted to a volume,
+  `depends_on: proxy → api` now waits for health, committed dev credentials moved to
+  environment indirection, and `--maxmemory-policy allkeys-lru` removed from the Redis
+  that carries the durable event stream (it could evict undelivered events).
+- **Default-deny regression guard.** `test_every_route_is_authenticated_or_explicitly_public`
+  walks the live route table and fails if any non-public endpoint answers an anonymous
+  call, so a forgotten guard cannot ship silently.
+
+Suite: **231 passing** (was 217; the documents variously claimed 197, 209, and 65+).
+Ruff clean, oxlint clean, `tsc -b` exit 0.
+
+Current blockers for release readiness (see `quality/Release_Readiness.md`):
+
+- Fresh-clone verification against the new baseline.
+- Migration downgrade/re-upgrade verification on PostgreSQL (Gate B).
+- Test coverage is not measured at all (no `pytest-cov`, no CI gate).
+- TLS does not exist in the deployable stack: the `Caddyfile` is mounted by no service
+  and the real proxy is nginx on port 80, while seven documents describe Caddy on 443.
+- Durable-event crash recovery is not implemented (`RedisBroker.listen` never reclaims
+  the pending-entries list).
+- No request-scoped transaction boundary: contract creation, workflow start, and
+  workflow decide each span 2–5 independent commits with events published outside them.
+- ERP/accounting connectors remain scaffolded/dry-run integrations.
+
+Next focus: Phase 7 (truth restoration — reconcile the 32-item documentation drift
+register, add coverage measurement, extend CI) then Phase 8 (transactional integrity).

@@ -25,6 +25,7 @@ class FakeContracts:
 class FakeReviews:
   def __init__(self):
     self.status = 'OPEN'
+    self.cancelled = None
 
   async def get(self, feedback_id):
     return {'id': feedback_id, 'contract_id': 'contract-1', 'version_id': 'version-1', 'status': self.status}
@@ -32,6 +33,10 @@ class FakeReviews:
   async def decide(self, feedback_id, status):
     self.status = status
     return True
+
+  async def cancel_stale_open_assignments(self, contract_id, current_version_id):
+    self.cancelled = (contract_id, current_version_id)
+    return 0
 
 
 @pytest.mark.asyncio
@@ -48,3 +53,4 @@ async def test_manager_merge_creates_new_official_version_and_closes_feedback():
   assert result.current_version_id == 'version-2'
   assert contracts.updated_content == 'manager-approved-content'
   assert reviews.status == 'ACCEPTED'
+  assert reviews.cancelled == ('contract-1', 'version-2')

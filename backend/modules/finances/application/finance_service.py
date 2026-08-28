@@ -1,7 +1,7 @@
 """Finance application service (Phase 2 contract financial tracking).
 
 Coordinates financial commitments (contract value) and payment schedules.
-Each mutation is org-scoped (ADR-003) and publishes domain events.
+Each mutation is org-scoped (ADR-007) and publishes domain events.
 """
 
 from __future__ import annotations

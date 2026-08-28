@@ -38,7 +38,7 @@ on-premises deployment with cloud-compatible storage.
 | Frontend | React 19, TypeScript, Vite |
 | Auth | JWT + bcrypt, RBAC/ABAC, OIDC (Keycloak) |
 | Storage | Local filesystem or S3-compatible object storage |
-| Runtime | Docker Compose (dev + prod), Caddy TLS reverse proxy, GitHub Actions CI |
+| Runtime | Docker Compose (dev + prod), nginx reverse proxy, GitHub Actions CI |
 
 ## Quick Start (Docker Compose)
 
@@ -50,14 +50,23 @@ This starts five services:
 
 | Service | URL / Port | Notes |
 |---|---|---|
-| API | http://localhost:8000 (`/health`, `/api/v1/...`) | Seeded dev user `admin` / `admin` |
+| API | http://localhost:8000 (`/health`, `/api/v1/...`) | Bootstrap dev user `admin` / `admin` — **development only**, suppressed in production/staging |
 | PostgreSQL | localhost:5433 | Volume `eclms-compose-pgdata` |
 | Redis | localhost:6379 | Volume `eclms-compose-redisdata` |
 | Keycloak | http://localhost:8080 | Demo realm `eclms` (`admin` / `admin`) |
-| Proxy (frontend) | http://localhost | Serves the built SPA, proxies `/api` |
+| Proxy (frontend) | http://localhost | nginx: serves the built SPA, proxies `/api` (HTTP only; TLS is not yet configured) |
 
-Production-style stack: `docker compose -f docker-compose.prod.yml up --build`
-(see `DEPLOYMENT.md`).
+Production-style stack:
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile production up --build
+```
+
+The production overlay declares `ECLMS_ENVIRONMENT=production`, which activates the
+settings validator. It requires `ECLMS_JWT_SECRET`, `ECLMS_CORS_ORIGINS`,
+`ECLMS_DB_PASSWORD`, `ECLMS_OIDC_CLIENT_SECRET`, and
+`ECLMS_KEYCLOAK_ADMIN_PASSWORD` with no defaults, and the bootstrap admin account is
+not created. See `DEPLOYMENT.md`.
 
 ## Quick Start (Development)
 
@@ -84,12 +93,16 @@ See `.env.example` for every key and `DEPLOYMENT.md` for the full reference.
 ## Tests & Lint
 
 ```bash
-pytest              # 200+ tests (backend modules + integration suite)
+pytest              # 231 tests (backend modules + integration suite)
 ruff check .        # Python lint
-cd frontend && npm run lint && npm run build   # frontend lint + build
+cd frontend && npm run lint && npm run build   # frontend lint + typecheck + build
 ```
 
-CI runs both backend and frontend jobs on every push (`.github/workflows/ci.yml`).
+Coverage is not yet measured — see `docs/29_Remediation_Roadmap.md` item 7.4.
+
+CI runs three jobs on every push (`.github/workflows/ci.yml`): backend
+(ruff + pytest), migrations (PostgreSQL upgrade/downgrade round-trip), and frontend
+(lint + typecheck + build).
 
 ## Project Layout
 
@@ -114,6 +127,8 @@ architecture/     ADRs, C4 model, sequence diagrams
 
 - `DEPLOYMENT.md` — runtime topology, environment reference, operations
 - `PROJECT_STATE.md` — phase-by-phase implementation status
+- `docs/29_Remediation_Roadmap.md` — current completion assessment, phased plan, and
+  the register of documentation-vs-code contradictions. **Start here.**
 - `SESSION_LOG.md` — detailed development history
 - `docs/` — module specifications and the product roadmap
 - `quality/Release_Readiness.md` — release gate checklist

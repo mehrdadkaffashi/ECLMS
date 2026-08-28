@@ -91,7 +91,7 @@ def test_audit_events_persisted_to_database(authed_client):
   from infrastructure.database.repositories import SqlAuditStore
 
   store = SqlAuditStore()
-  events = await_sync(store.list_all())
+  events = await_sync(store.list_all('org-default'))
   event_types = {e['event_type'] for e in events}
   assert 'contract.created' in event_types
   assert 'contract.state_changed' in event_types

@@ -1,7 +1,7 @@
 """Reporting application service (Phase 4, read-only analytics).
 
 Coordinates aggregate queries from the reporting repository, keeping
-routes thin.  All reads are org-scoped (ADR-003); computation happens
+routes thin.  All reads are org-scoped (ADR-007); computation happens
 over derived aggregates that never mutate operational data.
 """
 

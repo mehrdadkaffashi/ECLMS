@@ -89,12 +89,27 @@ values; the committed `.env.example` documents the keys.
 | `ECLMS_OIDC_SCOPES` | `openid,email,profile` | Comma-separated OIDC scopes string |
 | `ECLMS_OIDC_REDIRECT_URI` | empty | OIDC callback redirect URI |
 | `ECLMS_OIDC_DEFAULT_ORG` | `org-default` | Organization assigned to new OIDC users |
-| `ECLMS_CORS_ORIGINS` | `*` | CORS allow-list |
-| `ECLMS_TRUSTED_PROXY` | `false` | Honor `X-Forwarded-*` + emit HSTS (true only behind TLS reverse proxy) |
+| `ECLMS_CORS_ORIGINS` | `[]` (none) | JSON array of allowed browser origins. `*` is **rejected** in production/staging |
+| `ECLMS_TRUSTED_PROXY` | `false` | Honor `X-Forwarded-*` + emit HSTS (true only behind a TLS reverse proxy) |
+| `ECLMS_SEED_DEV_ADMIN` | `true` | Create the bootstrap `admin` account. **Forced to `false`** in production/staging regardless of this value |
+| `ECLMS_DEV_ADMIN_USERNAME` / `ECLMS_DEV_ADMIN_PASSWORD` | `admin` / `admin` | Bootstrap account credentials (development only) |
+| `ECLMS_AI_REVIEW_PROVIDER` | `rules` | `rules` = deterministic in-process analyzer, no external calls; `llm` = OpenAI-compatible endpoint |
+| `ECLMS_LLM_API_URL` / `ECLMS_LLM_API_KEY` / `ECLMS_LLM_MODEL` / `ECLMS_LLM_TIMEOUT_SECONDS` | empty / empty / `gpt-4o-mini` / `30` | LLM provider config. The key is **write-only over the API**: `GET /api/v1/config/llm-settings` returns only presence and a masked hint |
 
 **Security:** secrets must never be committed.  In development the JWT secret
 is an explicit insecure default; production must supply a strong secret
 (secret store or environment injection).
+
+`ECLMS_ENVIRONMENT=production` (or `staging`) activates the settings validator,
+which refuses to start when the JWT secret is missing, is the dev marker, or is
+shorter than 32 characters, and when `ECLMS_CORS_ORIGINS` contains a wildcard.
+It also disables bootstrap-admin seeding. Setting the environment correctly is
+therefore a security control, not a label: the production compose overlay
+declares it explicitly.
+
+**Selecting the `llm` review provider sends contract text to a third party.**
+Only `POST`/`PATCH` from a `user.manage` holder can change the endpoint, and the
+change is recorded as a `config.llm_settings_updated` audit event.
 
 ---
 
@@ -158,12 +173,20 @@ Bootstrap sequence (see `backend/bootstrap/application.py`):
 1. Configure logging from settings.
 2. Build the module container and register services/events.
 3. On startup: connect to the database, run `create_schema()` (dev),
-   seed default roles/permissions, the default organization, and the
-   development admin account (`admin` / `admin`) if absent.
+   seed default roles/permissions and the default organization, and — only when
+   `ECLMS_SEED_DEV_ADMIN` is true — the bootstrap admin account
+   (`admin` / `admin`) if absent.
 4. Mount module routers under `/api/v1` and activate health endpoints.
 
-**Seeding is development-only.**  Production replaces it with real user and
-organization provisioning.
+**Roles and permissions are always seeded** — they are part of the schema
+contract. **The bootstrap admin account is development-only** and is suppressed
+in production/staging by the settings validator; production provisions its first
+administrator out of band.
+
+Known issue: `create_schema()` (`Base.metadata.create_all`) currently runs on
+every startup alongside `alembic upgrade head` in the container entrypoint. Two
+schema authorities have already produced model/migration divergences. Removal is
+tracked as item 8.5 in `docs/29_Remediation_Roadmap.md`.
 
 ### 6a. Docker Compose Stack
 
@@ -179,7 +202,7 @@ docker compose up -d --build
 | `api` | `eclms-compose-api` | `8000` | ECLMS modular monolith (uvicorn), runs `alembic upgrade head` on start |
 | `db` | `eclms-compose-postgres` | `5433` | PostgreSQL 16 (named volume `eclms-compose-pgdata`); host `5432` is kept free for the standalone dev container |
 | `redis` | `eclms-compose-redis` | `6379` | Redis 7 (named volume `eclms-compose-redisdata`) for `ECLMS_EVENT_TRANSPORT=redis` |
-| `proxy` | `eclms-compose-proxy` | `443`/`80` | Caddy reverse proxy terminating TLS (internal CA locally; Let's Encrypt in production) |
+| `proxy` | `eclms-compose-proxy` | `80` (also `8081`) | nginx: serves the built SPA and proxies `/api` to the API. **HTTP only — no TLS.** See the TLS note in section 11 |
 
 Health: `docker compose ps` shows all three `healthy`; `GET http://localhost:8000/health`
 returns `database: ok`.
@@ -297,27 +320,78 @@ path.
 
 ## 11. Security Posture
 
-- TLS termination at the Caddy reverse proxy (`Caddyfile`); the application
-  serves HTTP on the compose network only and honours `X-Forwarded-*` via
-  uvicorn `--proxy-headers` (`ECLMS_TRUSTED_PROXY=true`).
-- Local development uses Caddy's internal CA (self-signed); production points
-  the Caddyfile at a public hostname and Caddy issues/renews Let's Encrypt
-  certificates automatically.
+### TLS — not currently configured
+
+**The deployable stack serves plain HTTP.** A `Caddyfile` exists at the
+repository root but is mounted by no compose service; the actual `proxy` service
+builds `deploy/proxy/Dockerfile` (nginx) and listens on port 80 only. Neither
+compose file publishes 443. Earlier revisions of this document and of
+`quality/Release_Readiness.md` described Caddy terminating TLS on 443; that was
+inaccurate.
+
+Two consequences to be aware of until TLS is restored (roadmap item 9.4):
+
+- `ECLMS_TRUSTED_PROXY=true` is set in `docker-compose.yml`, so
+  `Strict-Transport-Security` is advertised **over plain HTTP**.
+- With `trusted_proxy` on, the rate limiter trusts the first
+  `X-Forwarded-For` value. nginx appends rather than overwrites it, so a client
+  reaching port 80 directly can spoof the header and bypass rate limiting.
+
+Terminate TLS at your own ingress until this is fixed, and do not expose port 80
+to an untrusted network.
+
+### Implemented controls
+
 - Hardening response headers set by `SecurityHeadersMiddleware`:
   `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
   `Referrer-Policy: no-referrer`, `Permissions-Policy`, and
-  `Strict-Transport-Security` when behind TLS.
+  `Strict-Transport-Security` when `trusted_proxy` is enabled. **No
+  `Content-Security-Policy` yet.**
 - Secret validation fails fast: `ECLMS_JWT_SECRET` must be a 32+ character,
-  non-default value when `ECLMS_ENVIRONMENT` is `production`/`staging`
-  (`backend/config/settings.py`).
+  non-default value, and `ECLMS_CORS_ORIGINS` must not contain a wildcard, when
+  `ECLMS_ENVIRONMENT` is `production`/`staging` (`backend/config/settings.py`).
+- CORS defaults to no allowed origins; each deployment states its own.
+- The bootstrap `admin` account is created only in development and is
+  suppressed by the settings validator in production/staging.
 - PostgreSQL is private and not exposed to client networks.
-- Secrets via environment/secret store; never in the repository.
+- Secrets via environment/secret store; never in the repository. The compose
+  files read every credential from the environment.
 - JWT bearer authentication; RBAC route guards per module.
+  `tests/test_phase69_hardening.py` walks the live route table and fails if any
+  non-public endpoint answers an anonymous request.
 - Per-step role authorization inside the workflow engine (separation of
   duties beyond the route guard).
-- Audit trail is append-only and recorded in the database.
-- The default `ADMIN`/`CONTRACT_MANAGER`/`VIEWER` roles and dev admin account
-  must be replaced in production provisioning.
+- Tenant isolation: the organization is derived from the authenticated user,
+  never from the request body. Contracts, documents, workflows, users,
+  reporting, intelligence, the audit trail, and review-feedback decisions are
+  all scoped and covered by cross-tenant denial tests.
+- The LLM API key is write-only over the API: `GET /api/v1/config/llm-settings`
+  returns presence and a masked hint, never the value. Changes require
+  `user.manage` and emit an audit event.
+- Audit events are recorded in the database and scoped by organization.
+
+### Known gaps
+
+- **Audit immutability is a convention, not an enforced property.**
+  `audit_events` is an ordinary mutable table in the operational database with
+  no `REVOKE UPDATE/DELETE`, no trigger, no hash chain, and no sequence check.
+  `docs/24_Audit_Trail.md` describes a stronger model than is implemented.
+- **Identity and authorization actions are not audited.** The identity module
+  publishes no events, so logins, failed logins, user creation, role changes,
+  and permission denials do not appear in the trail.
+- **No refresh tokens and no revocation.** A stolen JWT is valid for its full
+  60-minute lifetime.
+- **OIDC `state` is generated but never validated, and the `id_token` is never
+  verified.** The callback is CSRF-open. Mitigated by new OIDC users being
+  created inactive.
+- **Rate limiting is per-process** and flushes all clients' windows when the key
+  map exceeds 4096 entries. There is no login-specific brute-force control.
+- **No encryption at rest** and no secret rotation mechanism.
+- The default `ADMIN`/`CONTRACT_MANAGER`/`VIEWER` roles must be reviewed against
+  the 12 business roles in `docs/07_Roles.md` before release.
+
+Each gap is tracked with a phase and task number in
+`docs/29_Remediation_Roadmap.md`.
 
 ---
 
@@ -346,10 +420,14 @@ The deployment is continuously verified three ways:
 
 1. **CI pipeline** (`.github/workflows/ci.yml`) — on every push/PR to `main`/`master`:
    - Backend job: `pip install -e ".[dev]"`, `ruff check`, `pytest tests/` (SQLite per test via conftest)
-   - Frontend job: `npm ci` + `npm run build` in `frontend/`
-2. **Test suite** — 65+ pytest tests against a fresh SQLite database per test
+   - Migrations job: PostgreSQL 16 service, `alembic upgrade head`, `downgrade -1` and
+     re-upgrade, `downgrade base` and re-upgrade
+   - Frontend job: `npm ci`, `npm run lint`, `npm run build` (which is `tsc -b && vite build`)
+2. **Test suite** — 231 pytest tests against a fresh SQLite database per test
    (`tests/`), ruff-clean. Scheduler and Redis transport stay off in CI
-   (`ECLMS_SCHEDULER_ENABLED=false`, `ECLMS_EVENT_TRANSPORT=memory`).
+   (`ECLMS_SCHEDULER_ENABLED=false`, `ECLMS_EVENT_TRANSPORT=memory`), so the
+   durable-event path is exercised only through a fake broker. **Coverage is not
+   measured** (roadmap item 7.4).
 3. **Live smoke test** — against the real PostgreSQL container: provisioning,
    RBAC, full approval workflow, parallel/conditional workflows, escalation
    sweep, document upload, history, versioned updates, org scoping.

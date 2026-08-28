@@ -2,6 +2,10 @@
 
 Audit records are immutable: rows are inserted, never updated or deleted
 (Constitution Article VIII).
+
+Records carry the owning ``organization_id`` taken from the event metadata
+and every read is filtered by tenant, so one organization can never observe
+another organization's trail (ADR-007).
 """
 
 from __future__ import annotations
@@ -22,6 +26,7 @@ def _to_record(event: Event) -> AuditEventModel:
     event_type=event.event_type,
     source_module=event.source_module,
     actor_id=event.metadata.get('actor_id'),
+    organization_id=event.metadata.get('organization_id'),
     entity_type=event.metadata.get('entity_type'),
     entity_id=event.metadata.get('entity_id'),
     before_state=json.dumps(event.metadata.get('before')) if event.metadata.get('before') else None,
@@ -37,10 +42,16 @@ class SqlAuditStore:
       session.add(_to_record(event))
       await session.commit()
 
-  async def list_all(self, *, limit: int = 100, offset: int = 0) -> list[dict]:
+  async def list_all(self, organization_id: str, *, limit: int = 100, offset: int = 0) -> list[dict]:
+    """Return the calling tenant's audit events, newest first.
+
+    ``organization_id`` is required and always applied: an unscoped read of
+    the audit trail is a cross-tenant disclosure.
+    """
     async with get_session_factory()() as session:
       stmt = (
         select(AuditEventModel)
+        .where(AuditEventModel.organization_id == organization_id)
         .order_by(AuditEventModel.created_at.desc())
         .limit(limit)
         .offset(offset)

@@ -68,6 +68,11 @@ class FeedbackRequest(BaseModel):
   kind: str = Field(pattern='^(COMMENT|SUGGESTION|REJECTION)$')
   body: str = Field(min_length=1, max_length=10000)
   proposed_text: str | None = Field(default=None, max_length=200000)
+  assignment_id: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class SendForReviewRequest(BaseModel):
+  assignees: dict[str, str] | None = Field(default=None)
 
 
 class FeedbackDecisionRequest(BaseModel):
@@ -214,6 +219,17 @@ async def list_contracts(request: Request, limit: int = 100, offset: int = 0):
   )
 
 
+@router.get('/review-queue')
+async def review_queue(request: Request, role: str | None = None):
+  """Open review assignments across the organization (role landing pages)."""
+  try:
+    actor = await require_permission(request, 'contract.read')
+    items = await _review_service(request).review_queue(actor.organization_id, role)
+  except ECLMSError as exc:
+    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  return ok({'items': items}, get_trace_id())
+
+
 @router.get('/{contract_id}')
 async def get_contract(contract_id: str, request: Request):
   try:
@@ -237,6 +253,36 @@ async def get_contract(contract_id: str, request: Request):
     },
     get_trace_id(),
   )
+
+
+@router.get('/{contract_id}/review-assignments')
+async def list_review_assignments(contract_id: str, request: Request):
+  try:
+    actor = await require_permission(request, 'contract.read')
+    items = await _review_service(request).list_assignments(contract_id, actor.organization_id)
+  except ECLMSError as exc:
+    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  return ok({'items': items}, get_trace_id())
+
+
+@router.post('/{contract_id}/review-assignments')
+async def send_for_review(contract_id: str, payload: SendForReviewRequest, request: Request):
+  """Send the current official version for independent legal/finance review.
+
+  Creates parallel assignments with SLA deadlines from the contract's
+  template (or default SLAs) and moves the contract onto the review track.
+  """
+  try:
+    actor = await require_permission(request, 'contract.update')
+    items = await _review_service(request).send_for_review(
+      contract_id=contract_id,
+      organization_id=actor.organization_id,
+      actor_id=actor.id,
+      assignees=payload.assignees,
+    )
+  except ECLMSError as exc:
+    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  return ok({'items': items}, get_trace_id())
 
 
 @router.get('/{contract_id}/feedback')
@@ -295,8 +341,8 @@ async def add_feedback(contract_id: str, payload: FeedbackRequest, request: Requ
 @router.post('/feedback/{feedback_id}/decision')
 async def decide_feedback(feedback_id: str, payload: FeedbackDecisionRequest, request: Request):
   try:
-    await require_permission(request, 'contract.update')
-    await _review_service(request).decide(feedback_id, payload.status)
+    actor = await require_permission(request, 'contract.update')
+    await _review_service(request).decide(feedback_id, payload.status, actor.organization_id)
   except ECLMSError as exc:
     return err(exc.code, exc.message, get_trace_id(), exc.details)
   return ok({'id': feedback_id, 'status': payload.status}, get_trace_id())

@@ -615,3 +615,130 @@ Completed the next Phase 5 release-hardening slice against the pushed `main` rep
 - Record the digital-signature scope decision.
 
 ---
+## Gap notice — sessions 2026-08-15 and 2026-08-16
+
+Constitution Article XX requires appending to this log at the end of every
+session. The 2026-08-15 backup/restore drill, ADR-006, the README/CHANGELOG/LICENSE
+work, and both Phase 6 slices were recorded in `PROJECT_STATE.md` and `CHANGELOG.md`
+but never appended here. Rather than reconstruct them after the fact, the gap is
+recorded explicitly; see `CHANGELOG.md` for 2026-08-14 through 2026-08-16 and
+`PROJECT_STATE.md` Phase 6 for the detail.
+
+---
+## Session 2026-08-28 - Phase 6.9 Security and Integrity Hardening
+
+Read the entire repository — backend (174 Python files, ~10,200 lines), frontend
+(~4,200 lines of TS/TSX), 28 tables, 16 migrations, 217 tests, and all 214 markdown
+files — then fixed the ship-blocking defects that read found.
+
+### Findings that motivated the work
+
+1. **`GET|PATCH /api/v1/config/llm-settings` had no authorization at all** — the only
+   two of 101 routes without a guard. The GET returned `llm_api_key` in plaintext to
+   any anonymous caller; the PATCH let any anonymous caller repoint `llm_api_url`,
+   which turns every `?provider=llm` review into a contract-text exfiltration channel.
+2. **`audit_events` had no `organization_id` column**, so any `user.manage` holder in
+   any organization could read and CSV-export every tenant's audit trail.
+3. **`POST /contracts/feedback/{id}/decision`** resolved the feedback row by bare
+   primary key with no tenant predicate — a cross-tenant write on a
+   `contract.update`-guarded mutation. Every sibling route on that router threads
+   `organization_id`; this one did not.
+4. **The `admin`/`admin` account was seeded on every startup in every environment**,
+   gated on whether the username existed rather than on the environment.
+5. **`cors_origins` defaulted to `['*']`** with `allow_credentials=True`.
+6. **`docker-compose.prod.yml` never set `ECLMS_ENVIRONMENT=production`**, so the
+   production profile inherited `development` and the JWT-secret validator was
+   disabled — with no JWT secret set anywhere in compose.
+7. **The Alembic head migration was untracked in git.** A fresh clone migrated to
+   `b7c8d9e0f1a2` and was missing `contract_review_assignments` while the ORM models
+   and repository already depended on it.
+8. **`npm run build` was failing** (`TS6196`, unused interface in `ContractPanel.tsx`).
+
+### Changes
+
+- `bootstrap/application.py`: both config endpoints now require `user.manage`; the LLM
+  API key is write-only (presence + masked hint via a new `_mask_secret` helper); the
+  URL is validated as absolute http(s); the timeout is range-checked; every change
+  emits `config.llm_settings_updated` for the audit trail.
+- `config/settings.py`: added `seed_dev_admin` / `dev_admin_username` /
+  `dev_admin_password`; `cors_origins` now defaults to `[]`; the environment validator
+  additionally rejects wildcard CORS and forces `seed_dev_admin = False` in
+  production/staging.
+- `bootstrap/application.py::_seed_dev_admin` now takes settings and separates the two
+  concerns: RBAC roles and permissions are always seeded (they are schema contract),
+  the bootstrap account only when enabled, and it logs at WARNING when it does.
+- `models/documents_audit.py` + migration `d9e0f1a2b3c4`: `audit_events.organization_id`
+  with an index and a backfill from `contracts` for contract-scoped rows.
+  `SqlAuditStore.append` records it from event metadata; `list_all` now *requires*
+  `organization_id` as a positional argument, so an unscoped read cannot be written by
+  accident. Both audit routes pass `actor.organization_id`.
+- `contracts/application/review_service.py::decide` now takes `organization_id` and
+  resolves the feedback through its owning contract, which raises `NotFoundError`
+  across tenants.
+- `docker-compose.yml`: every credential moved to environment indirection with dev
+  defaults; `restart: unless-stopped` on all five services; explicit
+  `ECLMS_CORS_ORIGINS`; Keycloak H2 state persisted to a new volume; `proxy` now waits
+  for API health rather than mere start.
+- `docker-compose.prod.yml`: declares `ECLMS_ENVIRONMENT=production` and requires
+  `ECLMS_JWT_SECRET`, `ECLMS_CORS_ORIGINS`, `ECLMS_DB_PASSWORD`,
+  `ECLMS_OIDC_CLIENT_SECRET`, `ECLMS_KEYCLOAK_ADMIN_PASSWORD` via `:?` with no
+  fallback; added `cpus`/`mem_limit` alongside the Swarm-only `deploy.resources`, which
+  plain `docker compose` ignores; Redis `--maxmemory-policy` changed from
+  `allkeys-lru` to `noeviction` because that instance carries the durable event stream.
+- Frontend: removed the unused `Assignment` interface; cleared the prefilled
+  `admin`/`admin` and the "Default Admin" hint from the login screen; cleared the
+  `password123` provisioning default; `SettingsModal` reworked for a write-only key
+  (placeholder shows the masked hint, blank leaves the stored key untouched), fixed its
+  header-merge bug, added `htmlFor` on all four fields, and corrected its inert
+  `eslint-disable` to `oxlint-disable`.
+- CI: frontend `npm run lint` now runs (it was configured but never invoked); new
+  `migrations` job runs the chain against a real PostgreSQL 16 service with
+  upgrade → `downgrade -1` → re-upgrade → `downgrade base` → re-upgrade.
+- New `tests/test_phase69_hardening.py` (14 tests), including
+  `test_every_route_is_authenticated_or_explicitly_public`, which walks the live route
+  table and fails if any non-public endpoint answers an anonymous call. RBAC is
+  enforced per route with no default-deny, which is precisely how the config endpoints
+  were missed.
+- Docs: new `docs/29_Remediation_Roadmap.md` (completion assessment, phases 6.9→12,
+  and a 32-item documentation-vs-code drift register); `quality/Release_Readiness.md`
+  rewritten with an evidence rule and honest gate states;
+  `PROJECT_STATE.md`, `CHANGELOG.md`, `README.md`, `DEPLOYMENT.md`, and `.env.example`
+  corrected.
+
+### Verification
+
+```
+ruff check backend infrastructure shared tests   → All checks passed!
+pytest -q                                        → 231 passed in 245.70s
+alembic upgrade head / downgrade -1 / upgrade     → clean round-trip
+frontend: npx tsc -b                             → exit 0  (was exit 2)
+frontend: npx oxlint                             → 0 errors, 2 warnings
+```
+
+### Key Decisions
+
+- **Forward phase numbering restarts at 6.9.** The historical log had become
+  non-monotonic (Phase 1 → 2 → 3 → 1 → 2 → 4 → 5 → 6, with "Phase 3 Completed"
+  appearing before "Phase 1 In progress"). The history is frozen rather than rewritten;
+  `docs/29_Remediation_Roadmap.md` is the forward plan.
+- **The LLM key is write-only rather than encrypted-at-rest.** Encryption is a Phase 9
+  item; not returning the secret is the fix that actually closes the disclosure.
+- **`SqlAuditStore.list_all` takes `organization_id` positionally, not as a keyword with
+  a default.** A required positional argument makes the unscoped call a type error
+  rather than a silent cross-tenant read.
+- **Stale documentation claims were corrected rather than deleted.** Where a document
+  asserted something false (Caddy TLS, 197/209/65+ test counts, append-only audit
+  guarantees), the correction states what is actually true and links the roadmap item
+  that will close the gap.
+
+### Remaining Next Focus
+
+- Phase 7 (truth restoration): reconcile the 32-item drift register, add coverage
+  measurement with a CI gate, extend CI with type checking and dependency/security
+  scanning, write ADR-007 (multi-tenancy) and ADR-008 (error envelope).
+- Phase 8 (transactional integrity): request-scoped unit of work, transactional
+  outbox, durable-bus PEL reclaim, remove `create_all` from startup.
+- Restore TLS termination; the `Caddyfile` is currently dead configuration and the
+  deployable proxy is nginx on port 80.
+
+---

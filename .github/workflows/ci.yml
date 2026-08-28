@@ -40,8 +40,62 @@ jobs:
           ECLMS_EVENT_TRANSPORT: memory
         run: pytest tests/ -q --tb=short
 
+  migrations:
+    name: Migrations (PostgreSQL round-trip)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: eclms
+          POSTGRES_PASSWORD: eclms
+          POSTGRES_DB: eclms
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U eclms -d eclms"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      ECLMS_ENVIRONMENT: test
+      ECLMS_JSON_LOGS: 'false'
+      ECLMS_DATABASE_URL: postgresql+asyncpg://eclms:eclms@localhost:5432/eclms
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+          cache: pip
+
+      - name: Install package (with dev extras)
+        run: pip install -e ".[dev]"
+
+      # The suite runs on SQLite, where ALTER TABLE DROP COLUMN and constraint
+      # drops behave differently than PostgreSQL. This job is the only place
+      # migrations are exercised against the production dialect.
+      - name: Upgrade to head
+        run: alembic upgrade head
+
+      - name: Downgrade one revision and re-upgrade
+        run: |
+          alembic downgrade -1
+          alembic upgrade head
+
+      - name: Downgrade to base and re-upgrade
+        run: |
+          alembic downgrade base
+          alembic upgrade head
+
   frontend:
-    name: Frontend (build)
+    name: Frontend (lint + typecheck + build)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -62,5 +116,9 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Build
+      # Lint was previously configured but never executed in CI.
+      - name: Lint
+        run: npm run lint
+
+      - name: Build (tsc -b && vite build)
         run: npm run build

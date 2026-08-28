@@ -45,6 +45,13 @@ from infrastructure.messaging import RedisBroker
 logger = get_logger('eclms.bootstrap')
 
 
+def _mask_secret(value: str) -> str | None:
+  """Return a non-reversible hint for a configured secret, or None."""
+  if not value:
+    return None
+  return f'****{value[-4:]}' if len(value) > 4 else '****'
+
+
 def _build_event_bus(settings) -> DurableEventBus | EventBus:
   """Select the event bus based on configured transport.
 
@@ -101,12 +108,15 @@ def _start_scheduler(container: ModuleContainer, settings) -> Any:
   return scheduler
 
 
-async def _seed_dev_admin() -> None:
-  """Create the development admin account if it does not exist.
+async def _seed_dev_admin(settings) -> None:
+  """Seed RBAC roles/permissions and, in development only, a bootstrap admin.
 
-  Also seeds the default roles/permissions (RBAC) and assigns the ADMIN
-  role to the admin user.  Production deployments must replace this with
-  real provisioning.
+  Roles and permissions are always seeded — they are part of the schema
+  contract, not test data.  The bootstrap ``admin`` account is created only
+  when ``settings.seed_dev_admin`` is true; ``Settings`` forces that flag
+  off for production/staging so a real deployment can never start with a
+  known password.  Production provisions its first administrator out of
+  band (see DEPLOYMENT.md).
   """
   from backend.modules.identity.application.auth_service import hash_password
   from backend.modules.identity.domain.user import User
@@ -115,18 +125,23 @@ async def _seed_dev_admin() -> None:
 
   await seed_roles_permissions()
 
+  if not settings.seed_dev_admin:
+    logger.info('Skipped bootstrap admin seeding (seed_dev_admin disabled)')
+    return
+
+  username = settings.dev_admin_username
   repository = SqlUserRepository()
-  if await repository.get_by_username('admin') is None:
+  if await repository.get_by_username(username) is None:
     admin = User(
-      username='admin',
-      email='admin@eclms.local',
+      username=username,
+      email=f'{username}@eclms.local',
       full_name='System Administrator',
-      password_hash=hash_password('admin'),
+      password_hash=hash_password(settings.dev_admin_password),
       organization_id='org-default',
     )
     await repository.save(admin)
     await assign_role(admin.id, 'ADMIN')
-    logger.info('Seeded development admin user')
+    logger.warning('Seeded development admin user %r - do not use this in a real deployment', username)
 
 
 def create_app() -> FastAPI:
@@ -154,7 +169,7 @@ def create_app() -> FastAPI:
     db_ok = await check_database_health()
     if db_ok:
       await create_schema()
-      await _seed_dev_admin()
+      await _seed_dev_admin(settings)
     logger.info('Database health: %s', 'ok' if db_ok else 'unavailable')
     if isinstance(event_bus, DurableEventBus):
       await event_bus.start()
@@ -221,29 +236,80 @@ def create_app() -> FastAPI:
 
   @app.get('/api/v1/config/llm-settings')
   async def get_llm_settings(request: Request):
+    """Return the LLM configuration without ever disclosing the secret.
+
+    The API key is write-only: callers receive presence and a masked hint so
+    the UI can show whether a key is configured, never the key itself
+    (Security_Standards.md - secrets are not readable over the API).
+    """
     from backend.api.middleware.context import get_trace_id
     from backend.api.responses import ok
+    from backend.api.security import require_permission
+
+    await require_permission(request, 'user.manage')
     return ok({
       'llm_api_url': settings.llm_api_url,
-      'llm_api_key': settings.llm_api_key,
+      'llm_api_key_set': bool(settings.llm_api_key),
+      'llm_api_key_hint': _mask_secret(settings.llm_api_key),
       'llm_model': settings.llm_model,
       'llm_timeout_seconds': settings.llm_timeout_seconds
     }, get_trace_id())
 
   @app.patch('/api/v1/config/llm-settings')
   async def update_llm_settings(request: Request, payload: dict):
+    """Update the LLM configuration (admin only, audited).
+
+    Changing ``llm_api_url`` redirects contract text to a third party, so the
+    change is validated, permission-guarded, and emitted as an audit event.
+    """
     from backend.api.middleware.context import get_trace_id
     from backend.api.responses import ok
+    from backend.api.security import require_permission
+    from backend.core.events import Event
+    from backend.core.exceptions import ValidationError
+
+    actor = await require_permission(request, 'user.manage')
+
+    changed: list[str] = []
     if payload.get('llm_api_url') is not None:
-      settings.llm_api_url = payload['llm_api_url']
+      url = str(payload['llm_api_url']).strip()
+      if url and not url.startswith(('http://', 'https://')):
+        raise ValidationError('llm_api_url must be an absolute http(s) URL')
+      settings.llm_api_url = url
+      changed.append('llm_api_url')
     if payload.get('llm_api_key') is not None:
-      settings.llm_api_key = payload['llm_api_key']
+      settings.llm_api_key = str(payload['llm_api_key'])
+      changed.append('llm_api_key')
     if payload.get('llm_model') is not None:
-      settings.llm_model = payload['llm_model']
+      settings.llm_model = str(payload['llm_model'])
+      changed.append('llm_model')
     if payload.get('llm_timeout_seconds') is not None:
-      settings.llm_timeout_seconds = payload['llm_timeout_seconds']
+      try:
+        timeout = int(payload['llm_timeout_seconds'])
+      except (TypeError, ValueError) as exc:
+        raise ValidationError('llm_timeout_seconds must be an integer') from exc
+      if not 1 <= timeout <= 300:
+        raise ValidationError('llm_timeout_seconds must be between 1 and 300')
+      settings.llm_timeout_seconds = timeout
+      changed.append('llm_timeout_seconds')
+
+    if changed:
+      await event_bus.publish(Event(
+        event_type='config.llm_settings_updated',
+        source_module='config',
+        payload={'fields': changed, 'llm_api_url': settings.llm_api_url, 'llm_model': settings.llm_model},
+        metadata={
+          'entity_type': 'config',
+          'entity_id': 'llm-settings',
+          'actor_id': actor.id,
+          'organization_id': actor.organization_id,
+        },
+      ))
+
     return ok({
       'llm_api_url': settings.llm_api_url,
+      'llm_api_key_set': bool(settings.llm_api_key),
+      'llm_api_key_hint': _mask_secret(settings.llm_api_key),
       'llm_model': settings.llm_model,
       'llm_timeout_seconds': settings.llm_timeout_seconds
     }, get_trace_id())

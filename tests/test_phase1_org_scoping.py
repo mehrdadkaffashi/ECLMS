@@ -1,4 +1,4 @@
-"""Organization scoping (multi-tenancy, ADR-003) isolation tests.
+"""Organization scoping (multi-tenancy, ADR-007) isolation tests.
 
 Every tenant's data is scoped by the authenticated user's organization:
 cross-tenant access must be denied (NOT_FOUND) and lists must not leak

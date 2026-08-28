@@ -1,4 +1,4 @@
-"""Shared API authorization guards (RBAC + ABAC, ADR-002) + org scoping (ADR-003).
+"""Shared API authorization guards (RBAC + ABAC, ADR-002) + org scoping (ADR-007).
 
 Reusable guards so every module enforces authentication, permission, and
 organization-scope checks consistently.  Guards raise ECLMSError subclasses
@@ -8,8 +8,14 @@ which the central error handler maps to the response envelope:
     ForbiddenError    (403)  - authenticated but missing permission
 
 The tenant is always derived from the authenticated user, never from
-request bodies (org scoping, ADR-003).  The JWT carries the org claim,
-and every guard resolves the user once per request.
+request bodies (org scoping, ADR-007).  Every guard resolves the user once
+per request and reads ``organization_id`` from the persisted row, so the JWT
+``org`` claim is informational only and a moved or deactivated user takes
+effect immediately rather than at token expiry.
+
+Enforcement is per route: there is no global default-deny dependency, so a
+route that omits a guard is silently public.  ``tests/test_phase69_hardening.py``
+walks the live route table to catch that.
 
 Usage:
 

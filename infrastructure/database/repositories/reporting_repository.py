@@ -4,7 +4,7 @@ Produces aggregated, read-optimized statistics over existing operational
 data (contracts, workflows, finances, obligations).  Reporting never
 mutates source data (RPT-022 section 2), just reads and aggregates.
 
-Every query is org-scoped (ADR-003).  Workflow scoping is derived through
+Every query is org-scoped (ADR-007).  Workflow scoping is derived through
 the owning contract's organization_id.
 """
 

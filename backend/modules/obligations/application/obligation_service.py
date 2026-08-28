@@ -1,7 +1,7 @@
 """Obligation application service (Phase 2 obligation tracking).
 
 Coordinates creation, completion, cancellation, and overdue sweeping of
-contractual obligations.  Every mutation is org-scoped (ADR-003) and
+contractual obligations.  Every mutation is org-scoped (ADR-007) and
 publishes a domain event for audit / notifications.
 """
 

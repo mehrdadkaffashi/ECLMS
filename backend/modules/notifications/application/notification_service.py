@@ -380,6 +380,11 @@ class NotificationService:
       'Contract {contract_id} created.',
       ('CONTRACT_MANAGER',),
     ),
+    'contract.review_requested': (
+      'Contract Sent for Review',
+      'Contract {reference_number} was sent for independent {roles} review (due {due_at}).',
+      ('ADMIN', 'CONTRACT_MANAGER'),
+    ),
     'contract.state_changed': (
       'Contract State Changed',
       'Contract {contract_id} transitioned {from} -> {to}.',

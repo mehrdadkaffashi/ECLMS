@@ -378,7 +378,7 @@ class WorkflowService:
     """Load a workflow, verifying its contract belongs to the organization.
 
     A workflow whose contract lives in another org is reported as not
-    found so the caller cannot infer it exists (org scoping, ADR-003).
+    found so the caller cannot infer it exists (org scoping, ADR-007).
     """
     workflow = await self._repository.require_by_id(workflow_id)
     await self._contracts.get_contract(workflow.contract_id, organization_id=organization_id)

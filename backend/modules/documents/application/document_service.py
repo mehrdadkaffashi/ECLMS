@@ -97,7 +97,7 @@ class DocumentService:
     """Return the latest version's bytes and original filename for download.
 
     Verifies the owning contract belongs to the caller's organization so
-    documents remain org-scoped (ADR-003).
+    documents remain org-scoped (ADR-007).
     """
     document = await self._repository.get_by_id(document_id)
     if document is None:

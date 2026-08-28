@@ -29,7 +29,7 @@ class ContractService:
     """Load a contract, enforcing that it belongs to the organization.
 
     A contract outside the caller's org is reported as not found so the
-    caller cannot infer it exists (org scoping, ADR-003).
+    caller cannot infer it exists (org scoping, ADR-007).
     """
     contract = await self._repository.require_by_id(contract_id)
     if contract.organization_id != organization_id:

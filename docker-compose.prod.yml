@@ -1,7 +1,19 @@
 # Production overlay for ECLMS.
-# Activate with: docker compose --profile production up -d
-# This file adds resource limits, scales the API, and switches to
-# durable Redis-backed event transport for multi-replica deployments.
+# Activate with: docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile production up -d
+#
+# This file adds resource limits, switches to durable Redis-backed event
+# transport, and — critically — declares the production environment so the
+# settings validator enforces a real JWT secret and explicit CORS origins.
+#
+# Required environment variables (no defaults, deliberately):
+#   ECLMS_JWT_SECRET          strong secret, >= 32 chars
+#   ECLMS_CORS_ORIGINS        JSON array of allowed browser origins
+#   ECLMS_DB_PASSWORD         Postgres password
+#   ECLMS_OIDC_CLIENT_SECRET  Keycloak client secret
+#   ECLMS_KEYCLOAK_ADMIN_PASSWORD
+#
+# Note: `deploy.resources` is honoured by Swarm. Under plain `docker compose`
+# the `cpus`/`mem_limit` keys below are what actually apply.
 
 services:
   api:
@@ -14,6 +26,8 @@ services:
     #   replicas: 2
     # Resource limits to prevent any single container from consuming all
     # host memory / CPU. Adjust to your deployment target.
+    cpus: 1.0
+    mem_limit: 512m
     deploy:
       resources:
         limits:
@@ -27,6 +41,11 @@ services:
     # lost between restarts.  The app reads ECLMS_EVENT_TRANSPORT=redis
     # to enable it.
     environment:
+      # Declaring production activates the secret/CORS validator in
+      # backend/config/settings.py and disables the bootstrap admin account.
+      ECLMS_ENVIRONMENT: production
+      ECLMS_JWT_SECRET: ${ECLMS_JWT_SECRET:?ECLMS_JWT_SECRET is required in production}
+      ECLMS_CORS_ORIGINS: ${ECLMS_CORS_ORIGINS:?ECLMS_CORS_ORIGINS is required in production}
       ECLMS_EVENT_TRANSPORT: redis
       ECLMS_DATABASE_POOL_PRE_PING: 'true'
       ECLMS_DATABASE_POOL_RECYCLE: '3600'
@@ -34,7 +53,11 @@ services:
   db:
     profiles:
       - production
+    environment:
+      POSTGRES_PASSWORD: ${ECLMS_DB_PASSWORD:?ECLMS_DB_PASSWORD is required in production}
     # Reserve enough disk and CPU for Postgres under sustained load.
+    cpus: 1.0
+    mem_limit: 1024m
     deploy:
       resources:
         limits:
@@ -48,12 +71,17 @@ services:
     profiles:
       - production
     # Redis durability: persist on disk every 60s if there are changes.
+    # No eviction policy: this Redis carries the durable event stream, and
+    # `allkeys-lru` would silently discard undelivered events under memory
+    # pressure. Use a separate cache instance if you need eviction.
     command: >
       redis-server
       --appendonly yes
       --save 60 1
       --maxmemory 256mb
-      --maxmemory-policy allkeys-lru
+      --maxmemory-policy noeviction
+    cpus: 0.5
+    mem_limit: 256m
     deploy:
       resources:
         limits:
@@ -67,6 +95,8 @@ services:
     profiles:
       - production
     # Keycloak needs a bit more memory at scale.
+    cpus: 1.0
+    mem_limit: 1024m
     deploy:
       resources:
         limits:
@@ -79,6 +109,7 @@ services:
     # for environments where the default JVM isn't sufficient.
     environment:
       KC_PROXY: edge
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${ECLMS_KEYCLOAK_ADMIN_PASSWORD:?ECLMS_KEYCLOAK_ADMIN_PASSWORD is required in production}
       JAVA_OPTS_APPEND: >-
         -Xms128m
         -Xmx512m
@@ -86,7 +117,9 @@ services:
   proxy:
     profiles:
       - production
-    # Caddy gets a small headroom limit.
+    # The reverse proxy (nginx) gets a small headroom limit.
+    cpus: 0.5
+    mem_limit: 256m
     deploy:
       resources:
         limits:
