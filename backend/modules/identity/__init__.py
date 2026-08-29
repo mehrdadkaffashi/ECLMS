@@ -31,10 +31,11 @@ class IdentityModule(Module):
 
   def register_services(self, container: ModuleContainer) -> None:
     repository = self._repositories['users']
-    auth_service = AuthService(repository)
+    event_bus = container.get_service('event_bus')
+    auth_service = AuthService(repository, event_bus)
     container.register_service('identity.auth', auth_service)
     container.register_service('identity.users', repository)
-    container.register_service('identity.users.service', UserService(repository))
+    container.register_service('identity.users.service', UserService(repository, event_bus))
     container.register_service('identity.authz', AuthorizationService(repository))
 
   def register_routes(self, gateway: APIGateway) -> None:

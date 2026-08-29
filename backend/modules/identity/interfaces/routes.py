@@ -102,6 +102,7 @@ async def create_user(payload: CreateUserRequest, request: Request):
   user = await _users(request).create_user(
     **payload.model_dump(exclude_none=True),
     organization_id=actor.organization_id,
+    actor_id=actor.id,
   )
   return ok(AuthService._public(user), get_trace_id())
 

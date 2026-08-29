@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
 import bcrypt
@@ -18,6 +19,9 @@ from backend.config import get_settings
 from backend.core.exceptions import UnauthorizedError
 from backend.core.security.tokens import create_jwt, decode_jwt
 from backend.modules.identity.domain.user import User
+
+if TYPE_CHECKING:
+  from backend.core.events import EventBus
 
 
 def hash_password(password: str) -> str:
@@ -34,8 +38,9 @@ def verify_password(password: str, password_hash: str) -> bool:
 class AuthService:
   """Issues and validates JWT sessions."""
 
-  def __init__(self, user_repository) -> None:
+  def __init__(self, user_repository, event_bus: EventBus | None = None) -> None:
     self._users = user_repository
+    self._event_bus = event_bus
 
   async def authenticate(self, username: str, password: str) -> User:
     user = await self._users.get_by_username(username)
@@ -46,9 +51,29 @@ class AuthService:
     return user
 
   async def login(self, username: str, password: str) -> dict:
+    from backend.core.events import Event
+
     settings = get_settings()
-    user = await self.authenticate(username, password)
+    try:
+      user = await self.authenticate(username, password)
+    except UnauthorizedError:
+      if self._event_bus is not None:
+        # If the username matches a real user, the record carries that user's
+        # tenant; an unknown username leaves an infrastructure-level row.
+        known = await self._users.get_by_username(username)
+        metadata = {'entity_type': 'user', 'entity_id': known.id} if known is not None else {}
+        if known is not None:
+          metadata['organization_id'] = known.organization_id
+        await self._event_bus.publish(
+          Event('identity.login_failed', 'identity', payload={'username': username}, metadata=metadata)
+        )
+      raise
     token = self._create_token(user, settings)
+    if self._event_bus is not None:
+      await self._event_bus.publish(
+        Event('identity.login', 'identity', payload={'username': username},
+              metadata={'entity_type': 'user', 'entity_id': user.id, 'actor_id': user.id, 'organization_id': user.organization_id})
+      )
     return {'access_token': token, 'token_type': 'bearer', 'user': self._public(user)}
 
   def _create_token(self, user: User, settings) -> str:

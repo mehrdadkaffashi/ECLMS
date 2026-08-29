@@ -27,6 +27,8 @@ Usage:
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import Request
 
 from backend.api.abac import Actor, PolicyContext, PolicyEngine
@@ -42,6 +44,46 @@ __all__ = [
   'require_permission',
 ]
 
+logger = logging.getLogger('eclms.api.security')
+
+
+async def _publish_denied(
+  request: Request,
+  *,
+  reason: str,
+  actor_id: str | None = None,
+  organization_id: str | None = None,
+  detail: dict | None = None,
+) -> None:
+  """Record an authorization denial as an audit event (roadmap item 9.3).
+
+  Best effort: a broken event bus must never change the denial outcome, so a
+  publish failure is logged and swallowed.  Actor and organization are absent
+  for unauthenticated requests - the audit row is then infrastructure-level
+  (``organization_id`` NULL, visible to no tenant list), which is exactly the
+  semantics the ``audit_events`` migration documents.
+  """
+  try:
+    from backend.core.events import Event
+
+    metadata = {
+      'entity_type': 'authz_decision',
+      'entity_id': request.url.path,
+      **({'actor_id': actor_id} if actor_id else {}),
+      **({'organization_id': organization_id} if organization_id else {}),
+    }
+    bus = request.app.state.container.get_service('event_bus')
+    await bus.publish(
+      Event(
+        'identity.authz_denied',
+        'identity',
+        payload={'reason': reason, 'path': request.url.path, 'method': request.method, **(detail or {})},
+        metadata=metadata,
+      )
+    )
+  except Exception:
+    logger.warning('Failed to publish authz_denied event for %s', request.url.path, exc_info=True)
+
 
 async def current_actor(request: Request) -> Actor:
   """Resolve and return the authenticated user (id + organization).
@@ -50,9 +92,14 @@ async def current_actor(request: Request) -> Actor:
   """
   token = request.headers.get('Authorization', '')
   if not token.lower().startswith('bearer '):
+    await _publish_denied(request, reason='missing_bearer_token')
     raise UnauthorizedError('Missing bearer token')
   auth = request.app.state.container.get_service('identity.auth')
-  user = await auth.resolve_user(token[7:])
+  try:
+    user = await auth.resolve_user(token[7:])
+  except UnauthorizedError:
+    await _publish_denied(request, reason='invalid_or_expired_token')
+    raise
   return Actor(id=user.id, organization_id=user.organization_id)
 
 
@@ -70,7 +117,17 @@ async def require_permission(request: Request, permission: str) -> Actor:
   """Return the actor, raising Unauthorized/Forbidden as appropriate."""
   actor = await current_actor(request)
   authz = request.app.state.container.get_service('identity.authz')
-  await authz.require_permission(actor.id, permission)
+  try:
+    await authz.require_permission(actor.id, permission)
+  except ForbiddenError:
+    await _publish_denied(
+      request,
+      reason='missing_permission',
+      actor_id=actor.id,
+      organization_id=actor.organization_id,
+      detail={'permission': permission},
+    )
+    raise
   return actor
 
 
@@ -95,7 +152,17 @@ async def require_abac(
 
   if permission:
     authz = request.app.state.container.get_service('identity.authz')
-    await authz.require_permission(actor.id, permission)
+    try:
+      await authz.require_permission(actor.id, permission)
+    except ForbiddenError:
+      await _publish_denied(
+        request,
+        reason='missing_permission',
+        actor_id=actor.id,
+        organization_id=actor.organization_id,
+        detail={'permission': permission, 'action': action},
+      )
+      raise
 
   engine = _get_policy_engine(request)
   if engine._policies:
@@ -109,6 +176,13 @@ async def require_abac(
       },
     )
     if not engine.evaluate(ctx):
+      await _publish_denied(
+        request,
+        reason='abac_policy',
+        actor_id=actor.id,
+        organization_id=actor.organization_id,
+        detail={'action': action},
+      )
       raise ForbiddenError('Access denied by ABAC policy')
 
   return actor
