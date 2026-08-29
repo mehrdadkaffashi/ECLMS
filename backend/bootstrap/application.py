@@ -17,7 +17,6 @@ infrastructure lifecycle (database connect/dispose).
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
-from typing import Any
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -29,6 +28,7 @@ from backend.api.middleware.metrics import MetricsMiddleware, render_metrics
 from backend.api.middleware.security import SecurityHeadersMiddleware
 from backend.api.middleware.trace import TraceContextMiddleware
 from backend.bootstrap.container import ModuleContainer
+from backend.bootstrap.scheduler import start_scheduler
 from backend.config import get_settings
 from backend.core.events import DurableEventBus, EventBus
 from backend.core.logging import configure_logging, get_logger
@@ -77,44 +77,6 @@ def _build_event_bus(settings) -> DurableEventBus | EventBus:
     return DurableEventBus(broker)
   logger.info('Event transport: memory')
   return EventBus()
-
-
-def _start_scheduler(container: ModuleContainer, settings) -> Any:
-  """Start the escalation sweep scheduler when enabled.
-
-  Uses APScheduler's AsyncIOScheduler on the current (uvicorn) event
-  loop.  Disabled by default so tests and simple deployments do not
-  spawn background jobs.
-  """
-  if not settings.scheduler_enabled:
-    return None
-  try:
-    from apscheduler.schedulers.asyncio import AsyncIOScheduler
-    from apscheduler.triggers.interval import IntervalTrigger
-  except ImportError:
-    logger.warning('APScheduler not installed; escalation sweep scheduler disabled')
-    return None
-
-  service = container.get_service('workflow.service')
-  scheduler = AsyncIOScheduler()
-
-  async def run_sweep() -> None:
-    try:
-      await service.escalate_overdue()
-    except Exception:
-      logger.exception('Escalation sweep failed')
-
-  scheduler.add_job(
-    run_sweep,
-    trigger=IntervalTrigger(minutes=settings.escalation_interval_minutes),
-    id='workflow-escalation-sweep',
-    replace_existing=True,
-    max_instances=1,
-    coalesce=True,
-  )
-  scheduler.start()
-  logger.info('Started escalation sweep scheduler (every %s min)', settings.escalation_interval_minutes)
-  return scheduler
 
 
 async def _seed_dev_admin(settings) -> None:
@@ -194,7 +156,7 @@ def create_app() -> FastAPI:
     logger.info('Database health: %s', 'ok' if db_ok else 'unavailable')
     if isinstance(event_bus, DurableEventBus):
       await event_bus.start()
-    scheduler = _start_scheduler(container, settings)
+    scheduler = start_scheduler(container, settings)
     yield
     if scheduler is not None:
       scheduler.shutdown(wait=False)

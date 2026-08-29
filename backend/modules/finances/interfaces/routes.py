@@ -18,9 +18,8 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import require_permission
-from backend.core.exceptions import ECLMSError
 from backend.modules.finances.application.finance_service import FinanceService
 
 router = APIRouter(tags=['finances'])
@@ -71,19 +70,16 @@ def _serialize_payment(p) -> dict:
 
 @router.post('/commitments')
 async def create_commitment(payload: CreateCommitmentRequest, request: Request):
-  try:
-    actor = await require_permission(request, 'finance.create')
-    service = _service(request)
-    commitment = await service.create_commitment(
-      contract_id=payload.contract_id,
-      description=payload.description,
-      amount=payload.amount,
-      currency=payload.currency,
-      organization_id=actor.organization_id,
-      created_by=actor.id,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'finance.create')
+  service = _service(request)
+  commitment = await service.create_commitment(
+    contract_id=payload.contract_id,
+    description=payload.description,
+    amount=payload.amount,
+    currency=payload.currency,
+    organization_id=actor.organization_id,
+    created_by=actor.id,
+  )
   return ok(_serialize_commitment(commitment), get_trace_id())
 
 
@@ -94,35 +90,29 @@ async def list_commitments(
   limit: int = 100,
   offset: int = 0,
 ):
-  try:
-    actor = await require_permission(request, 'finance.read')
-    service = _service(request)
-    if contract_id:
-      items = await service.list_commitments(
-        contract_id, organization_id=actor.organization_id, limit=limit, offset=offset
-      )
-    else:
-      items = await service.list_all_commitments(
-        organization_id=actor.organization_id, limit=limit, offset=offset
-      )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'finance.read')
+  service = _service(request)
+  if contract_id:
+    items = await service.list_commitments(
+      contract_id, organization_id=actor.organization_id, limit=limit, offset=offset
+    )
+  else:
+    items = await service.list_all_commitments(
+      organization_id=actor.organization_id, limit=limit, offset=offset
+    )
   return ok({'items': [_serialize_commitment(c) for c in items]}, get_trace_id())
 
 
 @router.post('/commitments/{commitment_id}/payments')
 async def create_payment(commitment_id: str, payload: CreatePaymentRequest, request: Request):
-  try:
-    actor = await require_permission(request, 'finance.create')
-    service = _service(request)
-    payment = await service.create_payment(
-      commitment_id=commitment_id,
-      amount=payload.amount,
-      due_date=payload.due_date,
-      organization_id=actor.organization_id,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'finance.create')
+  service = _service(request)
+  payment = await service.create_payment(
+    commitment_id=commitment_id,
+    amount=payload.amount,
+    due_date=payload.due_date,
+    organization_id=actor.organization_id,
+  )
   return ok(_serialize_payment(payment), get_trace_id())
 
 
@@ -133,50 +123,38 @@ async def list_payments(
   limit: int = 100,
   offset: int = 0,
 ):
-  try:
-    actor = await require_permission(request, 'finance.read')
-    service = _service(request)
-    items = await service.list_payments(
-      commitment_id, organization_id=actor.organization_id, limit=limit, offset=offset
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'finance.read')
+  service = _service(request)
+  items = await service.list_payments(
+    commitment_id, organization_id=actor.organization_id, limit=limit, offset=offset
+  )
   return ok({'items': [_serialize_payment(p) for p in items]}, get_trace_id())
 
 
 @router.post('/payments/{payment_id}/pay')
 async def pay_payment(payment_id: str, request: Request):
-  try:
-    actor = await require_permission(request, 'finance.update')
-    service = _service(request)
-    payment = await service.mark_paid(
-      payment_id, organization_id=actor.organization_id, actor_id=actor.id
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'finance.update')
+  service = _service(request)
+  payment = await service.mark_paid(
+    payment_id, organization_id=actor.organization_id, actor_id=actor.id
+  )
   return ok(_serialize_payment(payment), get_trace_id())
 
 
 @router.post('/payments/{payment_id}/cancel')
 async def cancel_payment(payment_id: str, request: Request):
-  try:
-    actor = await require_permission(request, 'finance.update')
-    service = _service(request)
-    payment = await service.cancel_payment(
-      payment_id, organization_id=actor.organization_id, actor_id=actor.id
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'finance.update')
+  service = _service(request)
+  payment = await service.cancel_payment(
+    payment_id, organization_id=actor.organization_id, actor_id=actor.id
+  )
   return ok(_serialize_payment(payment), get_trace_id())
 
 
 @router.post('/sweep-overdue')
 async def sweep_overdue(request: Request):
-  try:
-    await require_permission(request, 'user.manage')
-    count = await _service(request).sweep_overdue()
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'user.manage')
+  count = await _service(request).sweep_overdue(organization_id=actor.organization_id)
   return ok({'overdue': count}, get_trace_id())
 
 
@@ -187,12 +165,9 @@ async def list_all_payments(
   limit: int = 100,
   offset: int = 0,
 ):
-  try:
-    actor = await require_permission(request, 'finance.read')
-    service = _service(request)
-    items = await service.list_all_payments(
-      organization_id=actor.organization_id, status=status, limit=limit, offset=offset
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'finance.read')
+  service = _service(request)
+  items = await service.list_all_payments(
+    organization_id=actor.organization_id, status=status, limit=limit, offset=offset
+  )
   return ok({'items': [_serialize_payment(p) for p in items]}, get_trace_id())

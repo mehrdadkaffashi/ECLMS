@@ -77,6 +77,16 @@ class Settings(BaseSettings):
   # Scheduler / background jobs
   scheduler_enabled: bool = False
   escalation_interval_minutes: int = 30
+  #: Interval (minutes) for the finance and obligation overdue sweeps. These
+  #: were previously reachable only via the manual HTTP endpoints, so overdue
+  #: payments and obligations never flipped status automatically.
+  overdue_sweep_interval_minutes: int = 15
+  #: Redis URL used for the distributed sweep lock (SET NX EX). Empty disables
+  #: locking; a single-replica deployment does not need it, but multi-replica
+  #: prod must set it so the same sweep does not run once per replica.
+  scheduler_lock_redis_url: str = ''
+  #: How long a sweep lock is held (seconds) before a stale lock may be taken.
+  scheduler_lock_ttl_seconds: int = 120
 
   # Event transport ('memory' for in-process, 'redis' for durable)
   event_transport: str = 'memory'

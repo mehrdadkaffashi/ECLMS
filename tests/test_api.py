@@ -43,7 +43,7 @@ def test_login_and_me_flow():
 def test_login_with_invalid_credentials():
   with TestClient(app) as client:
     response = client.post('/api/v1/identity/auth/login', json={'username': 'admin', 'password': 'wrong'})
-    assert response.status_code == 200
+    assert response.status_code == 401
     body = response.json()
     assert body['success'] is False
     assert body['error']['code'] == 'UNAUTHORIZED'

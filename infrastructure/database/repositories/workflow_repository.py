@@ -257,8 +257,14 @@ class SqlWorkflowRepository:
           return _to_domain(m, definition)
     return None
 
-  async def find_all_running(self) -> list[WorkflowInstance]:
-    """All running workflow instances (used by the escalation sweep)."""
+  async def find_all_running(self, *, organization_id: str | None = None) -> list[WorkflowInstance]:
+    """All running workflow instances (used by the escalation sweep).
+
+    ``organization_id`` scopes the sweep to one tenant (an admin's manual
+    trigger); ``None`` returns every tenant's running workflows (the scheduler).
+    The workflow row carries only ``contract_id``, so scoping joins the owning
+    contract.
+    """
     from backend.modules.workflow.domain.definitions import get_definition
 
     async with unit_of_work() as session:
@@ -267,6 +273,10 @@ class SqlWorkflowRepository:
         .where(WorkflowInstanceModel.status == 'RUNNING')
         .options(selectinload(WorkflowInstanceModel.steps), selectinload(WorkflowInstanceModel.history))
       )
+      if organization_id is not None:
+        stmt = stmt.join(ContractModel, ContractModel.id == WorkflowInstanceModel.contract_id).where(
+          ContractModel.organization_id == organization_id
+        )
       models = (await session.execute(stmt)).scalars().all()
     workflows: list[WorkflowInstance] = []
     for model in models:

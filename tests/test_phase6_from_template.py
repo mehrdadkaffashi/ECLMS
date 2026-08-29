@@ -93,7 +93,7 @@ def test_api_rejects_unknown_template(authed_client):
       'field_values': {},
     },
   )
-  assert response.status_code == 200
+  assert response.status_code == 422
   body = response.json()
   assert body['success'] is False
   assert 'Unknown contract template' in body['error']['message']
@@ -113,7 +113,7 @@ def test_api_rejects_missing_required_fields(authed_client):
       'field_values': {'parties': 'Only parties'},
     },
   )
-  assert response.status_code == 200
+  assert response.status_code == 422
   body = response.json()
   assert body['success'] is False
   assert 'Delivery date' in body['error']['message']

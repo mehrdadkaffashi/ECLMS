@@ -20,9 +20,8 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import require_permission
-from backend.core.exceptions import ECLMSError
 from backend.modules.workflow.application.workflow_service import (
   WORKFLOW_DECISION_APPROVE,
   WORKFLOW_DECISION_REJECT,
@@ -65,17 +64,14 @@ def _service(request: Request) -> WorkflowService:
 
 @router.post('/start')
 async def start_workflow(payload: StartWorkflowRequest, request: Request):
-  try:
-    actor = await require_permission(request, 'contract.transition')
-    service = _service(request)
-    workflow = await service.start(
-      payload.contract_id,
-      started_by=actor.id,
-      organization_id=actor.organization_id,
-      definition_id=payload.definition_id or 'contract-approval',
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.transition')
+  service = _service(request)
+  workflow = await service.start(
+    payload.contract_id,
+    started_by=actor.id,
+    organization_id=actor.organization_id,
+    definition_id=payload.definition_id or 'contract-approval',
+  )
   return ok(_serialize(workflow), get_trace_id())
 
 
@@ -86,122 +82,95 @@ async def list_workflows(
   limit: int = 100,
   offset: int = 0,
 ):
-  try:
-    actor = await require_permission(request, 'contract.read')
-    workflows = await _service(request).list_for_organization(
-      organization_id=actor.organization_id,
-      status=status,
-      limit=max(1, min(limit, 200)),
-      offset=max(offset, 0),
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.read')
+  workflows = await _service(request).list_for_organization(
+    organization_id=actor.organization_id,
+    status=status,
+    limit=max(1, min(limit, 200)),
+    offset=max(offset, 0),
+  )
   return ok({'items': [_serialize(workflow) for workflow in workflows]}, get_trace_id())
 
 
 @router.post('/{workflow_id}/transition')
 async def transition(workflow_id: str, payload: TransitionRequest, request: Request):
-  try:
-    actor = await require_permission(request, 'contract.transition')
-    service = _service(request)
-    workflow = await service.decide(
-      workflow_id,
-      decision=payload.decision,
-      actor_id=actor.id,
-      comment=payload.comment,
-      step_name=payload.step_name,
-      organization_id=actor.organization_id,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.transition')
+  service = _service(request)
+  workflow = await service.decide(
+    workflow_id,
+    decision=payload.decision,
+    actor_id=actor.id,
+    comment=payload.comment,
+    step_name=payload.step_name,
+    organization_id=actor.organization_id,
+  )
   return ok(_serialize(workflow), get_trace_id())
 
 
 @router.post('/{workflow_id}/pause')
 async def pause_workflow(workflow_id: str, payload: PauseRequest, request: Request):
-  try:
-    actor = await require_permission(request, 'contract.transition')
-    workflow = await _service(request).pause(
-      workflow_id, actor_id=actor.id, organization_id=actor.organization_id, reason=payload.reason,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.transition')
+  workflow = await _service(request).pause(
+    workflow_id, actor_id=actor.id, organization_id=actor.organization_id, reason=payload.reason,
+  )
   return ok(_serialize(workflow), get_trace_id())
 
 
 @router.post('/{workflow_id}/resume')
 async def resume_workflow(workflow_id: str, request: Request):
-  try:
-    actor = await require_permission(request, 'contract.transition')
-    workflow = await _service(request).resume(
-      workflow_id, actor_id=actor.id, organization_id=actor.organization_id,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.transition')
+  workflow = await _service(request).resume(
+    workflow_id, actor_id=actor.id, organization_id=actor.organization_id,
+  )
   return ok(_serialize(workflow), get_trace_id())
 
 
 @router.post('/{workflow_id}/delegate')
 async def delegate_step(workflow_id: str, payload: DelegateRequest, request: Request):
-  try:
-    actor = await require_permission(request, 'contract.transition')
-    workflow = await _service(request).delegate(
-      workflow_id,
-      actor_id=actor.id,
-      organization_id=actor.organization_id,
-      delegated_to=payload.delegated_to,
-      step_name=payload.step_name,
-      comment=payload.comment,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.transition')
+  workflow = await _service(request).delegate(
+    workflow_id,
+    actor_id=actor.id,
+    organization_id=actor.organization_id,
+    delegated_to=payload.delegated_to,
+    step_name=payload.step_name,
+    comment=payload.comment,
+  )
   return ok(_serialize(workflow), get_trace_id())
 
 
 @router.post('/{workflow_id}/escalate')
 async def escalate_step(workflow_id: str, payload: EscalateRequest, request: Request):
-  try:
-    actor = await require_permission(request, 'contract.transition')
-    workflow = await _service(request).escalate(
-      workflow_id,
-      actor_id=actor.id,
-      organization_id=actor.organization_id,
-      step_name=payload.step_name,
-      role=payload.role,
-      comment=payload.comment,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.transition')
+  workflow = await _service(request).escalate(
+    workflow_id,
+    actor_id=actor.id,
+    organization_id=actor.organization_id,
+    step_name=payload.step_name,
+    role=payload.role,
+    comment=payload.comment,
+  )
   return ok(_serialize(workflow), get_trace_id())
 
 
 @router.post('/escalate-overdue')
 async def escalate_overdue(request: Request):
-  try:
-    await require_permission(request, 'user.manage')
-    count = await _service(request).escalate_overdue()
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'user.manage')
+  count = await _service(request).escalate_overdue(organization_id=actor.organization_id)
   return ok({'escalated': count}, get_trace_id())
 
 
 @router.get('/{workflow_id}')
 async def get_workflow(workflow_id: str, request: Request):
-  try:
-    actor = await require_permission(request, 'contract.read')
-    workflow = await _service(request).get(workflow_id, organization_id=actor.organization_id)
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.read')
+  workflow = await _service(request).get(workflow_id, organization_id=actor.organization_id)
   return ok(_serialize(workflow), get_trace_id())
 
 
 @router.get('/{workflow_id}/history')
 async def get_history(workflow_id: str, request: Request):
-  try:
-    actor = await require_permission(request, 'contract.read')
-    items = await _service(request).history(workflow_id, organization_id=actor.organization_id)
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'contract.read')
+  items = await _service(request).history(workflow_id, organization_id=actor.organization_id)
   return ok({'items': items}, get_trace_id())
 
 

@@ -234,12 +234,16 @@ class SqlFinanceRepository:
         payments.append(payment)
       return payments
 
-  async def find_overdue_payments(self, *, as_of: datetime) -> list[FinancePayment]:
+  async def find_overdue_payments(
+    self, *, as_of: datetime, organization_id: str | None = None
+  ) -> list[FinancePayment]:
     async with unit_of_work() as session:
       stmt = select(FinancePaymentModel).where(
         FinancePaymentModel.status == 'SCHEDULED',
         FinancePaymentModel.due_date < as_of,
       )
+      if organization_id is not None:
+        stmt = stmt.where(FinancePaymentModel.organization_id == organization_id)
       models = (await session.execute(stmt)).scalars().all()
       payments = []
       for m in models:

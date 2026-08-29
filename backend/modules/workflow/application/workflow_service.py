@@ -339,14 +339,14 @@ class WorkflowService:
     )
     return workflow
 
-  async def escalate_overdue(self) -> int:
+  async def escalate_overdue(self, organization_id: str | None = None) -> int:
     """Escalate every active step whose SLA timeout (started_at + timeout_hours) elapsed.
 
     Returns the number of escalated steps.  Designed to be invoked by a
     scheduler; for Phase 2 it is also exposed as an admin endpoint.
     """
     escalated = 0
-    for workflow in await self._repository.find_all_running():
+    for workflow in await self._repository.find_all_running(organization_id=organization_id):
       changed = False
       for step in workflow.pending_steps():
         if step.timeout_hours is None or step.escalated_at is not None:

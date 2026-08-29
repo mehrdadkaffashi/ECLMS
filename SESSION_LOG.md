@@ -846,3 +846,80 @@ zero-byte markdown files remaining               -> 0
   clone against it.
 - Restore TLS termination (item 9.4) - the `Caddyfile` remains dead configuration
   and the deployable proxy is nginx on port 80.
+
+## Session 2026-08-29 - Phase 8 close-out (8.6, 8.7, 8.8)
+
+Finished the last three open Phase 8 items: the overdue sweeps never fired on
+their own, ~70 routes returned HTTP 200 for failures, and export/storage blocked
+the event loop.
+
+### Findings that motivated the work
+
+1. **The finance and obligation sweeps never ran automatically.** Only the
+   workflow escalation sweep was wired into the scheduler; `finance.sweep_overdue`
+   and `obligation.sweep_overdue` existed but were reachable only through the
+   manual HTTP endpoints, so overdue payments and obligations never flipped status.
+2. **No distributed scheduler lock.** `AsyncIOScheduler` rides on each uvicorn
+   replica, so N replicas ran N concurrent sweeps.
+3. **The sweep HTTP endpoints were org-unscoped.** Triple `POST .../sweep-overdue`
+   guarded only by `user.manage` let any tenant admin mutate every tenant's
+   state and fire cross-tenant notifications - the same class of defect as the
+   6.9 tenancy holes.
+4. **The ADR-008 status migration was incomplete.** The ~70 redundant
+   `except ECLMSError -> return err()` blocks still returned HTTP 200 for failures
+   (8.7), and four tests still asserted `status_code == 200` for error cases.
+5. **Export and the local storage backend blocked the event loop.**
+   python-docx/reportlab/Pillow ran synchronously in `GET /contracts/{id}/export`,
+   and `LocalStorageProvider` (the default backend) did synchronous file I/O in
+   `async def`. S3 already used `asyncio.to_thread`.
+
+### Changes
+
+- `backend/bootstrap/scheduler.py` (new): schedules all three sweeps
+  (workflow escalation + finance + obligation overdue); each takes a Redis
+  `SET NX EX` lease (`scheduler_lock_redis_url`) so a sweep runs once across
+  replicas, and no-ops without a lock URL (single-replica dev/test).
+- `backend/config/settings.py`: `overdue_sweep_interval_minutes`,
+  `scheduler_lock_redis_url`, `scheduler_lock_ttl_seconds`.
+- `backend/bootstrap/application.py`: `_start_scheduler` replaced by
+  `start_scheduler`.
+- Services + repositories org-scoped: `finance.sweep_overdue`,
+  `obligation.sweep_overdue`, `workflow.escalate_overdue` now take
+  `organization_id: str | None = None` (None = global, for the scheduler).
+  `find_overdue_payments`, `find_open_past_due`, `find_all_running` filter on it;
+  `find_all_running` joins `contracts` because `workflow_instances` carries only
+  `contract_id`.
+- Sweep routes now pass `actor.organization_id`.
+- 8.7: removed the remaining `try/except ECLMSError -> err()` blocks across all
+  11 route modules; preserved the two legitimate specific handlers
+  (`integration` `except KeyError`, `identity` `except httpx.HTTPError`).
+- 8.8: `export_contract` and `LocalStorageProvider` now run the blocking work
+  through `asyncio.to_thread`.
+- Tests: fixed four status-code assertions (login 401, ABAC 403, unknown template
+  422, missing fields 422); added `test_sweep_overdue_is_org_scoped` (cross-tenant
+  denial for the sweep endpoint).
+
+### Verification
+
+```
+ruff check backend infrastructure tests        -> All checks passed!
+pytest -q                                      -> 321 passed (was 320; +1 tenancy test)
+```
+
+### Key Decisions
+
+- **The sweep HTTP endpoints stayed, but org-scoped, rather than deleted.** They
+  are wired to the Finances/Obligations tab buttons, so removal would break the
+  UI and several tests. A tenant admin now sweeps their own tenant only; the
+  scheduler keeps the global sweep.
+- **Distributed lock uses Redis `SET NX EX`, not a Postgres advisory lock.** Redis
+  is already in the stack for the durable bus, and a lock outage must not stop the
+  sweep (fail-open with a logged warning) - a DB lock would couple the sweep to a
+  second dependency and fail closed.
+
+### Remaining Next Focus
+
+- Phase 9: OIDC completion (`state`/`nonce`/`id_token` validation), identity-module
+  audit events, refresh tokens + revocation, real TLS/HSTS gating, `/live`+`/ready`
+  split, PII redaction in the validation-error logger (still logs request bodies).
+- Gate A: clean pushed baseline + fresh-clone verify.

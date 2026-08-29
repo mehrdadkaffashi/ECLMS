@@ -15,9 +15,8 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import require_permission
-from backend.core.exceptions import ECLMSError
 
 router = APIRouter(tags=['intelligence'])
 
@@ -34,15 +33,12 @@ async def review_contract(request: Request, contract_id: str, provider: str | No
   (deterministic) or ``llm`` (external model).  When omitted, the
   configured default is used.
   """
-  try:
-    actor = await require_permission(request, 'intelligence.read')
-    review_service = _service(request, 'intelligence.review')
-    selected = _select_provider(request, provider) if provider else None
-    result = await review_service.review_contract(
-      contract_id, organization_id=actor.organization_id, provider=selected
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'intelligence.read')
+  review_service = _service(request, 'intelligence.review')
+  selected = _select_provider(request, provider) if provider else None
+  result = await review_service.review_contract(
+    contract_id, organization_id=actor.organization_id, provider=selected
+  )
   return ok(
     {
       'contract_id': result.contract_id,
@@ -78,63 +74,48 @@ def _select_provider(request: Request, provider: str):
 @router.get('/risk/contracts/{contract_id}')
 async def assess_contract_risk(request: Request, contract_id: str):
   """Return the multi-dimensional risk profile for a single contract."""
-  try:
-    actor = await require_permission(request, 'intelligence.read')
-    assessment = await _service(request, 'intelligence.risk').assess_contract_risk(
-      contract_id, organization_id=actor.organization_id
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'intelligence.read')
+  assessment = await _service(request, 'intelligence.risk').assess_contract_risk(
+    contract_id, organization_id=actor.organization_id
+  )
   return ok(assessment.__dict__, get_trace_id())
 
 
 @router.get('/risk/overview')
 async def assess_organization_risk(request: Request):
   """Return the aggregate portfolio risk profile for the organization."""
-  try:
-    actor = await require_permission(request, 'intelligence.read')
-    report = await _service(request, 'intelligence.risk').assess_organization_risk(
-      organization_id=actor.organization_id
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'intelligence.read')
+  report = await _service(request, 'intelligence.risk').assess_organization_risk(
+    organization_id=actor.organization_id
+  )
   return ok(report, get_trace_id())
 
 
 @router.get('/clauses/{contract_id}')
 async def analyze_clauses(request: Request, contract_id: str):
   """Return typed-clause analysis for a contract's active version text."""
-  try:
-    actor = await require_permission(request, 'intelligence.read')
-    result = await _service(request, 'intelligence.clauses').analyze_contract(
-      contract_id, organization_id=actor.organization_id
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'intelligence.read')
+  result = await _service(request, 'intelligence.clauses').analyze_contract(
+    contract_id, organization_id=actor.organization_id
+  )
   return ok(result.__dict__, get_trace_id())
 
 
 @router.get('/search')
 async def semantic_search(request: Request, q: str, limit: int = 10):
   """Return contracts ranked by semantic similarity to the query text."""
-  try:
-    actor = await require_permission(request, 'intelligence.read')
-    results = await _service(request, 'intelligence.search').search(
-      q, organization_id=actor.organization_id, limit=max(1, min(limit, 50))
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'intelligence.read')
+  results = await _service(request, 'intelligence.search').search(
+    q, organization_id=actor.organization_id, limit=max(1, min(limit, 50))
+  )
   return ok({'query': q, 'results': results}, get_trace_id())
 
 
 @router.get('/alerts')
 async def predictive_alerts(request: Request, horizon_days: int = 30):
   """Return forward-looking alerts for the organization portfolio."""
-  try:
-    actor = await require_permission(request, 'intelligence.read')
-    alerts = await _service(request, 'intelligence.alerts').generate_alerts(
-      organization_id=actor.organization_id, horizon_days=max(1, min(horizon_days, 365))
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'intelligence.read')
+  alerts = await _service(request, 'intelligence.alerts').generate_alerts(
+    organization_id=actor.organization_id, horizon_days=max(1, min(horizon_days, 365))
+  )
   return ok({'alerts': alerts, 'total': len(alerts)}, get_trace_id())

@@ -136,10 +136,12 @@ class ObligationService:
       organization_id=organization_id, status=status, limit=limit, offset=offset
     )
 
-  async def sweep_overdue(self) -> int:
+  async def sweep_overdue(self, organization_id: str | None = None) -> int:
     """Mark OPEN obligations past their due_date as OVERDUE. Returns count."""
     now = utc_now()
-    overdue = await self._repository.find_open_past_due(as_of=now)
+    overdue = await self._repository.find_open_past_due(
+      as_of=now, organization_id=organization_id
+    )
     count = 0
     for obligation in overdue:
       if obligation.mark_overdue():

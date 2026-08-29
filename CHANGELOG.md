@@ -2,6 +2,27 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-29 — Phase 8 close-out: transactional integrity, sweeps, status codes
+
+- **All three overdue sweeps now run automatically.** Previously only the workflow
+  escalation sweep was scheduled; the finance and obligation `sweep_overdue`
+  services were reachable only via manual HTTP endpoints, so overdue payments and
+  obligations never flipped status on their own. The scheduler now runs all three,
+  and a Redis `SET NX EX` lease (`ECLMS_SCHEDULER_LOCK_REDIS_URL`) makes each sweep
+  single-writer across replicas.
+- **Sweep HTTP endpoints are org-scoped.** `POST /finances/sweep-overdue`,
+  `POST /obligations/sweep-overdue`, and `POST /workflows/escalate-overdue` now
+  sweep only the caller's tenant. Previously a `user.manage` holder in any tenant
+  could mutate every tenant's state and fire cross-tenant notifications — the same
+  class of defect as the 6.9 tenancy holes, now covered by a denial test.
+- **Errors return proper HTTP status codes.** The ~70 redundant
+  `except ECLMSError -> return err()` blocks were removed; failures now flow
+  through the global handler and return 4xx (ADR-008) instead of HTTP 200 with a
+  `success: false` body.
+- **Export and local storage run off the event loop.** DOCX/PDF export and
+  `LocalStorageProvider` file I/O now run through `asyncio.to_thread`.
+- Suite: 320 to **321** (`ruff` clean).
+
 ## 2026-08-28 — Phase 7: truth restoration
 
 Verification:

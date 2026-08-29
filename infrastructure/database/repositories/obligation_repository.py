@@ -95,12 +95,16 @@ class SqlObligationRepository:
       models = (await session.execute(stmt)).scalars().all()
       return [_to_domain(m) for m in models]
 
-  async def find_open_past_due(self, *, as_of: datetime) -> list[Obligation]:
+  async def find_open_past_due(
+    self, *, as_of: datetime, organization_id: str | None = None
+  ) -> list[Obligation]:
     """Return OPEN obligations whose due_date is before ``as_of`` (for overdue sweep)."""
     async with unit_of_work() as session:
       stmt = select(ObligationModel).where(
         ObligationModel.status == 'OPEN',
         ObligationModel.due_date < as_of,
       )
+      if organization_id is not None:
+        stmt = stmt.where(ObligationModel.organization_id == organization_id)
       models = (await session.execute(stmt)).scalars().all()
       return [_to_domain(m) for m in models]

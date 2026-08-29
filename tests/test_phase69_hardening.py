@@ -6,6 +6,7 @@ defect unrepeatable.
 """
 
 import asyncio
+from datetime import UTC
 
 from backend.core.utils import utc_now
 from infrastructure.database.models.identity import OrganizationModel
@@ -202,6 +203,80 @@ def test_feedback_decision_is_org_scoped(authed_client):
     headers=admin,
   ).json()
   assert own['success'] is True
+
+
+def test_sweep_overdue_is_org_scoped(authed_client):
+  """An admin's manual sweep marks overdue items in their own tenant only.
+
+  The sweep services are global by design (the scheduler runs them across every
+  tenant), but exposing them as HTTP endpoints guarded only by ``user.manage``
+  let one tenant's admin mutate another tenant's state. The endpoint now scopes
+  the sweep to the actor's organization (roadmap item 8.6).
+  """
+  client, _admin = authed_client
+  acme = _second_tenant(client, 'acme-sweep')
+
+  from datetime import datetime, timedelta
+
+  from backend.core.utils import new_id
+  from infrastructure.database.models.finances import (
+    FinanceCommitmentModel,
+    FinancePaymentModel,
+  )
+
+  past = datetime.now(UTC) - timedelta(days=1)
+
+  def _seed_overdue_payment(org_id: str, suffix: str) -> str:
+    async def _run():
+      async with get_session_factory()() as session:
+        commitment_id = new_id()
+        session.add(FinanceCommitmentModel(
+          id=commitment_id,
+          organization_id=org_id,
+          contract_id=new_id(),
+          description='overdue sweep',
+          amount=100.0,
+          currency='USD',
+          status='OPEN',
+          created_by='system',
+          created_at=utc_now(),
+          updated_at=utc_now(),
+        ))
+        payment_id = new_id()
+        session.add(FinancePaymentModel(
+          id=payment_id,
+          organization_id=org_id,
+          commitment_id=commitment_id,
+          amount=100.0,
+          due_date=past,
+          status='SCHEDULED',
+          paid_at=None,
+          created_at=utc_now(),
+          updated_at=utc_now(),
+        ))
+        await session.commit()
+        return payment_id
+
+    return asyncio.run(_run())
+
+  own_payment = _seed_overdue_payment('org-default', 'own')
+  acme_payment = _seed_overdue_payment('org-acme', 'acme')
+
+  # Acme admin triggers the sweep; it must mark only acme's payment overdue.
+  swept = client.post('/api/v1/finances/sweep-overdue', headers=acme).json()
+  assert swept['success'] is True
+  assert swept['data']['overdue'] == 1
+
+  def _status(payment_id: str) -> str:
+    async def _run():
+      async with get_session_factory()() as session:
+        row = await session.get(FinancePaymentModel, payment_id)
+        return row.status
+
+    return asyncio.run(_run())
+
+  assert _status(acme_payment) == 'OVERDUE'
+  assert _status(own_payment) == 'SCHEDULED', 'org-default payment was mutated cross-tenant'
 
 
 # --- Default-deny route coverage ------------------------------------------

@@ -15,7 +15,6 @@ from fastapi import APIRouter, Request
 from backend.api.middleware.context import get_trace_id
 from backend.api.responses import err, ok
 from backend.api.security import require_permission
-from backend.core.exceptions import ECLMSError
 
 router = APIRouter(tags=['import'])
 
@@ -63,23 +62,14 @@ async def _import_csv(request: Request, kind: str) -> dict:
 
 @router.post('/contracts')
 async def import_contracts(request: Request):
-  try:
-    return await _import_csv(request, 'contract')
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  return await _import_csv(request, 'contract')
 
 
 @router.post('/obligations')
 async def import_obligations(request: Request):
-  try:
-    return await _import_csv(request, 'obligation')
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  return await _import_csv(request, 'obligation')
 
 
 @router.post('/commitments')
 async def import_commitments(request: Request):
-  try:
-    return await _import_csv(request, 'commitment')
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  return await _import_csv(request, 'commitment')

@@ -52,7 +52,7 @@ def test_non_owner_viewer_is_denied_by_abac(authed_client):
   # VIEWER passes the RBAC check (has contract.read) but the ABAC policy
   # denies the read because they are not the owner.
   r = client.get(f'/api/v1/contracts/{contract_id}/abac-demo', headers=viewer_headers)
-  assert r.status_code == 200, r.text
+  assert r.status_code == 403, r.text
   body = r.json()
   assert body['success'] is False
   assert body['error']['code'] == 'FORBIDDEN'

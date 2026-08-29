@@ -14,7 +14,6 @@ from fastapi import APIRouter, Request
 from backend.api.middleware.context import get_trace_id
 from backend.api.responses import err, ok
 from backend.api.security import require_permission
-from backend.core.exceptions import ECLMSError
 
 router = APIRouter(tags=['integration'])
 
@@ -25,11 +24,8 @@ def _connectors(request: Request):
 
 @router.get('/connectors')
 async def list_connectors(request: Request):
-  try:
-    await require_permission(request, 'user.manage')
-    connectors = _connectors(request).list_connectors()
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  await require_permission(request, 'user.manage')
+  connectors = _connectors(request).list_connectors()
   return ok({'items': connectors}, get_trace_id())
 
 
@@ -42,22 +38,17 @@ async def sync_connector(connector_id: str, request: Request):
     )
   except KeyError:
     return err('NOT_FOUND', f'Unknown connector: {connector_id}', get_trace_id())
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
   return ok({'connector_id': connector_id, **result}, get_trace_id())
 
 
 @router.get('/connectors/syncs')
 async def list_connector_syncs(request: Request, limit: int = 50, offset: int = 0):
-  try:
-    actor = await require_permission(request, 'user.manage')
-    limit = max(1, min(limit, 200))
-    offset = max(offset, 0)
-    items = await _connectors(request).list_syncs(
-      actor.organization_id, limit=limit, offset=offset,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'user.manage')
+  limit = max(1, min(limit, 200))
+  offset = max(offset, 0)
+  items = await _connectors(request).list_syncs(
+    actor.organization_id, limit=limit, offset=offset,
+  )
   return ok({'items': items, 'limit': limit, 'offset': offset}, get_trace_id())
 
 

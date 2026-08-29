@@ -65,20 +65,14 @@ def _users(request: Request) -> UserService:
 
 @router.post('/auth/login')
 async def login(payload: LoginRequest, request: Request):
-  try:
-    result = await _auth(request).login(payload.username, payload.password)
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  result = await _auth(request).login(payload.username, payload.password)
   return ok(result, get_trace_id())
 
 
 @router.get('/auth/me')
 async def me(request: Request):
-  try:
-    actor_id = await current_user_id(request)
-    user = await _auth(request).resolve_user_by_id(actor_id)
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor_id = await current_user_id(request)
+  user = await _auth(request).resolve_user_by_id(actor_id)
   return ok(AuthService._public(user), get_trace_id())
 
 
@@ -88,10 +82,7 @@ async def oidc_start(request: Request, state: str | None = None):
   """Redirect user to OIDC IdP for authentication."""
   import secrets
   state_value = state or secrets.token_urlsafe(16)
-  try:
-    url = _auth(request).oidc_authorization_url(state_value)
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  url = _auth(request).oidc_authorization_url(state_value)
   return RedirectResponse(url=url)
 
 
@@ -100,8 +91,6 @@ async def oidc_callback(request: Request, code: str, state: str):
   """Handle OIDC callback from IdP, exchange code for tokens, issue internal JWT."""
   try:
     result = await _auth(request).oidc_exchange_code(code, state)
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
   except httpx.HTTPError as exc:
     return err('OIDC_EXCHANGE_FAILED', f'IdP token exchange failed: {exc}', get_trace_id())
   return ok(result, get_trace_id())
@@ -109,24 +98,18 @@ async def oidc_callback(request: Request, code: str, state: str):
 
 @router.post('/users')
 async def create_user(payload: CreateUserRequest, request: Request):
-  try:
-    actor = await require_permission(request, 'user.manage')
-    user = await _users(request).create_user(
-      **payload.model_dump(exclude_none=True),
-      organization_id=actor.organization_id,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'user.manage')
+  user = await _users(request).create_user(
+    **payload.model_dump(exclude_none=True),
+    organization_id=actor.organization_id,
+  )
   return ok(AuthService._public(user), get_trace_id())
 
 
 @router.get('/users')
 async def list_users(request: Request):
-  try:
-    actor = await require_permission(request, 'user.manage')
-    users = await _users(request).list_users(organization_id=actor.organization_id)
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'user.manage')
+  users = await _users(request).list_users(organization_id=actor.organization_id)
   return ok(
     {
       'items': [
@@ -139,59 +122,44 @@ async def list_users(request: Request):
 
 @router.get('/roles')
 async def list_roles(request: Request):
-  try:
-    await current_user_id(request)
-    roles = await _users(request).list_roles()
-    permissions = await _users(request).list_permissions()
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  await current_user_id(request)
+  roles = await _users(request).list_roles()
+  permissions = await _users(request).list_permissions()
   return ok({'roles': roles, 'permissions': permissions}, get_trace_id())
 
 
 @router.get('/roles/{role_name}/permissions')
 async def role_permissions(role_name: str, request: Request):
-  try:
-    await require_permission(request, 'user.manage')
-    service = _users(request)
-    permissions = await service.role_permissions(role_name)
-    all_permissions = await service.list_permissions()
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  await require_permission(request, 'user.manage')
+  service = _users(request)
+  permissions = await service.role_permissions(role_name)
+  all_permissions = await service.list_permissions()
   return ok({'role': role_name, 'permissions': sorted(permissions), 'all_permissions': all_permissions}, get_trace_id())
 
 
 @router.put('/roles/{role_name}/permissions')
 async def replace_role_permissions(role_name: str, payload: RolePermissionsRequest, request: Request):
-  try:
-    await require_permission(request, 'user.manage')
-    if role_name == 'ADMIN':
-      raise ECLMSError('ROLE_PROTECTED', 'The ADMIN role cannot be reduced through this screen')
-    if not await _users(request).replace_role_permissions(role_name, set(payload.permissions)):
-      return err('NOT_FOUND', f'Role not found: {role_name}', get_trace_id())
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  await require_permission(request, 'user.manage')
+  if role_name == 'ADMIN':
+    raise ECLMSError('ROLE_PROTECTED', 'The ADMIN role cannot be reduced through this screen')
+  if not await _users(request).replace_role_permissions(role_name, set(payload.permissions)):
+    return err('NOT_FOUND', f'Role not found: {role_name}', get_trace_id())
   return ok({'role': role_name, 'permissions': sorted(set(payload.permissions))}, get_trace_id())
 
 
 @router.get('/users/{user_id}/permissions')
 async def user_permissions(user_id: str, request: Request):
-  try:
-    await require_permission(request, 'user.manage')
-    service = _users(request)
-    overrides = await service.user_permission_overrides(user_id)
-    effective = await service.effective_permissions(user_id)
-    permissions = await service.list_permissions()
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  await require_permission(request, 'user.manage')
+  service = _users(request)
+  overrides = await service.user_permission_overrides(user_id)
+  effective = await service.effective_permissions(user_id)
+  permissions = await service.list_permissions()
   return ok({'user_id': user_id, 'overrides': sorted(overrides), 'effective': sorted(effective), 'all_permissions': permissions}, get_trace_id())
 
 
 @router.put('/users/{user_id}/permissions')
 async def replace_user_permissions(user_id: str, payload: UserPermissionsRequest, request: Request):
-  try:
-    await require_permission(request, 'user.manage')
-    if not await _users(request).replace_user_permissions(user_id, payload.permissions):
-      return err('NOT_FOUND', f'User not found: {user_id}', get_trace_id())
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  await require_permission(request, 'user.manage')
+  if not await _users(request).replace_user_permissions(user_id, payload.permissions):
+    return err('NOT_FOUND', f'User not found: {user_id}', get_trace_id())
   return ok({'user_id': user_id, 'overrides': payload.permissions}, get_trace_id())

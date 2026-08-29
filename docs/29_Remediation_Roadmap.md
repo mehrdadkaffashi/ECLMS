@@ -206,17 +206,17 @@ remembers it.
 **Exit gate:** no use case can leave the database in a half-written state; no event can
 be lost or double-applied.
 
-| # | Task |
-|---|---|
-| 8.1 | Introduce a request-scoped Unit of Work: one session per request via `Depends` (the unused `get_session()` already exists), one commit at the boundary; refactor all 11 repositories to accept an injected session |
-| 8.2 | Wrap the multi-step use cases: `create_contract` (2 commits), `create_from_template` (3), `WorkflowService.start` (3+), `WorkflowService.decide` (up to 5), `merge` |
-| 8.3 | Transactional outbox for events; removes the "commit succeeded, event lost" class |
-| 8.4 | Fix the durable bus: `XAUTOCLAIM`/PEL reclaim on startup, per-worker consumer names, ack-or-DLQ semantics, local dispatch on publish, dedupe by `event_id` |
-| 8.5 | Remove `create_all` from startup; Alembic becomes the only schema authority; run migrations as a one-shot job rather than per-replica in `CMD` |
-| 8.6 | Distributed scheduler lock so the escalation sweep runs once; schedule the finance and obligation sweeps (currently their events never fire automatically); org-scope the sweep HTTP endpoints |
-| 8.7 | Fix the error-status contract: delete the ~70 redundant `except ECLMSError → return err()` blocks and let the global handler return proper 4xx |
-| 8.8 | Move export off the event loop (python-docx, reportlab, Pillow); make `LocalStorageProvider` non-blocking; declare Pillow as a dependency |
-| 8.9 | Unit-test `export_service.py` and `rich_text.py` — the two highest-churn untested files |
+| # | Task | Status |
+|---|---|---|
+| 8.1 | Introduce a request-scoped Unit of Work: one session per request via `Depends` (the unused `get_session()` already exists), one commit at the boundary; refactor all 11 repositories to accept an injected session | Done |
+| 8.2 | Wrap the multi-step use cases: `create_contract` (2 commits), `create_from_template` (3), `WorkflowService.start` (3+), `WorkflowService.decide` (up to 5), `merge` | Done |
+| 8.3 | Transactional outbox for events; removes the "commit succeeded, event lost" class | Done |
+| 8.4 | Fix the durable bus: `XAUTOCLAIM`/PEL reclaim on startup, per-worker consumer names, ack-or-DLQ semantics, local dispatch on publish, dedupe by `event_id` | Done |
+| 8.5 | Remove `create_all` from startup; Alembic becomes the only schema authority; run migrations as a one-shot job rather than per-replica in `CMD` | Done |
+| 8.6 | Distributed scheduler lock so the escalation sweep runs once; schedule the finance and obligation sweeps (currently their events never fire automatically); org-scope the sweep HTTP endpoints | Done |
+| 8.7 | Fix the error-status contract: delete the ~70 redundant `except ECLMSError → return err()` blocks and let the global handler return proper 4xx | Done |
+| 8.8 | Move export off the event loop (python-docx, reportlab, Pillow); make `LocalStorageProvider` non-blocking; declare Pillow as a dependency | Done |
+| 8.9 | Unit-test `export_service.py` and `rich_text.py` — the two highest-churn untested files | Done |
 
 ## 7. Phase 9–12 (summary)
 
@@ -259,7 +259,7 @@ remain open and each is referenced by a phase task above.
 | D13 | Documented but absent: contract amendment, renewal, archival (states and diagrams exist, code does not), Search module, Organization Management, digital signature, caching layer, tracing, alerting rules |
 | D14 | Documented endpoint paths never match code: `/reports/*` vs `/reporting/*`, `/workflow/` vs `/workflows/`, `/audit/logs` vs `/audit`, `/contracts/{id}/submit` vs `/transition`, `auth/logout` absent |
 | D15 | `DOMAIN_EVENT_SPECIFICATION.md` mandates PascalCase versioned events; code uses dotted lowercase, unversioned |
-| D16 | `API_Standards.md` mandates cursor pagination; the code is limit/offset throughout. The status-code contradiction with `DEPLOYMENT.md:226` is **settled by ADR-008** (7); the ~70 offending routes are item 8.7 |
+| D16 | `API_Standards.md` mandates cursor pagination; the code is limit/offset throughout. The status-code contradiction with `DEPLOYMENT.md:226` is **settled by ADR-008** (7); the ~70 offending routes are item 8.7 (**fixed 8** — all redundant `except ECLMSError -> err()` blocks removed) |
 | D17 | `meta/Traceability_Map.md` was 0 bytes (**removed in 7** rather than left as an implied artifact). Traceability in code is six docstring identifiers, of which `DATA-019` and `WF-014` remain dangling |
 | D18 | `docs/00_Project_Constitution.md:3` names the product ECLMP; everything else says ECLMS |
 | D19 | `docs/27_Traceability.md:263-282` contains leaked chat scaffolding and `:contentReference` artifacts, as do `26_Roadmap.md:34` and `21_User_Interface_Guidelines.md:36` |

@@ -15,9 +15,8 @@ from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import require_permission
-from backend.core.exceptions import ECLMSError
 from backend.modules.reporting.application.reporting_service import ReportingService
 
 router = APIRouter(tags=['reporting'])
@@ -30,46 +29,37 @@ def _service(request: Request) -> ReportingService:
 @router.get('/overview')
 async def get_report_overview(request: Request):
   """Return aggregated analytics across contracts, workflows, obligations, finances."""
-  try:
-    actor = await require_permission(request, 'reporting.read')
-    report = await _service(request).full_report(organization_id=actor.organization_id)
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'reporting.read')
+  report = await _service(request).full_report(organization_id=actor.organization_id)
   return ok(report, get_trace_id())
 
 
 @router.get('/trends')
 async def get_report_trends(request: Request, months: int = Query(default=6, ge=3, le=24)):
   """Return org-scoped monthly portfolio and payment trend buckets."""
-  try:
-    actor = await require_permission(request, 'reporting.read')
-    trends = await _service(request).portfolio_trends(
-      organization_id=actor.organization_id,
-      months=months,
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  actor = await require_permission(request, 'reporting.read')
+  trends = await _service(request).portfolio_trends(
+    organization_id=actor.organization_id,
+    months=months,
+  )
   return ok({'months': trends}, get_trace_id())
 
 
 @router.get('/export.csv')
 async def export_report(request: Request):
   """Download an org-scoped CSV snapshot of contracts, obligations, and payments."""
-  try:
-    actor = await require_permission(request, 'reporting.read')
-    container = request.app.state.container
+  actor = await require_permission(request, 'reporting.read')
+  container = request.app.state.container
 
-    contracts = await container.get_service('contracts.service').list_contracts(
-      organization_id=actor.organization_id, limit=100000
-    )
-    obligations = await container.get_service('obligations.service').list_all(
-      organization_id=actor.organization_id, limit=100000
-    )
-    payments = await container.get_service('finances.service').list_all_payments(
-      organization_id=actor.organization_id, limit=100000
-    )
-  except ECLMSError as exc:
-    return err(exc.code, exc.message, get_trace_id(), exc.details)
+  contracts = await container.get_service('contracts.service').list_contracts(
+    organization_id=actor.organization_id, limit=100000
+  )
+  obligations = await container.get_service('obligations.service').list_all(
+    organization_id=actor.organization_id, limit=100000
+  )
+  payments = await container.get_service('finances.service').list_all_payments(
+    organization_id=actor.organization_id, limit=100000
+  )
 
   buf = io.StringIO()
   writer = csv.writer(buf)

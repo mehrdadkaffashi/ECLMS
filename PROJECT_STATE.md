@@ -661,3 +661,40 @@ against it.
 Next focus: Phase 8 (transactional integrity) — request-scoped unit of work,
 transactional outbox, durable-bus PEL reclaim, remove `create_all` from startup,
 and the ADR-008 status-code migration.
+
+### ✅ Phase 8 — Transactional integrity (2026-08-28 → 2026-08-29)
+
+The four structural items (8.1–8.5) landed in three commits
+(`e1b85f0`, `4f59517`, `b3ea03d`); the three remaining items closed on 2026-08-29.
+
+- **8.1–8.3 Unit of work + transactional outbox.** `infrastructure/database/session.py`
+  introduces a context-var-scoped ambient transaction; repositories `flush()` and
+  never `commit()`; the outer `unit_of_work()` owns durability. Events published
+  inside a unit of work dispatch only after commit (`after_commit`), eliminating
+  both "commit succeeded, event lost" and "event fired for rolled-back work". The
+  multi-step use cases (`create_contract`, `create_from_template`, `start`,
+  `decide`, `merge`) are wrapped in one transaction each.
+- **8.4 Durable bus.** `redis_broker.py` reclaims pending entries via `XAUTOCLAIM`
+  before reading new ones, gives each worker a distinct consumer name, and dedupes
+  by `event_id`.
+- **8.5 Alembic sole schema authority.** `Base.metadata.create_all` removed from
+  the startup path; migrations run as a one-shot `migrate` service. `create_schema`
+  remains only for tests behind `ECLMS_AUTO_CREATE_SCHEMA`.
+- **8.6 Scheduler + org-scoped sweeps.** All three overdue sweeps (workflow
+  escalation, finance, obligations) now run on the scheduler — previously only the
+  workflow sweep did, so finance/obligation overdue events never fired. A Redis
+  `SET NX EX` lease makes each sweep single-writer across replicas. The sweep HTTP
+  endpoints are org-scoped so a tenant admin mutates only their own tenant, with a
+  cross-tenant denial test (`test_sweep_overdue_is_org_scoped`).
+- **8.7 Error-status contract.** The ~70 redundant `except ECLMSError → err()`
+  blocks removed; the global handler returns proper 4xx. Two legitimately specific
+  handlers kept (`integration` `KeyError`, `identity` `httpx.HTTPError`). Four
+  stale `status_code == 200` assertions corrected (login 401, ABAC 403, template
+  422, missing-fields 422).
+- **8.8 Export/storage off the event loop.** `export_contract` runs
+  python-docx/reportlab/Pillow via `asyncio.to_thread`; `LocalStorageProvider`
+  file I/O is off the loop too (S3 already was).
+- **8.9 covered in Phase 7.** `test_contract_export.py` (33) and
+  `test_contract_rich_text.py` (47).
+
+Suite: 311 → **321** (`ruff` clean).
