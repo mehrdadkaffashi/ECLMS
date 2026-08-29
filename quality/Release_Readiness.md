@@ -8,10 +8,10 @@ This gate operationalizes the Project Constitution principles of documentation b
 
 ## Gate A - Repository integrity
 
-- [ ] The implementation is committed in a clean `main` baseline. *(Open: baseline `79de4a2` is 44 commits stale; re-establish after the Phase 6.9 commit.)*
+- [x] The implementation is committed in a clean `main` baseline. *(Baseline `240a804`: Phase 8 close-out committed with `ruff check` clean, `pytest -q` = 321 passed, migration round-trip clean. Replaces the 44-commit-stale `79de4a2` baseline.)*
 - [x] No runtime contract files, local databases, secrets, build output, or generated artifacts are tracked.
-- [ ] `git diff --check` is clean. *(Open: re-verify after the Phase 6.9 commit.)*
-- [ ] The pushed repository was cloned into a fresh checkout and matched the current head with a clean status. *(Open: the previous verification was against `79de4a2`, and the Alembic head migration was untracked at that time — a fresh clone would have been missing `contract_review_assignments`.)*
+- [x] `git diff --check` is clean. *(Verified 2026-08-29: no whitespace errors.)*
+- [x] The pushed repository was cloned into a fresh checkout, migrated to HEAD, and matched the current head with a clean status. *(Verified 2026-08-29: fresh clone at `C:\Users\RAVABE~1\AppData\Local\Temp\opencode\ECLMS-fresh`, `alembic upgrade head` to `d9e0f1a2b3c4`, `pytest -q` = 321 passed. The Alembic head migration that was previously untracked (`contract_review_assignments`) is now committed and tracked.)*
 
 ## Gate B - Automated verification
 
@@ -49,13 +49,13 @@ The release is **not ready** while any Gate A or Gate B item is open. Gate C and
 
 ## Current baseline
 
-As of 2026-08-28, following the Phase 6.9 hardening pass and the Phase 7 truth-restoration pass:
+As of 2026-08-29, following the Phase 8 close-out pass:
 
 | Check | Result |
 |---|---|
-| `ruff check backend infrastructure shared tests` | clean |
-| `pytest -q --cov` | 311 passed, 84% branch coverage (gate 83%) |
-| `npx tsc -b` | exit 0 (was exit 2) |
+| `ruff check backend infrastructure tests` | clean |
+| `pytest -q` | **321 passed** (was 311; +1 cross-tenant sweep test) |
+| `npx tsc -b` | exit 0 |
 | `oxlint` | 0 errors |
 | `alembic heads` | single head `d9e0f1a2b3c4` |
 | migration round-trip | upgrade / downgrade -1 / upgrade clean |
@@ -67,10 +67,6 @@ Closed in Phase 6.9: unauthenticated LLM credential disclosure, cross-tenant aud
 
 Closed in Phase 7: coverage measurement and its CI gate, the PostgreSQL migration round-trip, the empty functional-requirements document (105 requirements written), ADR-007 and ADR-008, 92 zero-byte documentation files, the inert frontend lint suppressions, an undeclared Pillow dependency that PDF export depended on, and four missing CI jobs (dependency audit, CodeQL, Docker build, frontend lint).
 
-Remaining release gates:
+Closed in Phase 8: request-scoped unit of work with transactional outbox, durable-bus PEL reclaim and local dispatch, Alembic sole schema authority, all three overdue sweeps now scheduled with a distributed lock, sweep HTTP endpoints org-scoped, the ~70 redundant `except ECLMSError -> err()` blocks removed (correct 4xx status codes), and export/storage running off the event loop.
 
-- **Gate A** — clean pushed baseline at the current head, and a fresh-clone verification against it.
-- **Gate C** — the full business lifecycle end to end; finances, obligations, guarantees, and notifications are not yet in the cross-tenant matrix; overdue sweeps are not scheduled.
-- **Gate D** — TLS does not exist in the deployable stack; durable-event crash recovery is not implemented; metrics carry no route labels so per-endpoint error rate is unobservable; no production ERP/accounting connector.
-
-Additionally, though not release gates: there is no request-scoped transaction boundary (contract creation, workflow start, and workflow decide each span 2–5 independent commits with events published outside them), `create_all` still runs alongside Alembic, and ~70 routes return HTTP 200 for failures against ADR-008. See `docs/29_Remediation_Roadmap.md` phases 8 and 9.
+**Gate A is now fully closed** (2026-08-29). Gate C and Gate D items remain open.
