@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import secrets
 from datetime import UTC, datetime, timedelta
+from hashlib import sha256
 from typing import TYPE_CHECKING
 from urllib.parse import urlencode
 
@@ -48,12 +49,18 @@ def verify_password(password: str, password_hash: str) -> bool:
     return False
 
 
-class AuthService:
-  """Issues and validates JWT sessions."""
+def _token_digest(token: str) -> str:
+  """SHA-256 of an opaque token; only this digest is persisted."""
+  return sha256(token.encode('utf-8')).hexdigest()
 
-  def __init__(self, user_repository, event_bus: EventBus | None = None) -> None:
+
+class AuthService:
+  """Issues and validates JWT sessions (roadmap item 9.1: refresh + revocation)."""
+
+  def __init__(self, user_repository, event_bus: EventBus | None = None, token_repository=None) -> None:
     self._users = user_repository
     self._event_bus = event_bus
+    self._tokens = token_repository
 
   async def authenticate(self, username: str, password: str) -> User:
     user = await self._users.get_by_username(username)
@@ -81,13 +88,70 @@ class AuthService:
           Event('identity.login_failed', 'identity', payload={'username': username}, metadata=metadata)
         )
       raise
-    token = self._create_token(user, settings)
+    access, refresh = await self._issue_tokens(user, settings)
     if self._event_bus is not None:
       await self._event_bus.publish(
         Event('identity.login', 'identity', payload={'username': username},
               metadata={'entity_type': 'user', 'entity_id': user.id, 'actor_id': user.id, 'organization_id': user.organization_id})
       )
-    return {'access_token': token, 'token_type': 'bearer', 'user': self._public(user)}
+    return {'access_token': access, 'refresh_token': refresh, 'token_type': 'bearer', 'user': self._public(user)}
+
+  async def _issue_tokens(self, user: User, settings) -> tuple[str, str]:
+    """Create an access token and a persisted, opaque refresh token."""
+    access = self._create_token(user, settings)
+    refresh = secrets.token_urlsafe(48)
+    if self._tokens is not None:
+      await self._tokens.save(
+        _token_digest(refresh),
+        user_id=user.id,
+        organization_id=user.organization_id,
+        expires_at=datetime.now(UTC) + timedelta(days=settings.refresh_token_expire_days),
+      )
+    return access, refresh
+
+  async def refresh_token(self, refresh_token: str) -> dict:
+    """Rotate a refresh token: validate, revoke the old, issue a new pair."""
+    from backend.core.events import Event
+
+    settings = get_settings()
+    if self._tokens is None:
+      raise UnauthorizedError('Refresh tokens are not enabled')
+    digest = _token_digest(refresh_token)
+    record = await self._tokens.get(digest)
+    if record is None:
+      raise UnauthorizedError('Invalid refresh token')
+    # SQLite returns tz-naive datetimes; normalize before comparing.
+    expires_at = record.expires_at
+    if expires_at.tzinfo is None:
+      expires_at = expires_at.replace(tzinfo=UTC)
+    if record.revoked_at is not None or expires_at < datetime.now(UTC):
+      raise UnauthorizedError('Refresh token expired or revoked')
+
+    user = await self.resolve_user_by_id(record.user_id)
+    # Rotate: revoke this token, persist a new one.
+    await self._tokens.revoke(digest)
+    access, new_refresh = await self._issue_tokens(user, settings)
+    if self._event_bus is not None:
+      await self._event_bus.publish(
+        Event('identity.token_refreshed', 'identity',
+              payload={'user_id': user.id},
+              metadata={'entity_type': 'user', 'entity_id': user.id, 'actor_id': user.id, 'organization_id': user.organization_id})
+      )
+    return {'access_token': access, 'refresh_token': new_refresh, 'token_type': 'bearer', 'user': self._public(user)}
+
+  async def revoke_token(self, refresh_token: str) -> None:
+    """Revoke a refresh token immediately (logout)."""
+    if self._tokens is None:
+      return
+    digest = _token_digest(refresh_token)
+    record = await self._tokens.get(digest)
+    if record is not None and record.revoked_at is None:
+      await self._tokens.revoke(digest)
+
+  async def revoke_all_for_user(self, user_id: str) -> int:
+    if self._tokens is None:
+      return 0
+    return await self._tokens.revoke_all_for_user(user_id)
 
   def _create_token(self, user: User, settings) -> str:
     now = datetime.now(UTC)
@@ -95,8 +159,10 @@ class AuthService:
       'sub': user.id,
       'username': user.username,
       'org': user.organization_id,
+      'type': 'access',
+      'jti': secrets.token_urlsafe(24),
       'iat': now,
-      'exp': now + timedelta(minutes=settings.jwt_expire_minutes),
+      'exp': now + timedelta(minutes=settings.access_token_expire_minutes),
     }
     return create_jwt(payload, settings.jwt_secret, settings.jwt_algorithm)
 
@@ -106,6 +172,8 @@ class AuthService:
       payload = decode_jwt(token, settings.jwt_secret, (settings.jwt_algorithm,))
     except Exception as exc:
       raise UnauthorizedError('Invalid or expired token') from exc
+    if payload.get('type') not in (None, 'access'):
+      raise UnauthorizedError('Invalid token type')
     return await self.resolve_user_by_id(payload.get('sub', ''))
 
   async def resolve_user_by_id(self, user_id: str) -> User:

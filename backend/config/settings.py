@@ -46,6 +46,13 @@ class Settings(BaseSettings):
   jwt_secret: str = Field(default=DEV_SECRET_MARKER, repr=False)
   jwt_algorithm: str = 'HS256'
   jwt_expire_minutes: int = 60
+  #: Access-token lifetime (roadmap item 9.1). Shorter than the historical
+  #: default so a leaked access token has a smaller window; refresh tokens
+  #: renew it.
+  access_token_expire_minutes: int = 15
+  #: Refresh-token lifetime. Longer than the access token; rotation bounds
+  #: replay to a single refresh, and the store records every rotation.
+  refresh_token_expire_days: int = 14
 
   # Database
   database_url: str = 'postgresql+asyncpg://eclms:eclms@localhost:5432/eclms'

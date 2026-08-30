@@ -84,6 +84,8 @@ class FakeSettings:
   jwt_secret = 'test-secret-that-is-at-least-thirty-two-bytes-long'
   jwt_algorithm = 'HS256'
   jwt_expire_minutes = 30
+  access_token_expire_minutes = 15
+  refresh_token_expire_days = 14
   oidc_enabled = True
   oidc_issuer = 'https://idp.example.com'
   oidc_client_id = 'client-123'

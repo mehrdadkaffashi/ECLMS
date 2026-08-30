@@ -25,14 +25,17 @@ class IdentityModule(Module):
   version = '0.1.0'
 
   def initialize(self, container: ModuleContainer) -> None:
-    from infrastructure.database.repositories import SqlUserRepository
+    from infrastructure.database.repositories import SqlRefreshTokenRepository, SqlUserRepository
 
-    self._repositories = {'users': SqlUserRepository()}
+    self._repositories = {
+      'users': SqlUserRepository(),
+      'refresh_tokens': SqlRefreshTokenRepository(),
+    }
 
   def register_services(self, container: ModuleContainer) -> None:
     repository = self._repositories['users']
     event_bus = container.get_service('event_bus')
-    auth_service = AuthService(repository, event_bus)
+    auth_service = AuthService(repository, event_bus, self._repositories['refresh_tokens'])
     container.register_service('identity.auth', auth_service)
     container.register_service('identity.users', repository)
     container.register_service('identity.users.service', UserService(repository, event_bus))

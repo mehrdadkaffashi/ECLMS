@@ -34,6 +34,14 @@ class LoginRequest(BaseModel):
   password: str = Field(min_length=1)
 
 
+class RefreshTokenRequest(BaseModel):
+  refresh_token: str = Field(min_length=1)
+
+
+class LogoutRequest(BaseModel):
+  refresh_token: str = Field(min_length=1)
+
+
 class CreateUserRequest(BaseModel):
   username: str = Field(min_length=1, max_length=100)
   email: str = Field(min_length=3, max_length=200)
@@ -67,6 +75,20 @@ def _users(request: Request) -> UserService:
 async def login(payload: LoginRequest, request: Request):
   result = await _auth(request).login(payload.username, payload.password)
   return ok(result, get_trace_id())
+
+
+@router.post('/auth/refresh')
+async def refresh_token(payload: RefreshTokenRequest, request: Request):
+  """Rotate a refresh token for a fresh access/refresh pair (roadmap item 9.1)."""
+  result = await _auth(request).refresh_token(payload.refresh_token)
+  return ok(result, get_trace_id())
+
+
+@router.post('/auth/logout')
+async def logout(payload: LogoutRequest, request: Request):
+  """Revoke the presented refresh token (roadmap item 9.1)."""
+  await _auth(request).revoke_token(payload.refresh_token)
+  return ok({'success': True}, get_trace_id())
 
 
 @router.get('/auth/me')

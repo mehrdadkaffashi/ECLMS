@@ -89,3 +89,22 @@ class RolePermissionModel(Base):
 
   role_id: Mapped[str] = mapped_column(String(32), ForeignKey('roles.id'), primary_key=True)
   permission_id: Mapped[str] = mapped_column(String(32), ForeignKey('permissions.id'), primary_key=True)
+
+
+class RefreshTokenModel(Base):
+  """A persisted refresh token for rotation and revocation (roadmap item 9.1).
+
+  Only the SHA-256 of the opaque token string is stored, so a leaked database
+  cannot be replayed as tokens.  A non-null ``revoked_at`` marks the token
+  dead; rotation writes a new row and revokes the old one.
+  """
+
+  __tablename__ = 'refresh_tokens'
+
+  id: Mapped[str] = mapped_column(String(64), primary_key=True)  # SHA-256 hex of the token
+  user_id: Mapped[str] = mapped_column(String(32), ForeignKey('users.id'), index=True, nullable=False)
+  organization_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+  expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
+  created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+  revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+  replaced_by: Mapped[str | None] = mapped_column(String(64), nullable=True)

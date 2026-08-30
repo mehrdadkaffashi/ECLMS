@@ -16,6 +16,7 @@ from infrastructure.database.models.guarantees import GuaranteeModel
 from infrastructure.database.models.identity import (
   OrganizationModel,
   PermissionModel,
+  RefreshTokenModel,
   RoleModel,
   RolePermissionModel,
   UserModel,
@@ -56,6 +57,7 @@ __all__ = [
   'ObligationModel',
   'OrganizationModel',
   'PermissionModel',
+  'RefreshTokenModel',
   'RoleModel',
   'RolePermissionModel',
   'SmsDeliveryModel',
