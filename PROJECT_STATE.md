@@ -698,3 +698,26 @@ The four structural items (8.1–8.5) landed in three commits
   `test_contract_rich_text.py` (47).
 
 Suite: 311 → **321** (`ruff` clean).
+
+### 🔄 Phase 9 — Production readiness (started 2026-08-29)
+
+Three items closed on 2026-08-29; the rest remain per `docs/29_Remediation_Roadmap.md`.
+
+- **9.2 OIDC completed.** The `state` parameter is now a short-lived JWT signed
+  with the ECLMS secret carrying an opaque nonce, so a callback that did not come
+  from a flow we started (CSRF) or that replays/expires is rejected. The
+  `id_token` is verified against the IdP's published JWKS (issuer, audience,
+  expiry, nonce) — previously it was accepted unvalidated. IdP endpoints are
+  resolved from the discovery document with a Keycloak-path fallback.
+  (`auth_service.py`, `test_oidc.py`)
+- **9.3 Identity module audited.** The module previously published zero events.
+  Now `identity.login`, `identity.login_failed`, `identity.user_created`,
+  `identity.role_assigned`, `identity.permission_changed`, and
+  `identity.authz_denied` (from the RBAC/ABAC guards) are published and land in
+  the tenant-scoped audit trail. (`test_phase9_identity_audit.py`)
+- **9.5 (partial) Metrics labelled by route + method.** `/metrics` now emits
+  per-endpoint counters and latency histograms keyed by the route template
+  (`/api/v1/contracts/{contract_id}/versions`) and HTTP method, so per-endpoint
+  error rate and latency are observable. (`test_metrics.py`)
+
+Suite: 321 → **331** (`ruff` clean).

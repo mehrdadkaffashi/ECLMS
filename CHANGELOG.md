@@ -2,6 +2,25 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-29 - Phase 9: OIDC, identity audit, and labelled metrics
+
+- **OIDC is now CSRF- and replay-safe.** The authorization `state` is a signed,
+  short-lived JWT binding an opaque nonce; a callback with a state we did not
+  mint, an expired state, or a state for another purpose is rejected. The
+  `id_token` returned by the IdP is verified against the published JWKS -
+  issuer, audience, expiry, and nonce must all check out. Previously the state
+  was accepted unvalidated and the `id_token` never verified. IdP endpoints are
+  resolved from the discovery document with a Keycloak-path fallback.
+- **The identity module now emits audit events.** Logins, failed logins, user
+  creation, role assignment, permission changes, and authorization denials are
+  published and recorded in the tenant-scoped audit trail - the module
+  previously published zero events, so these actions left no trace (Constitution
+  Article VIII).
+- **Metrics are labelled per endpoint.** `/metrics` now carries route-template
+  and method labels on request, error, and latency counters, so per-endpoint
+  error rate and latency are observable. Previously all counters were global.
+- Suite: 321 to **331** (`ruff` clean).
+
 ## 2026-08-29 — Phase 8 close-out: transactional integrity, sweeps, status codes
 
 - **All three overdue sweeps now run automatically.** Previously only the workflow

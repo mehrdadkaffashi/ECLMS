@@ -923,3 +923,69 @@ pytest -q                                      -> 321 passed (was 320; +1 tenanc
   audit events, refresh tokens + revocation, real TLS/HSTS gating, `/live`+`/ready`
   split, PII redaction in the validation-error logger (still logs request bodies).
 - Gate A: clean pushed baseline + fresh-clone verify.
+
+## Session 2026-08-29 - Phase 9 openers: OIDC, identity audit, labelled metrics
+
+Started Phase 9 by closing three items that were the highest-risk auth and
+observability gaps: OIDC was CSRF-open and unvalidated, the identity module
+published no audit events, and `/metrics` could not distinguish one endpoint from
+another.
+
+### Findings that motivated the work
+
+1. **OIDC state was generated then discarded; the id_token was never validated.**
+   `oidc_callback` accepted any `state` (no CSRF protection), and the flow trusted
+   a userinfo fetch without ever verifying the `id_token`'s signature, issuer,
+   audience, or expiry - a forged or replayed authorization could mint an account.
+2. **Identity actions were entirely unaudited.** The module published zero events,
+   so logins, failed logins, user creation, role changes, and permission denials
+   left no audit trail, against Constitution Article VIII and
+   `docs/24_Audit_Trail.md:108-121`.
+3. **`/metrics` had no route or method labels.** Counters were global, so a slow or
+   erroring endpoint could not be told apart from the others.
+
+### Changes
+
+- `auth_service.py`: `create_oidc_state` mints a signed, short-lived state JWT
+  (nonce + purpose + exp); `_verify_oidc_state` rejects foreign/expired/mis-purposed
+  states; `_verify_id_token` checks the id_token against the IdP's JWKS
+  (RS256/ES256/PS256 families, `iss`/`aud`/`exp`/`nonce`); `_discovered_endpoints`
+  resolves IdP endpoints from `.well-known/openid-configuration` with a Keycloak
+  path fallback.
+- `identity/routes.py`: `oidc_start` generates the state internally (callers can no
+  longer supply one, closing the CSRF window); `oidc_authorization_url` is now async.
+- `auth_service.py`, `user_service.py`, `security.py`, `identity/__init__.py`:
+  identity now publishes `login`, `login_failed`, `user_created`, `role_assigned`,
+  `permission_changed`, and `authz_denied` events (the last from the RBAC/ABAC
+  guards); the audit module's `subscribe_all` records them in the tenant-scoped
+  trail.
+- `metrics.py`: per-(method, route-template) request, error, and latency-histogram
+  counters; the route template is reconstructed because FastAPI's `_IncludedRouter`
+  exposes only the module-relative path.
+- Tests: rewrote `test_oidc.py` (12) for the signed-state + JWKS contract; added
+  `test_phase9_identity_audit.py` (4) and `test_metrics.py::test_metrics_per_route_labels`.
+
+### Verification
+
+```
+ruff check backend tests          -> All checks passed!
+pytest -q                         -> 331 passed (was 321)
+```
+
+### Key Decisions
+
+- **Stateless signed state, not server-side sessions.** The OIDC state is a JWT
+  signed with the ECLMS secret carrying the nonce and a ten-minute expiry, so the
+  callback can prove the flow started here without a session store - and it still
+  binds the nonce that must round-trip inside a verified id_token.
+- **id_token verification is strict but graceful on discovery.** If the IdP does
+  not publish discovery, the code falls back to the Keycloak path layout so login
+  is not blocked; the id_token signature is still verified against the JWKS.
+- **`authz_denied` events are best-effort.** A broken event bus must never change a
+  denial outcome, so a publish failure is logged and swallowed.
+
+### Remaining Next Focus
+
+- 9.1 refresh tokens + revocation (jti/denylist), 9.4 real TLS + CSP, 9.5 rest
+  (OpenTelemetry, `/live`+`/ready`), 9.6 backup/restore scripts, 9.9 pin
+  dependencies, and PII redaction in the validation-error logger.

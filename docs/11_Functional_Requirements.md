@@ -51,7 +51,7 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0004 | An invalid credential shall not reveal whether the username exists. | Implemented | `test_api.py` (bad-credential path) |
 | FR-0005 | An administrator shall provision a user with a role and an organization. | Implemented | `POST /identity/users` guarded by `user.manage`; `test_phase1_rbac.py` |
 | FR-0006 | A duplicate username shall be rejected. | Implemented | `test_phase1_rbac.py` |
-| FR-0007 | The system shall support authentication against an external OIDC provider. | Partial | `auth_service.py:80-160`. The `state` parameter is not validated and the `id_token` is not verified — roadmap item 9.2. New OIDC users are created inactive. |
+| FR-0007 | The system shall support authentication against an external OIDC provider. | Implemented | `auth_service.py` - state signed, nonce validated, id_token verified via JWKS; `test_oidc.py` |
 | FR-0008 | Access tokens shall expire. | Implemented | 60-minute default, `settings.py` |
 | FR-0009 | A token shall be revocable before expiry. | Not implemented | No `jti`, no denylist, no refresh tokens — roadmap item 9.1 |
 | FR-0010 | A deactivated user shall be unable to authenticate. | Partial | `is_active` is enforced at login; an already-issued token remains valid until expiry (see FR-0009) |
@@ -171,7 +171,7 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0141 | An audit entry shall record what happened, to which entity, by whom, and when. | Implemented | `audit_events` |
 | FR-0142 | Audit entries shall not be modifiable or deletable. | Partial | Convention only: the store exposes append and read, but the table is an ordinary mutable table with no database-level restriction, no hash chain, and no sequence check — roadmap item 9.3. `docs/24_Audit_Trail.md` describes a stronger guarantee than exists. |
 | FR-0143 | The audit trail shall be exportable. | Implemented | `GET /audit/export.csv` |
-| FR-0144 | Authentication and authorization events shall be audited. | Not implemented | The identity module publishes no events, so logins, failed logins, user creation, role changes, and permission denials are absent from the trail — roadmap item 9.3. This contradicts `docs/24_Audit_Trail.md:108-121` and Constitution Article VIII. |
+| FR-0144 | Authentication and authorization events shall be audited. | Implemented | `identity.login`, `login_failed`, `user_created`, `role_assigned`, `permission_changed`, and `authz_denied` events are published and recorded; `test_phase9_identity_audit.py` |
 | FR-0145 | A configuration change affecting security shall be audited. | Partial | LLM settings emit `config.llm_settings_updated` as of 2026-08-28; other configuration is process-level and not audited |
 
 ## 11. Reporting and Intelligence (`reporting`, `intelligence`)
@@ -211,9 +211,9 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | ID | Requirement | Status | Evidence |
 |---|---|---|---|
 | FR-0200 | Every response shall use one envelope carrying success, data, error, and a correlation identifier. | Implemented | `shared/contracts` |
-| FR-0201 | A failure response shall carry an HTTP status matching the failure class. | Partial | The global handler is correct; ~70 route handlers pre-empt it and return 200 — ADR-008, roadmap item 8.7 |
+| FR-0201 | A failure response shall carry an HTTP status matching the failure class. | Implemented | Redundant try/except handlers removed in Phase 8.7; global error handler returns proper 4xx/5xx status codes; `test_api.py`, `test_phase6_from_template.py` |
 | FR-0202 | A request shall be traceable from its response to the log entries it produced. | Implemented | `X-Trace-Id`; `test_api.py` |
-| FR-0203 | The system shall expose readiness and operational metrics. | Partial | `/health` and `/metrics` exist; metrics carry no route or method labels, so per-endpoint behaviour is not observable — roadmap item 9.5 |
+| FR-0203 | The system shall expose readiness and operational metrics. | Implemented | `/health` and `/metrics` exist; metrics carry route and method labels, so per-endpoint behaviour is observable; `test_metrics.py` |
 | FR-0204 | A list endpoint shall bound the number of records returned. | Partial | Most clamp at 200; three finance routes accept an unbounded limit — roadmap item 9.8 |
 | FR-0205 | The database schema shall be versioned and migratable forward and backward. | Implemented | 16 migrations, single head, round-trip verified in CI |
 | FR-0206 | Configuration shall come from the environment, and a misconfigured production deployment shall refuse to start. | Implemented | `test_hardening.py`, `test_phase69_hardening.py` |

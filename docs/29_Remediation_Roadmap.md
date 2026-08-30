@@ -220,9 +220,10 @@ be lost or double-applied.
 
 ## 7. Phase 9–12 (summary)
 
-- **Phase 9 — Production readiness.** Refresh tokens + revocation, complete OIDC
-  (`state`, `nonce`, `id_token` verification, discovery), audit the identity module,
-  real TLS + CSP + distributed rate limiting, route/method labels on metrics,
+- **Phase 9 — Production readiness.** Refresh tokens + revocation (**9.1 open**),
+  complete OIDC (`state`, `nonce`, `id_token` verification, discovery) **done 9.2**,
+  audit the identity module **done 9.3**, real TLS + CSP + distributed rate
+  limiting, route/method labels on metrics **done 9.5 (partial)**,
   OpenTelemetry, `/live` + `/ready` split, backup/restore as code, container
   hardening, performance pass, pinned dependencies.
 - **Phase 10 — Frontend rebuild.** `strict` on, OpenAPI-generated types, one
