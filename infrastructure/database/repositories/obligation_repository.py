@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.core.exceptions import NotFoundError
 from backend.modules.obligations.domain.obligation import Obligation
@@ -108,3 +108,14 @@ class SqlObligationRepository:
         stmt = stmt.where(ObligationModel.organization_id == organization_id)
       models = (await session.execute(stmt)).scalars().all()
       return [_to_domain(m) for m in models]
+
+  async def count_all(
+    self, *, organization_id: str, status: str | None = None
+  ) -> int:
+    async with unit_of_work() as session:
+      stmt = select(func.count(ObligationModel.id)).where(
+        ObligationModel.organization_id == organization_id
+      )
+      if status is not None:
+        stmt = stmt.where(ObligationModel.status == status)
+      return (await session.execute(stmt)).scalar_one()

@@ -220,12 +220,13 @@ be lost or double-applied.
 
 ## 7. Phase 9–12 (summary)
 
-- **Phase 9 — Production readiness.** Refresh tokens + revocation (**9.1 open**),
+- **Phase 9 — Production readiness.** Refresh tokens + revocation **done 9.1**,
   complete OIDC (`state`, `nonce`, `id_token` verification, discovery) **done 9.2**,
   audit the identity module **done 9.3**, real TLS + CSP + distributed rate
-  limiting, route/method labels on metrics **done 9.5 (partial)**,
-  OpenTelemetry, `/live` + `/ready` split, backup/restore as code, container
-  hardening, performance pass, pinned dependencies.
+  limiting **done 9.4**, route/method labels on metrics **done 9.5 (partial)**,
+  OpenTelemetry still open, `/live` + `/ready` split **done 9.5**,
+  backup/restore as code **done 9.6**, container hardening **done 9.7**,
+  performance pass **done 9.8**, pinned dependencies **done 9.9**.
 - **Phase 10 — Frontend rebuild.** `strict` on, OpenAPI-generated types, one
   `apiClient` with a 401 interceptor, TanStack Query, a router, decompose the
   1,897-line `App.tsx`, JWT out of localStorage, Vitest + Playwright, ErrorBoundary +
@@ -252,7 +253,7 @@ remain open and each is referenced by a phase task above.
 | D5 | Persian is declared "Supported" in three documents; there is no i18n. The standard mandating UTF-8 is itself mojibake |
 | D6 | `Accessibility_Standards.md`, `Performance_Standards.md`, `UI_Standards.md` are byte-identical copies of one UI/UX document, so two of the three named standards do not exist. Documented in `standards/README.md`; writing them is item 7.3 |
 | D7 | Coverage was never measured despite an 80% floor (**fixed 7** — 84% branch coverage, gated at 83% in CI). `docs/25_Test_Strategy.md` still states different targets (90/95/85%), and the pyramid remains inverted |
-| D8 | `Security_Standards.md` vs code: no refresh tokens, no encryption at rest, no CSP, all 18 backend dependencies floating `>=`. CORS **fixed 6.9**; dependency scanning **fixed 7** (advisory until versions are pinned, item 9.9) |
+| D8 | `Security_Standards.md` vs code: no refresh tokens, no encryption at rest, no CSP, all 18 backend dependencies floating `>=`. CORS **fixed 6.9**; refresh tokens **fixed 9.1**; CSP **fixed 9.4**; dependencies **pinned 9.9** |
 | D9 | `Git_Workflow.md` mandates main+develop+feature and ≥1 reviewer; reality is one branch with direct commits. `CODEOWNERS`, a PR template, and `CONTRIBUTING.md` added in 7; branch protection itself is a repository setting, still open |
 | D10 | ADR-003 was cited as the authority for multi-tenancy in nine source files and four `PROJECT_STATE.md` lines; it says nothing about tenancy (**fixed 6.9** — ADR-007 written, all citations corrected) |
 | D11 | `docs/07_Roles.md` defines 12 business roles; three are seeded. Phase 6's `LEGAL`/`FINANCE` are not RBAC roles |

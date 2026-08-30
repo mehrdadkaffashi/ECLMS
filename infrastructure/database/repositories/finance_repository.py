@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.core.exceptions import NotFoundError
 from backend.modules.finances.domain.finance import (
@@ -174,7 +174,7 @@ class SqlFinanceRepository:
       return [_to_domain_commitment(m) for m in models]
 
   async def list_payments_for_commitment(
-    self, commitment_id: str, *, organization_id: str
+    self, commitment_id: str, *, organization_id: str, limit: int = 100, offset: int = 0
   ) -> list[FinancePayment]:
     async with unit_of_work() as session:
       stmt = (
@@ -184,6 +184,8 @@ class SqlFinanceRepository:
           FinancePaymentModel.organization_id == organization_id,
         )
         .order_by(FinancePaymentModel.due_date)
+        .limit(limit)
+        .offset(offset)
       )
       models = (await session.execute(stmt)).scalars().all()
       payments = []
@@ -233,6 +235,20 @@ class SqlFinanceRepository:
         payment.updated_at = m.updated_at
         payments.append(payment)
       return payments
+
+  async def count_commitments(self, *, organization_id: str, status: str | None = None) -> int:
+    async with unit_of_work() as session:
+      stmt = select(func.count()).where(FinanceCommitmentModel.organization_id == organization_id)
+      if status is not None:
+        stmt = stmt.where(FinanceCommitmentModel.status == status)
+      return (await session.execute(stmt)).scalar_one()
+
+  async def count_payments(self, *, organization_id: str, status: str | None = None) -> int:
+    async with unit_of_work() as session:
+      stmt = select(func.count()).where(FinancePaymentModel.organization_id == organization_id)
+      if status is not None:
+        stmt = stmt.where(FinancePaymentModel.status == status)
+      return (await session.execute(stmt)).scalar_one()
 
   async def find_overdue_payments(
     self, *, as_of: datetime, organization_id: str | None = None

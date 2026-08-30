@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from infrastructure.database.session import Base
@@ -37,6 +37,8 @@ class ContractModel(Base):
   versions: Mapped[list[ContractVersionModel]] = relationship(
     back_populates='contract', lazy='selectin'
   )
+
+  __table_args__ = (Index('ix_contracts_org_created_at', 'organization_id', 'created_at'),)
 
 
 class ContractVersionModel(Base):

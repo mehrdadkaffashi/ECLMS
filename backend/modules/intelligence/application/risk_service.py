@@ -113,7 +113,7 @@ class RiskService:
 
   async def assess_organization_risk(self, *, organization_id: str) -> dict:
     """Evaluate aggregate portfolio risk across the entire organization."""
-    contracts = await self._contracts.list_contracts(organization_id=organization_id)
+    contracts = await self._contracts.list_contracts(organization_id=organization_id, limit=5000)
     contract_assessments: list[dict] = []
 
     for contract in contracts:

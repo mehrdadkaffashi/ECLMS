@@ -24,7 +24,7 @@ class SemanticSearchService:
     self._indexed_at: str | None = None
 
   async def _rebuild_for_org(self, organization_id: str) -> None:
-    contracts = await self._contracts.list_contracts(organization_id=organization_id)
+    contracts = await self._contracts.list_contracts(organization_id=organization_id, limit=5000)
     fingerprint: list = []
     for contract in contracts:
       versions = await self._contracts.list_versions(contract.id, organization_id=organization_id)

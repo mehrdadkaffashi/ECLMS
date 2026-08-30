@@ -136,6 +136,11 @@ class ObligationService:
       organization_id=organization_id, status=status, limit=limit, offset=offset
     )
 
+  async def count_all(
+    self, *, organization_id: str, status: str | None = None
+  ) -> int:
+    return await self._repository.count_all(organization_id=organization_id, status=status)
+
   async def sweep_overdue(self, organization_id: str | None = None) -> int:
     """Mark OPEN obligations past their due_date as OVERDUE. Returns count."""
     now = utc_now()

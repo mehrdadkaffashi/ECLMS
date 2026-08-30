@@ -88,8 +88,13 @@ async def _publish_denied(
 async def current_actor(request: Request) -> Actor:
   """Resolve and return the authenticated user (id + organization).
 
+  Cached on ``request.state`` so a route that calls more than one guard
+  does not re-decode the JWT and re-load the user (roadmap item 9.8).
   Raises UnauthorizedError when no valid bearer token is present.
   """
+  cached = getattr(request.state, 'eclms_actor', None)
+  if cached is not None:
+    return cached
   token = request.headers.get('Authorization', '')
   if not token.lower().startswith('bearer '):
     await _publish_denied(request, reason='missing_bearer_token')
@@ -100,7 +105,9 @@ async def current_actor(request: Request) -> Actor:
   except UnauthorizedError:
     await _publish_denied(request, reason='invalid_or_expired_token')
     raise
-  return Actor(id=user.id, organization_id=user.organization_id)
+  actor = Actor(id=user.id, organization_id=user.organization_id)
+  request.state.eclms_actor = actor
+  return actor
 
 
 async def current_user_id(request: Request) -> str:
@@ -113,13 +120,21 @@ async def current_organization_id(request: Request) -> str:
   return (await current_actor(request)).organization_id
 
 
+async def _permissions_for(request: Request, actor: Actor) -> set[str]:
+  cached = getattr(request.state, 'eclms_permissions', None)
+  if cached is not None:
+    return cached
+  authz = request.app.state.container.get_service('identity.authz')
+  permissions = await authz.permissions_for(actor.id)
+  request.state.eclms_permissions = permissions
+  return permissions
+
+
 async def require_permission(request: Request, permission: str) -> Actor:
   """Return the actor, raising Unauthorized/Forbidden as appropriate."""
   actor = await current_actor(request)
-  authz = request.app.state.container.get_service('identity.authz')
-  try:
-    await authz.require_permission(actor.id, permission)
-  except ForbiddenError:
+  permissions = await _permissions_for(request, actor)
+  if permission not in permissions:
     await _publish_denied(
       request,
       reason='missing_permission',
@@ -127,7 +142,7 @@ async def require_permission(request: Request, permission: str) -> Actor:
       organization_id=actor.organization_id,
       detail={'permission': permission},
     )
-    raise
+    raise ForbiddenError(f'Missing permission: {permission}')
   return actor
 
 
@@ -151,10 +166,8 @@ async def require_abac(
   actor = await current_actor(request)
 
   if permission:
-    authz = request.app.state.container.get_service('identity.authz')
-    try:
-      await authz.require_permission(actor.id, permission)
-    except ForbiddenError:
+    permissions = await _permissions_for(request, actor)
+    if permission not in permissions:
       await _publish_denied(
         request,
         reason='missing_permission',
@@ -162,7 +175,7 @@ async def require_abac(
         organization_id=actor.organization_id,
         detail={'permission': permission, 'action': action},
       )
-      raise
+      raise ForbiddenError(f'Missing permission: {permission}')
 
   engine = _get_policy_engine(request)
   if engine._policies:

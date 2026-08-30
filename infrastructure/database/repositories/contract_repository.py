@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from backend.core.exceptions import NotFoundError
 from backend.core.utils import new_id
@@ -105,12 +105,8 @@ class SqlContractRepository:
 
   async def count(self, *, organization_id: str) -> int:
     async with unit_of_work() as session:
-      stmt = (
-        select(ContractModel.id)
-        .where(ContractModel.organization_id == organization_id)
-      )
-      rows = await session.execute(stmt)
-      return len(rows.scalars().all())
+      stmt = select(func.count(ContractModel.id)).where(ContractModel.organization_id == organization_id)
+      return (await session.execute(stmt)).scalar_one()
 
   async def create_version(self, contract: Contract, content: str | None = None, structure: list[dict] | None = None) -> int:
     """Create the next immutable version snapshot and mark it active.

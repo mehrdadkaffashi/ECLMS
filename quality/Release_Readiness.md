@@ -49,19 +49,21 @@ The release is **not ready** while any Gate A or Gate B item is open. Gate C and
 
 ## Current baseline
 
-As of 2026-08-29, following the Phase 8 close-out pass:
+As of 2026-08-29, following the Phase 9 close-out pass:
 
 | Check | Result |
 |---|---|
 | `ruff check backend infrastructure tests` | clean |
-| `pytest -q` | **321 passed** (was 311; +1 cross-tenant sweep test) |
+| `pytest -q` | **338 passed** (was 321; +7 9.8 tests, +10 9.1/9.2/9.3/9.5/9.6) |
 | `npx tsc -b` | exit 0 |
 | `oxlint` | 0 errors |
-| `alembic heads` | single head `d9e0f1a2b3c4` |
+| `alembic heads` | single head `f3a4b5c6d7e8` |
 | migration round-trip | upgrade / downgrade -1 / upgrade clean |
 | `docker compose config` (dev) | valid |
 | `docker compose config` (prod, no secrets) | correctly refuses |
 | `docker compose config` (prod, with secrets) | valid |
+| `requirements.lock` | generated with pinned `==` versions |
+| `pip-audit` | hard gate in CI |
 
 Closed in Phase 6.9: unauthenticated LLM credential disclosure, cross-tenant audit-trail exposure, cross-tenant review-feedback writes, the unconditional `admin`/`admin` seed, wildcard CORS, the production compose profile running with development settings, and the untracked migration head.
 
@@ -69,4 +71,6 @@ Closed in Phase 7: coverage measurement and its CI gate, the PostgreSQL migratio
 
 Closed in Phase 8: request-scoped unit of work with transactional outbox, durable-bus PEL reclaim and local dispatch, Alembic sole schema authority, all three overdue sweeps now scheduled with a distributed lock, sweep HTTP endpoints org-scoped, the ~70 redundant `except ECLMSError -> err()` blocks removed (correct 4xx status codes), and export/storage running off the event loop.
 
-**Gate A is now fully closed** (2026-08-29). Gate C and Gate D items remain open.
+Closed in Phase 9: refresh tokens + revocation (9.1), OIDC state/nonce/id_token verification (9.2), identity audit events (9.3), TLS/CSP/HSTS/rate limiting at nginx (9.4), `/live`+`/ready` + PII redaction (9.5), backup/restore scripts (9.6), container hardening (9.7), pagination clamps + auth cache + vector bound + alert cap + composite indexes + pinned deps (9.8/9.9).
+
+**Gate A is now fully closed** (2026-08-29). Gate B is fully closed (2026-08-28). Gate C and Gate D items remain open.

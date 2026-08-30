@@ -133,7 +133,7 @@ class ConnectorService:
     """Map ECLMS entities into stable, organization-scoped connector records."""
     payload: dict[str, Any] = {'organization_id': organization_id, 'kind': f'{connector_id}_sync'}
     if self._contracts:
-      contracts = await self._contracts.list_contracts(organization_id=organization_id, limit=100000)
+      contracts = await self._contracts.list_contracts(organization_id=organization_id, limit=50000)
       payload['contracts'] = [
         {
           'id': item.id,

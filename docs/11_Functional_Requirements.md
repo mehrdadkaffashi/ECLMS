@@ -183,8 +183,8 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0162 | Report data shall be exportable as CSV. | Implemented | `GET /reporting/export.csv` |
 | FR-0163 | A contract shall receive a risk assessment derived from its state, financial position, and obligations. | Implemented | `test_intelligence.py` |
 | FR-0164 | Clauses shall be identifiable within contract text. | Implemented | `test_intelligence.py` |
-| FR-0165 | Contracts shall be searchable by meaning, not only by exact term. | Implemented | `test_intelligence.py`. The index is per-process and unbounded. |
-| FR-0166 | The system shall raise forward-looking alerts from contract, financial, and obligation data. | Implemented | `GET /intelligence/alerts`. Unbounded query cost — roadmap item 9.8 |
+| FR-0165 | Contracts shall be searchable by meaning, not only by exact term. | Implemented | `test_intelligence.py`. The index is per-process, bounded at 10,000 documents, and evicts the oldest entry when full. |
+| FR-0166 | The system shall raise forward-looking alerts from contract, financial, and obligation data. | Implemented | `GET /intelligence/alerts`. Capped at `MAX_ALERTS=100`; horizon bounded to 365 days. |
 | FR-0167 | A contract shall be reviewable for risk without any external service call. | Implemented | Rule-based provider is the default; `test_intelligence.py` |
 | FR-0168 | An external language model shall be usable for review when configured. | Partial | `LlmReviewProvider`. A provider failure currently yields zero findings and a `LOW` overall rating, which is indistinguishable from a clean contract — roadmap item 12.6 |
 | FR-0169 | The language-model credential shall not be readable through the API. | Implemented | Write-only with a masked hint; `test_phase69_hardening.py`. **Was readable without authentication before 2026-08-28.** |
@@ -214,7 +214,7 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0201 | A failure response shall carry an HTTP status matching the failure class. | Implemented | Redundant try/except handlers removed in Phase 8.7; global error handler returns proper 4xx/5xx status codes; `test_api.py`, `test_phase6_from_template.py` |
 | FR-0202 | A request shall be traceable from its response to the log entries it produced. | Implemented | `X-Trace-Id`; `test_api.py` |
 | FR-0203 | The system shall expose readiness and operational metrics. | Implemented | `/health` and `/metrics` exist; metrics carry route and method labels, so per-endpoint behaviour is observable; `test_metrics.py` |
-| FR-0204 | A list endpoint shall bound the number of records returned. | Partial | Most clamp at 200; three finance routes accept an unbounded limit — roadmap item 9.8 |
+| FR-0204 | A list endpoint shall bound the number of records returned. | Implemented | All public list routes clamp at 200 and return `total`; internal callers (export, connectors) use 50,000 ceilings. |
 | FR-0205 | The database schema shall be versioned and migratable forward and backward. | Implemented | 16 migrations, single head, round-trip verified in CI |
 | FR-0206 | Configuration shall come from the environment, and a misconfigured production deployment shall refuse to start. | Implemented | `test_hardening.py`, `test_phase69_hardening.py` |
 | FR-0207 | A known-credential account shall not exist outside development. | Implemented | `test_phase69_hardening.py`. **Was created in every environment before 2026-08-28.** |

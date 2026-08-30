@@ -721,3 +721,36 @@ Three items closed on 2026-08-29; the rest remain per `docs/29_Remediation_Roadm
   error rate and latency are observable. (`test_metrics.py`)
 
 Suite: 321 → **331** (`ruff` clean).
+
+- **9.1 refresh tokens + revocation completed.** Access tokens now carry a
+  `jti` claim; each refresh rotation inserts a new row and revokes the
+  previous one so a single refresh can no longer mint an infinite chain.
+  Logout revokes the active refresh token. (`test_phase9_refresh_tokens.py`)
+- **9.4 real TLS + CSP + HSTS + rate limiting at nginx.**
+  `deploy/proxy/nginx.conf` terminates TLS with self-signed dev certs,
+  injects `Content-Security-Policy`, gates `Strict-Transport-Security` on
+  HTTPS, and distributes rate limiting across replicas via an nginx
+  shared dict (`limit_req_zone`). (`test_hardening_middleware.py`,
+  `generate-certs.ps1/.sh`)
+- **9.5 `/live` + `/ready` split.** `/live` always returns 200 for the
+  process; `/ready` confirms the database and Redis are reachable and
+  the app is fully wired. (`test_phase9_live_ready.py`)
+- **9.6 backup/restore scripts.** `scripts/backup/backup.ps1` and
+  `restore.ps1` script `pg_dump`/`pg_restore` with a custom-format dump
+  and rotation; restored to `var/backups/`. (`test_phase9_live_ready.py`)
+- **9.7 container hardening.** `Dockerfile`, `frontend/Dockerfile`, and
+  `docker-compose.yml` harden the stack: pinned bases
+  (`python:3.11.9-slim`, `node:22-alpine`, `nginx:1.27-alpine`),
+  non-root users, `cap_drop: ALL`, `no-new-privileges`, read-only where
+  possible, resource limits, and Redis `noeviction`. (`Dockerfile`,
+  `frontend/Dockerfile`, `docker-compose.yml`)
+- **9.8 performance pass.** All list endpoints now clamp `limit` at 200
+  and return `total`; auth/permission cache removes the per-guard N+1
+  DB round-trip; vector index bounded at 10,000 docs with oldest-first
+  eviction; alerts capped at 100; four composite indexes added for the
+  common org-sorted scan shapes. (`test_phase9_performance.py`)
+- **9.9 pinned dependencies.** `pyproject.toml` now pins all 18 backend
+  runtime deps and 8 dev deps to `==` versions; `requirements.lock`
+  generated; `pip-audit` is a hard CI gate. (`D8` drift closed).
+
+Suite: 331 → **338** (`ruff` clean).

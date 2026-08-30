@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text
+from sqlalchemy import DateTime, ForeignKey, Index, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.database.session import Base
@@ -29,3 +29,5 @@ class ObligationModel(Base):
   completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
   updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+  __table_args__ = (Index('ix_obligations_org_status_due', 'organization_id', 'status', 'due_date'),)

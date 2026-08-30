@@ -83,13 +83,24 @@ async def list_workflows(
   offset: int = 0,
 ):
   actor = await require_permission(request, 'contract.read')
+  limit = max(1, min(limit, 200))
+  offset = max(0, offset)
   workflows = await _service(request).list_for_organization(
     organization_id=actor.organization_id,
     status=status,
-    limit=max(1, min(limit, 200)),
-    offset=max(offset, 0),
+    limit=limit,
+    offset=offset,
   )
-  return ok({'items': [_serialize(workflow) for workflow in workflows]}, get_trace_id())
+  total = await _service(request).count_for_organization(organization_id=actor.organization_id)
+  return ok(
+    {
+      'items': [_serialize(workflow) for workflow in workflows],
+      'total': total,
+      'limit': limit,
+      'offset': offset,
+    },
+    get_trace_id(),
+  )
 
 
 @router.post('/{workflow_id}/transition')

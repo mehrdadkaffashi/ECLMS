@@ -80,7 +80,11 @@ async def list_obligations(
     items = await service.list_all(
       organization_id=actor.organization_id, status=status, limit=limit, offset=offset
     )
-  return ok({'items': [_serialize(o) for o in items], 'limit': limit, 'offset': offset}, get_trace_id())
+  total = await service.count_all(organization_id=actor.organization_id, status=status)
+  return ok(
+    {'items': [_serialize(o) for o in items], 'total': total, 'limit': limit, 'offset': offset},
+    get_trace_id(),
+  )
 
 
 @router.post('/sweep-overdue')

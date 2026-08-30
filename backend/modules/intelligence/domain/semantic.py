@@ -16,6 +16,7 @@ from itertools import pairwise
 _TOKEN_RE = re.compile(r"[a-z0-9']+")
 
 DEFAULT_DIMENSIONS = 256
+MAX_INDEX_DOCUMENTS = 10_000
 
 
 def _hash(token: str, salt: str, dim: int) -> int:
@@ -77,10 +78,16 @@ class IndexedDocument:
 
 
 class InMemoryVectorIndex:
-  """Org-scoped in-memory vector index over embedded documents."""
+  """Org-scoped in-memory vector index over embedded documents.
 
-  def __init__(self, *, dim: int = DEFAULT_DIMENSIONS) -> None:
+  Bounded at ``max_documents`` (roadmap item 9.8).  When the cap is hit the
+  oldest document is evicted so a large tenant cannot grow the process
+  unbounded.  Search remains a linear scan of the remaining documents.
+  """
+
+  def __init__(self, *, dim: int = DEFAULT_DIMENSIONS, max_documents: int = MAX_INDEX_DOCUMENTS) -> None:
     self._dim = dim
+    self._max_documents = max_documents
     self._documents: list[IndexedDocument] = []
 
   def upsert(self, document: IndexedDocument) -> None:
@@ -90,8 +97,10 @@ class InMemoryVectorIndex:
     )
     if existing is not None:
       self._documents[existing] = document
-    else:
-      self._documents.append(document)
+      return
+    if len(self._documents) >= self._max_documents:
+      self._documents.pop(0)
+    self._documents.append(document)
 
   def search(
     self,

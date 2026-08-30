@@ -7,7 +7,7 @@ the database engine exists) and safe to use from concurrent requests.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from backend.modules.identity.domain.user import User
@@ -96,6 +96,11 @@ class SqlUserRepository:
       )
       models = (await session.execute(stmt)).scalars().all()
       return [_to_domain(m) for m in models]
+
+  async def count_users(self, *, organization_id: str) -> int:
+    async with unit_of_work() as session:
+      stmt = select(func.count()).where(UserModel.organization_id == organization_id)
+      return (await session.execute(stmt)).scalar_one()
 
   async def list_by_role_in_org(self, organization_id: str, role: str) -> list[User]:
     """Return active users in an organization that hold the given role."""

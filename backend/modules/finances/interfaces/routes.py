@@ -92,6 +92,8 @@ async def list_commitments(
 ):
   actor = await require_permission(request, 'finance.read')
   service = _service(request)
+  limit = max(1, min(limit, 200))
+  offset = max(0, offset)
   if contract_id:
     items = await service.list_commitments(
       contract_id, organization_id=actor.organization_id, limit=limit, offset=offset
@@ -100,7 +102,16 @@ async def list_commitments(
     items = await service.list_all_commitments(
       organization_id=actor.organization_id, limit=limit, offset=offset
     )
-  return ok({'items': [_serialize_commitment(c) for c in items]}, get_trace_id())
+  total = await service.count_commitments(organization_id=actor.organization_id)
+  return ok(
+    {
+      'items': [_serialize_commitment(c) for c in items],
+      'total': total,
+      'limit': limit,
+      'offset': offset,
+    },
+    get_trace_id(),
+  )
 
 
 @router.post('/commitments/{commitment_id}/payments')
@@ -125,10 +136,12 @@ async def list_payments(
 ):
   actor = await require_permission(request, 'finance.read')
   service = _service(request)
+  limit = max(1, min(limit, 200))
+  offset = max(0, offset)
   items = await service.list_payments(
     commitment_id, organization_id=actor.organization_id, limit=limit, offset=offset
   )
-  return ok({'items': [_serialize_payment(p) for p in items]}, get_trace_id())
+  return ok({'items': [_serialize_payment(p) for p in items], 'limit': limit, 'offset': offset}, get_trace_id())
 
 
 @router.post('/payments/{payment_id}/pay')
@@ -167,7 +180,18 @@ async def list_all_payments(
 ):
   actor = await require_permission(request, 'finance.read')
   service = _service(request)
+  limit = max(1, min(limit, 200))
+  offset = max(0, offset)
   items = await service.list_all_payments(
     organization_id=actor.organization_id, status=status, limit=limit, offset=offset
   )
-  return ok({'items': [_serialize_payment(p) for p in items]}, get_trace_id())
+  total = await service.count_payments(organization_id=actor.organization_id, status=status)
+  return ok(
+    {
+      'items': [_serialize_payment(p) for p in items],
+      'total': total,
+      'limit': limit,
+      'offset': offset,
+    },
+    get_trace_id(),
+  )

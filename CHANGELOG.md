@@ -2,6 +2,33 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-29 - Phase 9.8: production readiness (performance pass)
+
+- **List endpoints are bounded and return totals.** Every `/list*` route
+  now clamps `limit` to 200 (except the large-scale internal callers in
+  connector/export which use 50,000 as a safety ceiling) and returns a
+  `total` count alongside `items`. Previously three finance routes and
+  several others accepted arbitrary page sizes, letting a single caller
+  drive unbounded database scans. (`test_phase9_performance.py`)
+- **Auth/permission cache removes N+1.** `security.py` now caches the
+  decoded actor and their permission set on `request.state`; a route
+  guarded by two separate permissions no longer re-decodes the JWT or
+  issues two DB queries. (`backend/api/security.py`)
+- **Vector index is bounded.** `InMemoryVectorIndex` now evicts the
+  oldest document when `max_documents` (default 10,000) is reached, so a
+  large tenant cannot grow the process unbounded. (`backend/modules/intelligence/domain/semantic.py`)
+- **Alerts are capped at 100.** `predictive_service.py` aborts further
+  generation once `MAX_ALERTS` is reached and truncates the return list.
+  (`test_phase9_performance.py`)
+- **Composite DB indexes added.** Four new indexes on `(organization_id,
+  created_at)` and `(organization_id, status, due_date)` match the
+  actual WHERE + ORDER BY shapes of the new list queries. (`f3a4b5c6d7e8`)
+- **Dependencies pinned.** All 18 backend runtime dependencies and 8
+  dev dependencies are now pinned to exact versions in `pyproject.toml`;
+  `requirements.lock` generated; `pip-audit` is now a hard CI gate.
+  (`D8` drift closed).
+- Suite: 331 to **338** (`ruff` clean).
+
 ## 2026-08-29 - Phase 9: OIDC, identity audit, and labelled metrics
 
 - **OIDC is now CSRF- and replay-safe.** The authorization `state` is a signed,

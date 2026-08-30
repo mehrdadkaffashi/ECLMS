@@ -133,14 +133,20 @@ async def create_user(payload: CreateUserRequest, request: Request):
 
 
 @router.get('/users')
-async def list_users(request: Request):
+async def list_users(request: Request, limit: int = 100, offset: int = 0):
   actor = await require_permission(request, 'user.manage')
-  users = await _users(request).list_users(organization_id=actor.organization_id)
+  limit = max(1, min(limit, 200))
+  offset = max(0, offset)
+  users = await _users(request).list_users(organization_id=actor.organization_id, limit=limit, offset=offset)
+  total = await _users(request).count_users(organization_id=actor.organization_id)
   return ok(
     {
       'items': [
         {**AuthService._public(u), 'roles': u.roles, 'is_active': u.is_active} for u in users
-      ]
+      ],
+      'total': total,
+      'limit': limit,
+      'offset': offset,
     },
     get_trace_id(),
   )

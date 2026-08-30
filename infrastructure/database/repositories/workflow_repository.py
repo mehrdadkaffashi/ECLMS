@@ -7,7 +7,7 @@ factory and commits on success.
 
 from __future__ import annotations
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import selectinload
 
 from backend.core.exceptions import NotFoundError
@@ -278,9 +278,18 @@ class SqlWorkflowRepository:
           ContractModel.organization_id == organization_id
         )
       models = (await session.execute(stmt)).scalars().all()
-    workflows: list[WorkflowInstance] = []
-    for model in models:
-      definition = get_definition(model.definition_id)
-      if definition is not None:
-        workflows.append(_to_domain(model, definition))
-    return workflows
+      workflows: list[WorkflowInstance] = []
+      for model in models:
+        definition = get_definition(model.definition_id)
+        if definition is not None:
+          workflows.append(_to_domain(model, definition))
+      return workflows
+
+  async def count_for_organization(self, *, organization_id: str) -> int:
+    async with unit_of_work() as session:
+      stmt = (
+        select(func.count(WorkflowInstanceModel.id))
+        .join(ContractModel, ContractModel.id == WorkflowInstanceModel.contract_id)
+        .where(ContractModel.organization_id == organization_id)
+      )
+      return (await session.execute(stmt)).scalar_one()

@@ -165,11 +165,9 @@ jobs:
 
       # --skip-editable is required: `eclms` is installed editable and is not on
       # PyPI, which pip-audit treats as a hard error otherwise.
-      # Advisory for now: backend dependencies use floating >= ranges, so a new
-      # upstream advisory would break unrelated PRs. Pinning is roadmap item 9.9;
-      # flip continue-on-error off once versions are pinned.
+      # Versions are pinned (roadmap item 9.9); a new upstream advisory now
+      # breaks the build rather than sliding silently.
       - name: pip-audit
-        continue-on-error: true
         env:
           PYTHONIOENCODING: utf-8
         run: pip-audit --skip-editable --desc

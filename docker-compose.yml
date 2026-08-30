@@ -1,6 +1,6 @@
 services:
   db:
-    image: postgres:16
+    image: postgres:16.4
     container_name: eclms-compose-postgres
     restart: unless-stopped
     environment:
@@ -18,20 +18,37 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
 
   redis:
-    image: redis:7-alpine
+    image: redis:7.4-alpine
     container_name: eclms-compose-redis
     restart: unless-stopped
     ports:
       - '6379:6379'
     volumes:
       - eclms-compose-redisdata:/data
+    command: ['redis-server', '--appendonly', 'yes', '--maxmemory-policy', 'noeviction']
     healthcheck:
       test: ['CMD', 'redis-cli', 'ping']
       interval: 5s
       timeout: 3s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 256M
+        reservations:
+          cpus: '0.25'
+          memory: 128M
 
   # One-shot schema migration. Runs to completion before the API starts, so
   # N API replicas never race `alembic upgrade head` against each other.
@@ -98,9 +115,21 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
+      security_opt:
+        - no-new-privileges:true
+      cap_drop:
+        - ALL
 
   keycloak:
-    image: quay.io/keycloak/keycloak:24.0
+    image: quay.io/keycloak/keycloak:24.0.5
     container_name: eclms-compose-keycloak
     restart: unless-stopped
     # Start in dev mode (embedded H2) and import the demo realm on first start.
@@ -113,12 +142,20 @@ services:
       - '8080:8080'
     volumes:
       - ./deploy/keycloak/realm-eclms.json:/opt/keycloak/data/import/realm-eclms.json:ro
-      - eclms-compose-keycloakdata:/opt/keycloak/data/h2
+      - eclms-compose-keycloakdata:/opt/keycloak/data
     healthcheck:
       test: ['CMD-SHELL', 'exec 3<>/dev/tcp/127.0.0.1/8080; echo -e "GET /realms/eclms HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r" >&3; cat <&3 | head -n 1 | grep -q 200']
       interval: 10s
       timeout: 5s
       retries: 10
+    deploy:
+      resources:
+        limits:
+          cpus: '1.0'
+          memory: 512M
+        reservations:
+          cpus: '0.5'
+          memory: 256M
 
   proxy:
     build:
@@ -141,6 +178,14 @@ services:
       retries: 5
     volumes:
       - ./deploy/tls:/etc/nginx/tls:ro
+    deploy:
+      resources:
+        limits:
+          cpus: '0.5'
+          memory: 128M
+        reservations:
+          cpus: '0.25'
+          memory: 64M
 
 volumes:
   eclms-compose-pgdata:

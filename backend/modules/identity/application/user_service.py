@@ -72,6 +72,9 @@ class UserService:
   async def list_users(self, *, organization_id: str, limit: int = 100, offset: int = 0) -> list[User]:
     return await self._repository.list_all(organization_id=organization_id, limit=limit, offset=offset)
 
+  async def count_users(self, *, organization_id: str) -> int:
+    return await self._repository.count_users(organization_id=organization_id)
+
   async def list_roles(self) -> list[dict]:
     return await self._repository.list_roles()
 

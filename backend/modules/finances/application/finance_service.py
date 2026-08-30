@@ -209,7 +209,7 @@ class FinanceService:
     if commitment.organization_id != organization_id:
       raise NotFoundError(f'Commitment not found: {commitment_id}')
     return await self._repository.list_payments_for_commitment(
-      commitment_id, organization_id=organization_id
+      commitment_id, organization_id=organization_id, limit=limit, offset=offset
     )
 
   async def list_all_commitments(
@@ -235,6 +235,12 @@ class FinanceService:
     return await self._repository.list_all_payments(
       organization_id=organization_id, status=status, limit=limit, offset=offset
     )
+
+  async def count_commitments(self, *, organization_id: str, status: str | None = None) -> int:
+    return await self._repository.count_commitments(organization_id=organization_id, status=status)
+
+  async def count_payments(self, *, organization_id: str, status: str | None = None) -> int:
+    return await self._repository.count_payments(organization_id=organization_id, status=status)
 
   async def sweep_overdue(self, organization_id: str | None = None) -> int:
     now = utc_now()

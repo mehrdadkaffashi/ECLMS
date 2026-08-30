@@ -52,13 +52,13 @@ async def export_report(request: Request):
   container = request.app.state.container
 
   contracts = await container.get_service('contracts.service').list_contracts(
-    organization_id=actor.organization_id, limit=100000
+    organization_id=actor.organization_id, limit=50000
   )
   obligations = await container.get_service('obligations.service').list_all(
-    organization_id=actor.organization_id, limit=100000
+    organization_id=actor.organization_id, limit=50000
   )
   payments = await container.get_service('finances.service').list_all_payments(
-    organization_id=actor.organization_id, limit=100000
+    organization_id=actor.organization_id, limit=50000
   )
 
   buf = io.StringIO()

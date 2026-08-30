@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 NON_ACTIVE_STATES = {CONTRACT_STATE_EXPIRED, CONTRACT_STATE_TERMINATED, CONTRACT_STATE_ARCHIVED}
 DEFAULT_HORIZON_DAYS = 30
 DUE_SOON_HORIZON_DAYS = 7
+MAX_ALERTS = 100
 
 _SEVERITY_RANK = {'LOW': 1, 'MEDIUM': 2, 'HIGH': 3, 'CRITICAL': 4}
 
@@ -62,7 +63,7 @@ class PredictiveAlertsService:
     now = utc_now()
     horizon = now + timedelta(days=horizon_days)
 
-    contracts = await self._contracts.list_contracts(organization_id=organization_id)
+    contracts = await self._contracts.list_contracts(organization_id=organization_id, limit=5000)
     for contract in contracts:
       if contract.expiry_date:
         expiry = self._aware(contract.expiry_date)
@@ -93,7 +94,9 @@ class PredictiveAlertsService:
           )
 
     if self._obligations:
-      open_obligations = await self._obligations.list_all(organization_id=organization_id, status='OPEN')
+      open_obligations = await self._obligations.list_all(
+        organization_id=organization_id, status='OPEN', limit=5000
+      )
       for obligation in open_obligations:
         due = self._aware(obligation.due_date)
         if now <= due <= now + timedelta(days=DUE_SOON_HORIZON_DAYS):
@@ -111,7 +114,9 @@ class PredictiveAlertsService:
           )
 
     if self._finances:
-      scheduled = await self._finances.list_all_payments(organization_id=organization_id, status='SCHEDULED')
+      scheduled = await self._finances.list_all_payments(
+        organization_id=organization_id, status='SCHEDULED', limit=5000
+      )
       for payment in scheduled:
         due = self._aware(payment.due_date)
         if now <= due <= now + timedelta(days=DUE_SOON_HORIZON_DAYS):
@@ -129,6 +134,8 @@ class PredictiveAlertsService:
 
     if self._risks:
       for contract in contracts:
+        if len(alerts) >= MAX_ALERTS:
+          break
         assessment = await self._risks.assess_contract_risk(contract.id, organization_id=organization_id)
         if assessment.risk_level in (RISK_LEVEL_HIGH, RISK_LEVEL_CRITICAL):
           alerts.append(
@@ -147,4 +154,4 @@ class PredictiveAlertsService:
           )
 
     alerts.sort(key=lambda a: _SEVERITY_RANK.get(a.severity, 0), reverse=True)
-    return [item.__dict__ for item in alerts]
+    return [item.__dict__ for item in alerts[:MAX_ALERTS]]
