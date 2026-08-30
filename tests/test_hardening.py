@@ -44,7 +44,7 @@ def test_security_headers_present_on_response(authed_client):
   res = client.get('/health')
   assert res.headers.get('X-Content-Type-Options') == 'nosniff'
   assert res.headers.get('X-Frame-Options') == 'DENY'
-  assert res.headers.get('Referrer-Policy') == 'no-referrer'
+  assert res.headers.get('Referrer-Policy') == 'strict-origin-when-cross-origin'
 
 
 def test_hsts_only_when_trusted_proxy(monkeypatch):

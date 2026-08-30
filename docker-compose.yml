@@ -129,6 +129,7 @@ services:
     restart: unless-stopped
     ports:
       - '80:80'
+      - '443:443'
       - '8081:80'
     depends_on:
       api:
@@ -138,6 +139,8 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    volumes:
+      - ./deploy/tls:/etc/nginx/tls:ro
 
 volumes:
   eclms-compose-pgdata:
