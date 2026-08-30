@@ -78,11 +78,14 @@ async def me(request: Request):
 
 # OIDC endpoints
 @router.get('/auth/oidc/start')
-async def oidc_start(request: Request, state: str | None = None):
-  """Redirect user to OIDC IdP for authentication."""
-  import secrets
-  state_value = state or secrets.token_urlsafe(16)
-  url = _auth(request).oidc_authorization_url(state_value)
+async def oidc_start(request: Request):
+  """Redirect user to OIDC IdP for authentication.
+
+  The ``state`` is a JWT we sign carrying the nonce; callers cannot supply
+  their own, which is what closed the CSRF window (roadmap item 9.2).
+  """
+  state_value, nonce = _auth(request).create_oidc_state()
+  url = await _auth(request).oidc_authorization_url(state_value, nonce)
   return RedirectResponse(url=url)
 
 

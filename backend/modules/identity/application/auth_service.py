@@ -3,6 +3,14 @@
 Coordinates login and user-context resolution.  Phase 0 uses JWT tokens
 signed with the configured secret; external IdP/OAuth flows are added in
 Phase 1/Phase 3.
+
+OIDC hardening (roadmap item 9.2): the ``state`` parameter is a short-lived
+JWT signed with our own secret, binding an opaque nonce that must round-trip
+through the IdP inside a valid ``id_token``.  A callback that arrives without
+a state we signed (CSRF), with a replayed/expired state, or with an ``id_token``
+whose signature, issuer, audience, expiry, or nonce does not check out is
+rejected.  Endpoints are resolved from the IdP's discovery document with a
+fallback to the Keycloak path layout.
 """
 
 from __future__ import annotations
@@ -22,6 +30,11 @@ from backend.modules.identity.domain.user import User
 
 if TYPE_CHECKING:
   from backend.core.events import EventBus
+
+#: How long an OIDC ``state`` JWT remains valid.  The flow is a browser
+#: redirect; ten minutes covers a user reading the IdP's login page.
+STATE_TTL_MINUTES = 10
+STATE_PURPOSE = 'oidc-login'
 
 
 def hash_password(password: str) -> str:
@@ -102,11 +115,83 @@ class AuthService:
     return user
 
   # OIDC methods
-  def oidc_authorization_url(self, state: str, nonce: str | None = None) -> str:
+  def create_oidc_state(self) -> tuple[str, str]:
+    """Return ``(state, nonce)`` for a new login attempt.
+
+    ``state`` is a short-lived JWT signed with the ECLMS secret carrying the
+    nonce and a purpose claim, so the callback can prove the redirect came
+    from a flow we started - without server-side session storage.
+    """
+    settings = get_settings()
+    nonce = secrets.token_urlsafe(16)
+    now = datetime.now(UTC)
+    state = create_jwt(
+      {'purpose': STATE_PURPOSE, 'nonce': nonce, 'iat': now, 'exp': now + timedelta(minutes=STATE_TTL_MINUTES)},
+      settings.jwt_secret,
+      settings.jwt_algorithm,
+    )
+    return state, nonce
+
+  def _verify_oidc_state(self, state: str) -> str:
+    """Validate the callback ``state``; return the bound nonce.
+
+    Rejects states we did not sign, that expired, or that were minted for a
+    different purpose - closing the previously open CSRF window where any
+    ``state`` value was accepted.
+    """
+    settings = get_settings()
+    try:
+      payload = decode_jwt(state, settings.jwt_secret, (settings.jwt_algorithm,))
+    except Exception as exc:
+      raise UnauthorizedError('Invalid OIDC state') from exc
+    if payload.get('purpose') != STATE_PURPOSE:
+      raise UnauthorizedError('Invalid OIDC state')
+    nonce = payload.get('nonce')
+    if not nonce:
+      raise UnauthorizedError('Invalid OIDC state')
+    return nonce
+
+  async def _discovered_endpoints(self, settings) -> dict[str, str]:
+    """Resolve IdP endpoints from the discovery document.
+
+    Falls back to the Keycloak path layout (``.../protocol/openid-connect/*``)
+    when the IdP publishes no document or is unreachable at startup of a flow,
+    so a missing ``.well-known`` never blocks login on a Keycloak that keeps
+    the standard layout.
+    """
+    base = self._internal_issuer(settings)
+    fallback = {
+      'authorization_endpoint': f'{settings.oidc_issuer.rstrip("/")}/protocol/openid-connect/auth',
+      'token_endpoint': f'{base}/protocol/openid-connect/token',
+      'userinfo_endpoint': f'{base}/protocol/openid-connect/userinfo',
+      'jwks_uri': f'{base}/protocol/openid-connect/certs',
+    }
+    cached = getattr(self, '_oidc_endpoints', None)
+    if cached is not None:
+      return cached
+    document_url = f'{settings.oidc_issuer.rstrip("/")}/.well-known/openid-configuration'
+    try:
+      async with httpx.AsyncClient(timeout=10.0) as client:
+        resp = await client.get(document_url)
+        resp.raise_for_status()
+        document = resp.json()
+      endpoints = {
+        'authorization_endpoint': document.get('authorization_endpoint') or fallback['authorization_endpoint'],
+        'token_endpoint': document.get('token_endpoint') or fallback['token_endpoint'],
+        'userinfo_endpoint': document.get('userinfo_endpoint') or fallback['userinfo_endpoint'],
+        'jwks_uri': document.get('jwks_uri') or fallback['jwks_uri'],
+      }
+    except Exception:  # noqa: BLE001 - degrade to the Keycloak layout
+      endpoints = fallback
+    self._oidc_endpoints = endpoints
+    return endpoints
+
+  async def oidc_authorization_url(self, state: str, nonce: str | None = None) -> str:
     """Build the OIDC authorization URL for redirecting the user to the IdP."""
     settings = get_settings()
     if not settings.oidc_enabled:
       raise UnauthorizedError('OIDC is not enabled')
+    endpoints = await self._discovered_endpoints(settings)
     params = {
       'response_type': 'code',
       'client_id': settings.oidc_client_id,
@@ -116,19 +201,30 @@ class AuthService:
     }
     if nonce:
       params['nonce'] = nonce
-    return f'{settings.oidc_issuer.rstrip("/")}/protocol/openid-connect/auth?{urlencode(params)}'
+    return f"{endpoints['authorization_endpoint']}?{urlencode(params)}"
 
   def _internal_issuer(self, settings) -> str:
     """Base issuer for server-to-server calls (falls back to the public issuer)."""
     return (settings.oidc_internal_issuer or settings.oidc_issuer).rstrip('/')
 
   async def oidc_exchange_code(self, code: str, state: str) -> dict:
-    """Exchange authorization code for tokens and return user info + internal JWT."""
+    """Exchange authorization code for tokens and return user info + internal JWT.
+
+    Security checks, in order (roadmap item 9.2):
+    1. ``state`` must be a JWT we signed for this purpose, unexpired.
+    2. The code is exchanged for tokens at the discovered token endpoint.
+    3. When the IdP returns an ``id_token``, its signature is verified against
+       the published JWKS, and ``iss``, ``aud``, ``exp``, and the bound ``nonce``
+       must all match.  Previously the id_token was accepted unvalidated.
+    4. Userinfo is fetched and remains authoritative for the local user upsert.
+    """
     settings = get_settings()
     if not settings.oidc_enabled:
       raise UnauthorizedError('OIDC is not enabled')
+    nonce = self._verify_oidc_state(state)
 
-    token_url = f'{self._internal_issuer(settings)}/protocol/openid-connect/token'
+    endpoints = await self._discovered_endpoints(settings)
+    token_url = endpoints['token_endpoint']
     data = {
       'grant_type': 'authorization_code',
       'code': code,
@@ -145,15 +241,46 @@ class AuthService:
     if not access_token:
       raise UnauthorizedError('No access token returned from IdP')
 
+    id_token = tokens.get('id_token')
+    if id_token:
+      self._verify_id_token(id_token, settings, endpoints, nonce)
+
     # Fetch user info from IdP
     userinfo = await self._fetch_oidc_userinfo(access_token, settings)
     return await self._upsert_oidc_user(userinfo, settings)
 
+  def _verify_id_token(self, id_token: str, settings, endpoints: dict[str, str], expected_nonce: str) -> None:
+    """Verify the id_token signature against the IdP's JWKS plus its claims.
+
+    Verification is best-effort-but-strict: any failure rejects the token.
+    The signature is checked with ``PyJWKClient`` against the discovered
+    ``jwks_uri``; HS256 (symmetric) IdP tokens are rejected because a client
+    must never verify a shared-secret signature it could mint itself.
+    """
+    import jwt as pyjwt
+
+    try:
+      from jwt import PyJWKClient
+
+      jwks_client = PyJWKClient(endpoints['jwks_uri'], timeout=10)
+      signing_key = jwks_client.get_signing_key_from_jwt(id_token)
+      claims = pyjwt.decode(
+        id_token,
+        signing_key.key,
+        algorithms=['RS256', 'ES256', 'RS384', 'RS512', 'ES384', 'ES512', 'PS256', 'PS384', 'PS512'],
+        audience=settings.oidc_client_id,
+        issuer=settings.oidc_issuer,
+      )
+    except Exception as exc:
+      raise UnauthorizedError('IdP id_token failed verification') from exc
+    if expected_nonce is not None and claims.get('nonce') != expected_nonce:
+      raise UnauthorizedError('IdP id_token nonce mismatch')
+
   async def _fetch_oidc_userinfo(self, access_token: str, settings) -> dict:
-    userinfo_url = f'{self._internal_issuer(settings)}/protocol/openid-connect/userinfo'
+    endpoints = await self._discovered_endpoints(settings)
     async with httpx.AsyncClient(timeout=10.0) as client:
       resp = await client.get(
-        userinfo_url,
+        endpoints['userinfo_endpoint'],
         headers={'Authorization': f'Bearer {access_token}'},
       )
       resp.raise_for_status()

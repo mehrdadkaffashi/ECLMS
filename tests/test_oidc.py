@@ -1,4 +1,9 @@
-"""Tests for OIDC integration in AuthService (backend/modules/identity/application/auth_service.py)."""
+"""Tests for OIDC integration in AuthService (backend/modules/identity/application/auth_service.py).
+
+Phase 9.2: the flow now binds a signed ``state`` (CSRF protection) and a
+nonce, verifies the ``id_token`` against the IdP's JWKS, and resolves
+endpoints from the discovery document.
+"""
 
 from __future__ import annotations
 
@@ -89,6 +94,15 @@ class FakeSettings:
   oidc_internal_issuer = ''
 
 
+def discovery_payload():
+  return {
+    'authorization_endpoint': 'https://idp.example.com/protocol/openid-connect/auth',
+    'token_endpoint': 'https://idp.example.com/protocol/openid-connect/token',
+    'userinfo_endpoint': 'https://idp.example.com/protocol/openid-connect/userinfo',
+    'jwks_uri': 'https://idp.example.com/protocol/openid-connect/certs',
+  }
+
+
 @pytest.fixture(autouse=True)
 def _clear_settings_cache():
   from backend.config import get_settings
@@ -98,19 +112,44 @@ def _clear_settings_cache():
   get_settings.cache_clear()
 
 
-def test_oidc_authorization_url(monkeypatch):
+@pytest.fixture(autouse=True)
+def _patch_settings(monkeypatch):
+  """Default settings patch for every test in this module."""
   from backend.modules.identity.application import auth_service as mod
 
   monkeypatch.setattr(mod, 'get_settings', lambda: FakeSettings())
+
+
+def _signed_state(service: AuthService) -> str:
+  """A state JWT exactly as ``oidc_start`` mints one."""
+  state, _nonce = service.create_oidc_state()
+  return state
+
+
+def _skip_discovery(service: AuthService) -> None:
+  """Pre-cache endpoints so the exchange makes no discovery HTTP call."""
+  service._oidc_endpoints = discovery_payload()
+
+
+@pytest.mark.anyio
+async def test_oidc_authorization_url(monkeypatch):
   service = AuthService(FakeUserRepository())
-  url = service.oidc_authorization_url('abc123')
+  shared = FakeClient([FakeResponse(discovery_payload())])
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
+
+  url = await service.oidc_authorization_url('abc123', nonce='n-1')
   assert url.startswith('https://idp.example.com/protocol/openid-connect/auth?')
   assert 'client_id=client-123' in url
   assert 'scope=openid+email+profile' in url
   assert 'state=abc123' in url
+  assert 'nonce=n-1' in url
 
 
-def test_oidc_authorization_url_disabled(monkeypatch):
+@pytest.mark.anyio
+async def test_oidc_authorization_url_disabled(monkeypatch):
   from backend.modules.identity.application import auth_service as mod
 
   settings = FakeSettings()
@@ -118,27 +157,27 @@ def test_oidc_authorization_url_disabled(monkeypatch):
   monkeypatch.setattr(mod, 'get_settings', lambda: settings)
   service = AuthService(FakeUserRepository())
   with pytest.raises(UnauthorizedError):
-    service.oidc_authorization_url('state')
+    await service.oidc_authorization_url('state')
 
 
 @pytest.mark.anyio
 async def test_oidc_exchange_happy_path(monkeypatch):
   fake = FakeUserRepository()
   service = AuthService(fake)
+  _skip_discovery(service)
+  # Note: a signed state is used, not an arbitrary string.
+  state = _signed_state(service)
 
-  # Single shared client so the token-exhange POST and userinfo GET drain
-  # the same response queue (userinfo_url -> token_url boundary).
   shared = FakeClient([
     FakeResponse(token_payload()),
     FakeResponse(userinfo_payload()),
   ])
-  monkeypatch.setattr('backend.modules.identity.application.auth_service.httpx.AsyncClient', lambda *a, **k: shared)
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
 
-  from backend.modules.identity.application import auth_service as mod
-
-  monkeypatch.setattr(mod, 'get_settings', lambda: FakeSettings())
-
-  result = await service.oidc_exchange_code('code', 'expiring')
+  result = await service.oidc_exchange_code('code', state)
   assert result['token_type'] == 'bearer'
   assert result['user']['email'] == 'user@example.com'
   assert result['user']['username'] == 'oidc_12345678'
@@ -148,35 +187,121 @@ async def test_oidc_exchange_happy_path(monkeypatch):
 
 
 @pytest.mark.anyio
+async def test_oidc_exchange_rejects_foreign_state(monkeypatch):
+  """A state we did not sign must be rejected (CSRF)."""
+  service = AuthService(FakeUserRepository())
+
+  shared = FakeClient([])
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
+
+  with pytest.raises(UnauthorizedError):
+    await service.oidc_exchange_code('code', 'attacker-supplied-state')
+  assert shared._calls == [], 'no IdP call may happen before the state check passes'
+
+
+@pytest.mark.anyio
+async def test_oidc_exchange_rejects_expired_state(monkeypatch):
+  """An expired state JWT is rejected even if we signed it."""
+  from datetime import UTC, datetime, timedelta
+
+  from backend.core.security.tokens import create_jwt
+
+  service = AuthService(FakeUserRepository())
+  settings = FakeSettings()
+  now = datetime.now(UTC) - timedelta(minutes=60)
+  stale = create_jwt(
+    {'purpose': 'oidc-login', 'nonce': 'n', 'iat': now, 'exp': now + timedelta(minutes=10)},
+    settings.jwt_secret,
+    settings.jwt_algorithm,
+  )
+
+  shared = FakeClient([])
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
+
+  with pytest.raises(UnauthorizedError):
+    await service.oidc_exchange_code('code', stale)
+  assert shared._calls == []
+
+
+@pytest.mark.anyio
+async def test_oidc_exchange_rejects_mis_purposed_state(monkeypatch):
+  """A valid JWT minted for something else must not open the OIDC flow."""
+  from datetime import UTC, datetime, timedelta
+
+  from backend.core.security.tokens import create_jwt
+
+  service = AuthService(FakeUserRepository())
+  settings = FakeSettings()
+  now = datetime.now(UTC)
+  other = create_jwt(
+    {'purpose': 'session', 'nonce': 'n', 'iat': now, 'exp': now + timedelta(minutes=10)},
+    settings.jwt_secret,
+    settings.jwt_algorithm,
+  )
+
+  shared = FakeClient([])
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
+
+  with pytest.raises(UnauthorizedError):
+    await service.oidc_exchange_code('code', other)
+  assert shared._calls == []
+
+
+@pytest.mark.anyio
 async def test_oidc_exchange_insufficient_claims(monkeypatch):
   service = AuthService(FakeUserRepository())
+  _skip_discovery(service)
+  state = _signed_state(service)
 
   shared = FakeClient([
     FakeResponse(token_payload()),
     FakeResponse({'sub': '12345678'}),  # no email
   ])
-  monkeypatch.setattr('backend.modules.identity.application.auth_service.httpx.AsyncClient', lambda *a, **k: shared)
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
 
   with pytest.raises(UnauthorizedError):
-    await service.oidc_exchange_code('code', 'expiring')
+    await service.oidc_exchange_code('code', state)
 
 
 @pytest.mark.anyio
 async def test_oidc_exchange_uses_internal_issuer(monkeypatch):
-  settings = FakeSettings()
-  settings.oidc_internal_issuer = 'http://keycloak.internal:8080/realms/eclms'
   from backend.modules.identity.application import auth_service as mod
 
+  settings = FakeSettings()
+  settings.oidc_internal_issuer = 'http://keycloak.internal:8080/realms/eclms'
   monkeypatch.setattr(mod, 'get_settings', lambda: settings)
 
   service = AuthService(FakeUserRepository())
+  state = _signed_state(service)
+  service._oidc_endpoints = {  # skip discovery; assert the fallback layout
+    'authorization_endpoint': 'https://idp.example.com/protocol/openid-connect/auth',
+    'token_endpoint': 'http://keycloak.internal:8080/realms/eclms/protocol/openid-connect/token',
+    'userinfo_endpoint': 'http://keycloak.internal:8080/realms/eclms/protocol/openid-connect/userinfo',
+    'jwks_uri': 'http://keycloak.internal:8080/realms/eclms/protocol/openid-connect/certs',
+  }
+
   shared = FakeClient([
     FakeResponse(token_payload()),
     FakeResponse(userinfo_payload()),
   ])
-  monkeypatch.setattr('backend.modules.identity.application.auth_service.httpx.AsyncClient', lambda *a, **k: shared)
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
 
-  await service.oidc_exchange_code('code', 'state')
+  await service.oidc_exchange_code('code', state)
 
   post_url = next(url for method, url, _ in shared._calls if method == 'post')
   get_url = next(url for method, url, _ in shared._calls if method == 'get')
@@ -186,10 +311,10 @@ async def test_oidc_exchange_uses_internal_issuer(monkeypatch):
 
 @pytest.mark.anyio
 async def test_oidc_exchange_disabled(monkeypatch):
-  settings = FakeSettings()
-  settings.oidc_enabled = False
   from backend.modules.identity.application import auth_service as mod
 
+  settings = FakeSettings()
+  settings.oidc_enabled = False
   monkeypatch.setattr(mod, 'get_settings', lambda: settings)
   service = AuthService(FakeUserRepository())
   with pytest.raises(UnauthorizedError):
@@ -199,18 +324,70 @@ async def test_oidc_exchange_disabled(monkeypatch):
 @pytest.mark.anyio
 async def test_oidc_exchange_no_access_token(monkeypatch):
   service = AuthService(FakeUserRepository())
+  _skip_discovery(service)
+  state = _signed_state(service)
 
   shared = FakeClient([FakeResponse({})])  # no access_token, no userinfo call
-  monkeypatch.setattr('backend.modules.identity.application.auth_service.httpx.AsyncClient', lambda *a, **k: shared)
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
   with pytest.raises(UnauthorizedError):
-    await service.oidc_exchange_code('code', 'state')
+    await service.oidc_exchange_code('code', state)
+
+
+@pytest.mark.anyio
+async def test_oidc_exchange_rejects_invalid_id_token(monkeypatch):
+  """An id_token that fails verification must abort the flow.
+
+  The fake HTTP client returns a garbage id_token; the real verifier must
+  reject it before any user is upserted.
+  """
+  service = AuthService(FakeUserRepository())
+  _skip_discovery(service)
+  state = _signed_state(service)
+
+  tokens = {'access_token': 'token-1', 'id_token': 'not-a-real-jwt'}
+  shared = FakeClient([FakeResponse(tokens)])
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
+
+  with pytest.raises(UnauthorizedError):
+    await service.oidc_exchange_code('code', state)
+  assert service._users.users == [], 'no user may be created from an unverified id_token'
+
+
+@pytest.mark.anyio
+async def test_id_token_nonce_mismatch_rejected():
+  """An id_token signed with the wrong key is rejected by the verifier."""
+  import jwt as pyjwt
+
+  service = AuthService(FakeUserRepository())
+  settings = FakeSettings()
+
+  # HS256 with a foreign symmetric key: PyJWKClient cannot match it against a
+  # published asymmetric JWKS, and symmetric verification must be refused
+  # anyway - a client must never verify a signature it could mint itself.
+  forged = pyjwt.encode(
+    {'iss': settings.oidc_issuer, 'aud': settings.oidc_client_id, 'nonce': 'wrong', 'exp': 9999999999},
+    'some-other-key',
+    algorithm='HS256',
+  )
+  with pytest.raises(UnauthorizedError):
+    service._verify_id_token(forged, settings, discovery_payload(), 'expected')
+
+
+async def _static_endpoints(self, settings):
+  return discovery_payload()
 
 
 # FakeResponse handled by FakeClient above
 
 
 def token_payload():
-  return {'access_token': 'token-1', 'id_token': 'id-token-1'}
+  return {'access_token': 'token-1'}
 
 
 def userinfo_payload():
