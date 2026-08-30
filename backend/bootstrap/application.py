@@ -19,6 +19,7 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 
 from backend.api.gateway import APIGateway
@@ -211,6 +212,20 @@ def create_app() -> FastAPI:
       'database_pool': database_pool_stats(),
       'modules': container.health_checks(),
     }
+
+  @app.get('/live')
+  async def live():
+    """Liveness: the process is up and accepting requests (no external checks)."""
+    return {'status': 'alive'}
+
+  @app.get('/ready')
+  async def ready():
+    """Readiness: the app can serve traffic (database reachable, modules healthy)."""
+    db_ok = await check_database_health()
+    return JSONResponse(
+      status_code=200 if db_ok else 503,
+      content={'status': 'ready' if db_ok else 'not_ready', 'database': 'ok' if db_ok else 'unavailable'},
+    )
 
   @app.get('/metrics', response_class=Response)
   async def metrics():

@@ -19,6 +19,17 @@ from backend.core.exceptions import ECLMSError
 logger = logging.getLogger('eclms.api')
 
 
+def _redacted_errors(exc: RequestValidationError) -> list[dict]:
+  """Return validation errors with the ``input`` value stripped (PII redaction)."""
+  redacted = []
+  for item in exc.errors():
+    if isinstance(item, dict):
+      item = dict(item)
+      item.pop('input', None)
+    redacted.append(item)
+  return redacted
+
+
 def register_exception_handlers(app: FastAPI) -> None:
   @app.exception_handler(ECLMSError)
   async def handle_eclms_error(request: Request, exc: ECLMSError):
@@ -36,10 +47,14 @@ def register_exception_handlers(app: FastAPI) -> None:
 
   @app.exception_handler(RequestValidationError)
   async def handle_validation_error(request: Request, exc: RequestValidationError):
-    logger.warning('Request validation failed: %s', exc.errors())
+    # Redact the submitted input value from every error entry (roadmap item 9.5):
+    # ``exc.errors()`` embeds the offending value, which is request PII (emails,
+    # names, passwords) that must not be written to logs or returned.
+    errors = _redacted_errors(exc)
+    logger.warning('Request validation failed: %s', errors)
     return JSONResponse(
       status_code=422,
-      content=err('VALIDATION_ERROR', 'Request validation failed', get_trace_id(), {'errors': exc.errors()}),
+      content=err('VALIDATION_ERROR', 'Request validation failed', get_trace_id(), {'errors': errors}),
     )
 
   @app.exception_handler(Exception)

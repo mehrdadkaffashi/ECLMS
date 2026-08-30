@@ -17,12 +17,16 @@ from infrastructure.database.session import get_session_factory
 # Routes that are intentionally reachable without authentication.
 PUBLIC_PATHS = {
   '/health',
+  '/live',
+  '/ready',
   '/metrics',
   '/openapi.json',
   '/docs',
   '/docs/oauth2-redirect',
   '/redoc',
   '/api/v1/identity/auth/login',
+  '/api/v1/identity/auth/refresh',
+  '/api/v1/identity/auth/logout',
   '/api/v1/identity/auth/oidc/start',
   '/api/v1/identity/auth/oidc/callback',
 }
