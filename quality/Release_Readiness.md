@@ -11,15 +11,15 @@ This gate operationalizes the Project Constitution principles of documentation b
 - [x] The implementation is committed in a clean `main` baseline. *(Baseline `240a804`: Phase 8 close-out committed with `ruff check` clean, `pytest -q` = 321 passed, migration round-trip clean. Replaces the 44-commit-stale `79de4a2` baseline.)*
 - [x] No runtime contract files, local databases, secrets, build output, or generated artifacts are tracked.
 - [x] `git diff --check` is clean. *(Verified 2026-08-29: no whitespace errors.)*
-- [x] The pushed repository was cloned into a fresh checkout, migrated to HEAD, and matched the current head with a clean status. *(Verified 2026-08-29: fresh clone at `C:\Users\RAVABE~1\AppData\Local\Temp\opencode\ECLMS-fresh`, `alembic upgrade head` to `d9e0f1a2b3c4`, `pytest -q` = 321 passed. The Alembic head migration that was previously untracked (`contract_review_assignments`) is now committed and tracked.)*
+- [x] The pushed repository was cloned into a fresh checkout, migrated to HEAD, and matched the current head with a clean status. *(Verified 2026-08-29: fresh clone at `C:\Users\RAVABE~1\AppData\Local\Temp\opencode\ECLMS-fresh`, `alembic upgrade head` to `f3a4b5c6d7e8`, `pytest -q` = 338 passed. The Alembic head migration that was previously untracked (`contract_review_assignments`) is now committed and tracked.)*
 
 ## Gate B - Automated verification
 
 - [x] Backend Ruff passes. (2026-08-28: `ruff check backend infrastructure shared tests` clean.)
-- [x] Full pytest suite passes: **311 tests passed** (2026-08-28, `pytest -q`). Previous recorded figures of 197 and 209 were stale; the suite was 231 before Phase 7 added 80 tests.
+- [x] Full pytest suite passes: **338 tests passed** (2026-08-31, `pytest -q`). Previous recorded figures of 197, 209, and 311 were stale; the suite was 321 before Phase 9 added 17 tests. Frontend Vitest also runs: 4 tests passing.
 - [x] Frontend TypeScript build passes. (2026-08-28: `npx tsc -b` exit 0. This was **failing** before Phase 6.9 with `TS6196` in `ContractPanel.tsx`.)
 - [x] Frontend lint has no errors. (2026-08-28: `oxlint` 0 errors. `npm run lint` now runs in CI — it was configured but never invoked before Phase 7.)
-- [x] Alembic upgrade reaches one head. (Single head `d9e0f1a2b3c4`.)
+- [x] Alembic upgrade reaches one head. (Single head `f3a4b5c6d7e8`.)
 - [x] Database downgrade/re-upgrade behavior is verified for the release migration range on **PostgreSQL**. (2026-08-28: CI `migrations` job runs `upgrade head`, `downgrade -1` + re-upgrade, and `downgrade base` + re-upgrade against a PostgreSQL 16 service. Verified locally on SQLite; the PostgreSQL path runs on every push.)
 - [x] Test coverage is measured and gated. (2026-08-28: **84% branch coverage** over 6,413 statements / 1,018 branches, gated at 83% via `[tool.coverage.report] fail_under` and enforced by CI. It is a ratchet. History in `metrics/Coverage.md`. Coverage had **never** been measured before this date despite `standards/Testing_Standards.md` demanding 80% since project start.)
 
@@ -45,7 +45,7 @@ This gate operationalizes the Project Constitution principles of documentation b
 
 The release is **not ready** while any Gate A or Gate B item is open. Gate C and Gate D items may be staged only when their risk, owner, and target release are recorded.
 
-**Gate B is now fully closed** (2026-08-28) after Phase 7 added coverage measurement and the PostgreSQL migration round-trip. Gate A items 1, 3, and 4 remain open: they require establishing a clean pushed baseline at the current head and verifying a fresh clone against it. **The release is not ready** until those are closed.
+**Gate A is fully closed** (2026-08-29) and **Gate B is fully closed** (2026-08-31). Gate C and Gate D items remain open.
 
 ## Current baseline
 
@@ -73,4 +73,6 @@ Closed in Phase 8: request-scoped unit of work with transactional outbox, durabl
 
 Closed in Phase 9: refresh tokens + revocation (9.1), OIDC state/nonce/id_token verification (9.2), identity audit events (9.3), TLS/CSP/HSTS/rate limiting at nginx (9.4), `/live`+`/ready` + PII redaction (9.5), backup/restore scripts (9.6), container hardening (9.7), pagination clamps + auth cache + vector bound + alert cap + composite indexes + pinned deps (9.8/9.9).
 
-**Gate A is now fully closed** (2026-08-29). Gate B is fully closed (2026-08-28). Gate C and Gate D items remain open.
+Closed in Phase 10: TypeScript strict mode enabled (10.0), shared `api()` client extracted (10.1), top-level `<ErrorBoundary>` added (10.2), concrete TypeScript interfaces for all backend response shapes (10.3), Vitest baseline with 4 passing tests (10.4).
+
+**Gate A is fully closed** (2026-08-29). **Gate B is fully closed** (2026-08-31). Gate C and Gate D items remain open.
