@@ -2,6 +2,16 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-31 - Phase 10.2 + 10.4: ErrorBoundary and Vitest
+
+- **Top-level `<ErrorBoundary>`** (`src/components/ErrorBoundary.tsx`).
+  Catches render crashes in any child panel and shows a fallback with a
+  "Try again" button. Wrapped around the App.tsx root.
+- **Vitest baseline added.** `vitest.config.ts` with jsdom environment,
+  `src/setupTests.ts` for jest-dom matchers, and
+  `src/__tests__/api.test.ts` with 4 passing tests on the shared API
+  client. Added `test` and `test:watch` scripts to `package.json`.
+
 ## 2026-08-31 - Phase 10.1: shared API client
 
 - **Extracted `frontend/src/api.ts`.** Single typed `api<T>()` and `raw()`

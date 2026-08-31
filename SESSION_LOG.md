@@ -1169,7 +1169,39 @@ pytest -q                     -> 338 passed
 ### Remaining Next Focus
 
 - 10.3 Add top-level `<ErrorBoundary>` so a single crashing panel does not
-  take down the whole shell.
+  take down the whole shell. — **done (Phase 10.2)**.
 - 10.4 Replace `any[]` prop types in `DashboardTab` and `App.tsx` state
   with concrete interfaces read from the backend route responses.
-- 10.5 Add Vitest; wire up one representative test.
+- 10.5 Add Vitest; wire up one representative test. — **done (Phase 10.4)**.
+
+## Session 2026-08-31c - Phase 10.2 + 10.4: ErrorBoundary and Vitest
+
+### Changes
+
+- **10.2 `ErrorBoundary`.** Created `src/components/ErrorBoundary.tsx`
+  with strict TS compliance (`override` modifiers, `type` imports,
+  `verbatimModuleSyntax`). Wrapped the App.tsx root render in it so a
+  single crashing panel no longer takes down the whole shell.
+- **10.4 Vitest.** Installed `vitest@3.2.4`, `jsdom`,
+  `@testing-library/react`, `@testing-library/jest-dom`. Created
+  `vitest.config.ts` (jsdom environment), `src/setupTests.ts`
+  (jest-dom matchers), and `src/__tests__/api.test.ts` (4 tests covering
+  `api<T>()` success, error envelope, header precedence, and `raw()`).
+  Excluded `src/__tests__` from `tsconfig.app.json` so `tsc -b` ignores
+  test files.
+
+### Verification
+
+```
+cd frontend && npm run build  -> ✓ built in 772ms
+cd frontend && npx vitest run -> 1 passed, 4 tests
+pytest -q                     -> 338 passed
+```
+
+### Remaining Next Focus
+
+- 10.3 Replace `any[]` prop types in `DashboardTab` and `App.tsx` state
+  with concrete interfaces read from the backend route responses
+  (177 `no-explicit-any` warnings remain).
+- WCAG 2.1 AA label association fixes (`label-has-associated-control` —
+  ~20 warnings in App.tsx).

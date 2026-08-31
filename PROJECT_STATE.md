@@ -774,3 +774,17 @@ Suite: 331 → **338** (`ruff` clean).
   state remain — that is item 10.3 (concrete types from backend routes).
 
 Backend tests: 338 passed, ruff clean.
+- **10.1 shared `api()` client.** `frontend/src/api.ts` exports typed
+  `api<T>()` (envelope-aware) and `raw()` (Response-returning). All 8
+  components and `App.tsx` (~30 fetch calls) migrated. The header-merge
+  bug pattern from Phase 10 session 1 is now eliminated.
+- **10.2 top-level `<ErrorBoundary>`**. `src/components/ErrorBoundary.tsx`
+  catches render crashes in any child panel and shows a fallback with a
+  "Try again" button. Wrapped around the App.tsx root render.
+- **10.4 Vitest baseline**. `vitest.config.ts` with jsdom environment.
+  `src/__tests__/api.test.ts` has 4 passing tests covering the api()
+  client. `src/setupTests.ts` wires up jest-dom matchers.
+
+Remaining: 10.3 concrete types for `DashboardTab` props and `App.tsx`
+state (currently 177 `no-explicit-any` warnings from untyped backend
+responses); WCAG 2.1 AA label/keyboard fixes.
