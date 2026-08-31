@@ -2,6 +2,15 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-31 - Phase 11: i18n foundation
+
+- **Installed i18next + react-i18next** for client-side internationalization.
+- **Added Persian (fa) locale** with full translations for nav, forms,
+  errors, and common UI strings.
+- **RTL support** via `useDirection()` hook — `document.dir` and
+  `document.lang` update automatically when switching to Persian.
+- **Language switcher** component in the navbar dropdown.
+
 ## 2026-08-31 - Phase 10 progress summary
 
 Phase 10 core items completed: strict TS (10.0), shared `api()` client (10.1),

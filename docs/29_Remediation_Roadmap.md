@@ -232,8 +232,9 @@ be lost or double-applied.
   1,897-line `App.tsx`, JWT out of localStorage, Vitest + Playwright, ErrorBoundary +
   toasts, WCAG 2.1 AA, pagination + virtualization, code splitting, sanitize on the
   way out of `RichTextEditor`.
-- **Phase 11 — i18n and Persian RTL.** Extract all strings, Persian translation,
-  document-level `dir`, Jalali calendar, localized backend-generated content.
+- **Phase 11 — i18n and Persian RTL.** i18next foundation **started 11.0**,
+  Persian translation, document-level `dir`, Jalali calendar, localized
+  backend-generated content.
 - **Phase 12 — Close the feature gap.** Amendment/renewal/archival, a real ERP
   connector, organization management, role expansion, search, LLM hardening
   (circuit breaker, fallback, `degraded` flag, prompt-injection defence).
@@ -250,7 +251,7 @@ remain open and each is referenced by a phase task above.
 | D2 | TLS via Caddy is documented in 7 places; the deployable proxy is nginx on port 80 and `Caddyfile` is mounted by nothing. HSTS is therefore emitted over plain HTTP |
 | D3 | Test count claimed as 197 / 209 / 65+ across five documents (**fixed 6.9**; actual is now 311) |
 | D4 | "Append-only audit" is a convention: ordinary mutable ORM table, no `REVOKE`, no trigger, no hash chain, in the same database the docs say it must be independent from |
-| D5 | Persian is declared "Supported" in three documents; there is no i18n. The standard mandating UTF-8 is itself mojibake |
+| D5 | Persian is declared "Supported" in three documents; there is no i18n. The standard mandating UTF-8 is itself mojibake | **started 11.0** — i18next + Persian locale + RTL wiring in place; full string extraction pending |
 | D6 | `Accessibility_Standards.md`, `Performance_Standards.md`, `UI_Standards.md` are byte-identical copies of one UI/UX document, so two of the three named standards do not exist. Documented in `standards/README.md`; writing them is item 7.3 |
 | D7 | Coverage was never measured despite an 80% floor (**fixed 7** — 84% branch coverage, gated at 83% in CI). `docs/25_Test_Strategy.md` still states different targets (90/95/85%), and the pyramid remains inverted |
 | D8 | `Security_Standards.md` vs code: no refresh tokens, no encryption at rest, no CSP, all 18 backend dependencies floating `>=`. CORS **fixed 6.9**; refresh tokens **fixed 9.1**; CSP **fixed 9.4**; dependencies **pinned 9.9** |

@@ -801,6 +801,14 @@ Backend tests: 338 passed, ruff clean.
   `src/__tests__/api.test.ts` has 4 passing tests. `src/setupTests.ts`
   wires up jest-dom matchers.
 
+- **11.0 i18n foundation started.** `i18next` + `react-i18next` installed.
+  `src/i18n.ts` initializes with English and Persian (fa) locales.
+  `src/locales/en.json` and `src/locales/fa.json` cover nav, forms,
+  errors, and common UI strings. `src/hooks/useDirection.ts` syncs
+  `document.dir` / `document.lang` with the active locale (RTL for fa).
+  `src/components/LanguageSwitcher.tsx` provides a dropdown to toggle
+  between English and Persian. App title and logout button localized.
+
 Remaining Phase 10 work (deferred, non-blocking):
 - TanStack Query + router (structural refactor, large scope)
 - JWT migration out of localStorage
