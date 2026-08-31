@@ -1,9 +1,12 @@
 import React, { useState, useEffect, useMemo } from 'react';
+import { useTranslation } from 'react-i18next';
 import { 
   Shield, FileText, GitBranch, Users, CheckCircle2, XCircle, 
   RefreshCw, LogOut, AlertCircle, Plus, UserPlus, Bell, Webhook, Activity,
   BarChart3, Search, AlertTriangle, FileSearch, Brain, Wallet, ClipboardCheck, Settings, Mail, MessageSquare, Download, Upload, Plug, LayoutDashboard
 } from 'lucide-react';
+import { useDirection } from './hooks/useDirection';
+import LanguageSwitcher from './components/LanguageSwitcher';
 import FinancesTab from './components/FinancesTab';
 import ObligationsTab from './components/ObligationsTab';
 import ContractPanel from './components/ContractPanel';
@@ -104,6 +107,8 @@ interface Workflow {
 }
 
 export default function App() {
+  const { t } = useTranslation();
+  useDirection();
   const [token, setToken] = useState<string | null>(localStorage.getItem('eclms_token'));
   const [user, setUser] = useState<User | null>(null);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'contracts' | 'approvals' | 'workflows' | 'users' | 'admin' | 'notifications' | 'audit' | 'reporting' | 'intelligence' | 'finances' | 'obligations' | 'guarantees' | 'imports' | 'integrations' | 'system'>('dashboard');
@@ -652,7 +657,7 @@ export default function App() {
               />
             </div>
             <button type="submit" style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '12px', borderRadius: '6px', fontWeight: 600, fontSize: '15px', cursor: 'pointer', marginTop: '8px' }}>
-              Sign In
+              {t('login.signIn')}
             </button>
           </form>
         </div>
@@ -662,12 +667,12 @@ export default function App() {
 
   return (
     <ErrorBoundary>
-    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%', background: '#f8fafc', color: '#1e293b', textAlign: 'left' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%', background: '#f8fafc', color: '#1e293b' }}>
       {/* Top Navbar */}
       <header style={{ background: '#fff', borderBottom: '1px solid #e2e8f0', padding: '16px 32px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <Shield size={28} color="#7c3aed" />
-          <h1 style={{ fontSize: '20px', margin: 0, fontWeight: 700, color: '#0f172a' }}>ECLMS Enterprise</h1>
+              <h1 style={{ fontSize: '20px', margin: 0, fontWeight: 700, color: '#0f172a' }}>{t('app.title')}</h1>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
           {user && (
@@ -690,8 +695,9 @@ export default function App() {
           <button onClick={() => setIsSettingsOpen(true)} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#475569' }}>
             <Settings size={14} /> LLM Settings
           </button>
+          <LanguageSwitcher />
           <button onClick={handleLogout} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#475569' }}>
-            <LogOut size={14} /> Logout
+            <LogOut size={14} /> {t('nav.logout')}
           </button>
         </div>
       </header>
