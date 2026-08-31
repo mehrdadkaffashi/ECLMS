@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, RefreshCw, X, CheckCircle2, AlertCircle, Download, Search } from 'lucide-react';
+import { api } from '../api';
 import { downloadAuthenticated } from '../download';
 
 interface Props {
@@ -39,18 +40,13 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
   const [description, setDescription] = useState('');
   const [dueDate, setDueDate] = useState('');
 
-  const api = async (path: string, opts: RequestInit = {}) => {
-    const res = await fetch(path, { ...opts, headers });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error?.message || 'Request failed');
-    return data.data;
-  };
+
 
   const load = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
       const q = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
-      const data = await api(`/api/v1/obligations${q}`);
+      const data = await api<{ items: Obligation[] }>(`/api/v1/obligations${q}`, {}, headers);
       setObligations(data.items || []);
     } catch (e: any) {
       setError(e.message || 'Failed to load obligations');
@@ -70,11 +66,11 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
     setError(''); setMsg('');
     if (!contractId) return setError('Select a contract');
     try {
-      await api('/api/v1/obligations', {
+      await api<unknown>('/api/v1/obligations', {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contract_id: contractId, description, due_date: new Date(dueDate).toISOString() }),
-      });
+        body: JSON.stringify({ contract_id: contractId, description, due_date: dueDate }),
+      }, headers);
       setDescription(''); setDueDate(''); setContractId('');
       setMsg('Obligation created');
       load(true);
@@ -84,7 +80,7 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
   const act = async (action: string, id: string, msgText: string) => {
     setError(''); setMsg('');
     try {
-      await api(`/api/v1/obligations/${id}/${action}`, { method: 'POST' });
+      await api<unknown>(`/api/v1/obligations/${id}/${action}`, { method: 'POST' }, headers);
       setMsg(msgText);
       load(true);
     } catch (e: any) { setError(e.message); }
@@ -93,7 +89,7 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
   const sweep = async () => {
     setError(''); setMsg('');
     try {
-      const d = await api('/api/v1/obligations/sweep-overdue', { method: 'POST' });
+      const d = await api<{ overdue: number }>('/api/v1/obligations/sweep-overdue', { method: 'POST' }, headers);
       setMsg(`Marked ${d.overdue} overdue obligation(s)`);
       load(true);
     } catch (e: any) { setError(e.message); }

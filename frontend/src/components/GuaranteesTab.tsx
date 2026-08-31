@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AlertTriangle, Plus, RefreshCw, ShieldCheck } from 'lucide-react';
+import { api } from '../api';
 
 interface Props { headers: Record<string, string>; contracts: { id: string; title: string }[]; }
 interface Guarantee { id: string; contract_id: string; guarantee_type: string; direction: string; amount: number; currency: string; issuer: string; beneficiary: string; serial_number: string; valid_from: string; expires_on: string; state: string; warning?: string; }
@@ -7,11 +8,11 @@ interface Guarantee { id: string; contract_id: string; guarantee_type: string; d
 export default function GuaranteesTab({ headers, contracts }: Props) {
   const [items, setItems] = useState<Guarantee[]>([]); const [warnings, setWarnings] = useState<Guarantee[]>([]); const [open, setOpen] = useState(false); const [msg, setMsg] = useState(''); const [error, setError] = useState('');
   const [form, setForm] = useState({ contract_id: '', guarantee_type: 'performance', direction: 'RECEIVED', amount: '', currency: 'IRR', issuer: '', beneficiary: '', serial_number: '', valid_from: '', expires_on: '' });
-  const api = async (path: string, opts: RequestInit = {}) => { const res = await fetch(path, { ...opts, headers }); const data = await res.json(); if (!data.success) throw new Error(data.error?.message || 'Request failed'); return data.data; };
-  const load = async () => { try { const all = await Promise.all(contracts.map(c => api(`/api/v1/contracts/${c.id}/guarantees`))); setItems(all.flatMap(x => x.items || [])); setWarnings((await api('/api/v1/contracts/guarantees/warnings?days=30')).items || []); } catch (e: any) { setError(e.message); } };
+
+  const load = async () => { try { const all = await Promise.all(contracts.map(c => api<{ items: Guarantee[] }>(`/api/v1/contracts/${c.id}/guarantees`, {}, headers))); setItems(all.flatMap(x => x.items || [])); setWarnings((await api<{ items: Guarantee[] }>('/api/v1/contracts/guarantees/warnings?days=30', {}, headers)).items || []); } catch (e: any) { setError(e.message); } };
   // oxlint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { load(); }, [contracts.length]);
-  const create = async (e: React.FormEvent) => { e.preventDefault(); try { await api(`/api/v1/contracts/${form.contract_id}/guarantees`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, amount: Number(form.amount) }) }); setMsg('Guarantee registered'); setOpen(false); await load(); } catch (e: any) { setError(e.message); } };
+  const create = async (e: React.FormEvent) => { e.preventDefault(); try { await api<unknown>(`/api/v1/contracts/${form.contract_id}/guarantees`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, amount: Number(form.amount) }) }, headers); setMsg('Guarantee registered'); setOpen(false); await load(); } catch (e: any) { setError(e.message); } };
   const title = (id: string) => contracts.find(c => c.id === id)?.title || id.slice(0, 8);
   const field = (key: keyof typeof form, label: string, type = 'text') => <label style={{ fontSize: '12px', fontWeight: 600, color: '#475569' }}>{label}<input type={type} value={form[key]} onChange={e => setForm({ ...form, [key]: e.target.value })} required style={{ display: 'block', width: '100%', boxSizing: 'border-box', marginTop: '4px', padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px' }} /></label>;
   return <div><div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '18px' }}><div><h2 style={{ fontSize: '18px', margin: 0 }}>Guarantee Register</h2><p style={{ color: '#64748b', fontSize: '13px' }}>Monitor received guarantees and issued-guarantee release dates.</p></div><div style={{ display: 'flex', gap: '8px' }}><button onClick={() => load()} style={btn}><RefreshCw size={14} /> Refresh</button><button onClick={() => setOpen(!open)} style={{ ...btn, background: '#7c3aed', color: '#fff' }}><Plus size={14} /> Register guarantee</button></div></div>

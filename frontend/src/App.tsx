@@ -17,6 +17,7 @@ import ContractStructureEditor from './components/ContractStructureEditor';
 import GuaranteesTab from './components/GuaranteesTab';
 import ApprovalInbox from './components/ApprovalInbox';
 import AdminCenterTab from './components/AdminCenterTab';
+import { api } from './api';
 import { downloadAuthenticated } from './download';
 
 interface User {
@@ -228,9 +229,8 @@ export default function App() {
 
   const fetchMe = async () => {
     try {
-      const res = await fetch('/api/v1/identity/auth/me', { headers });
-      const data = await res.json();
-      if (data.success) setUser(data.data);
+      const data = await api<Record<string, any>>('/api/v1/identity/auth/me', {}, headers);
+      if (data) setUser(data as any);
     } catch (e) {
       console.error(e);
     }
@@ -238,23 +238,26 @@ export default function App() {
 
   const fetchContracts = async () => {
     try {
-      const res = await fetch('/api/v1/contracts?limit=200', { headers });
-      const data = await res.json();
-      if (data.success) setContracts(data.data.items || []);
+      const data = await api<{ items: Contract[] }>('/api/v1/contracts?limit=200', {}, headers);
+      setContracts(data.items || []);
     } catch (e) {
       console.error(e);
     }
   };
 
   const fetchTemplates = async () => {
-    try { const res = await fetch('/api/v1/contracts/templates', { headers }); const data = await res.json(); if (data.success) setTemplates(data.data.items || []); } catch (e) { console.error(e); }
+    try {
+      const data = await api<{ items: any[] }>('/api/v1/contracts/templates', {}, headers);
+      setTemplates(data.items || []);
+    } catch (e) {
+      console.error(e);
+    }
   };
 
   const fetchUsers = async () => {
     try {
-      const res = await fetch('/api/v1/identity/users', { headers });
-      const data = await res.json();
-      if (data.success) setUsers(data.data.items || []);
+      const data = await api<{ items: User[] }>('/api/v1/identity/users', {}, headers);
+      setUsers(data.items || []);
     } catch (e) {
       console.error(e);
     }
@@ -262,19 +265,17 @@ export default function App() {
 
   const fetchNotifications = async () => {
     try {
-      const [res, warningRes] = await Promise.all([
-        fetch('/api/v1/notifications', { headers }),
-        fetch('/api/v1/contracts/guarantees/warnings?days=30', { headers }),
+      const [data, warningData] = await Promise.all([
+        api<Record<string, any>>('/api/v1/notifications', {}, headers),
+        api<Record<string, any>>('/api/v1/contracts/guarantees/warnings?days=30', {}, headers),
       ]);
-      const data = await res.json();
-      const warningData = await warningRes.json();
-      const guaranteeNotifications = warningData.success ? (warningData.data.items || []).map((item: any) => ({
+      const guaranteeNotifications: NotificationItem[] = warningData?.items ? (warningData.items || []).map((item: any) => ({
         id: `guarantee-${item.id}`,
         subject: item.warning === 'RELEASE_OVERDUE' ? 'Guarantee release overdue' : 'Guarantee expiry warning',
         body: `${item.guarantee_type} guarantee ${item.serial_number} requires attention before ${item.expires_on}.`,
         channel: 'in_app', is_read: false, created_at: item.created_at,
       })) : [];
-      if (data.success) setNotifications([...guaranteeNotifications, ...(data.data.items || [])]);
+      setNotifications([...guaranteeNotifications, ...(data?.items || [])]);
     } catch (e) {
       console.error(e);
     }
@@ -282,12 +283,9 @@ export default function App() {
 
   const fetchWebhooks = async () => {
     try {
-      const res = await fetch('/api/v1/notifications/webhooks', { headers });
-      const data = await res.json();
-      if (data.success) {
-        setWebhooks(data.data.items || []);
-        data.data.items?.forEach((w: any) => fetchWebhookDeliveries(w.id));
-      }
+      const data = await api<{ items: WebhookSub[] }>('/api/v1/notifications/webhooks', {}, headers);
+      setWebhooks(data.items || []);
+      (data.items || []).forEach((w: any) => fetchWebhookDeliveries(w.id));
     } catch (e) {
       console.error(e);
     }
@@ -295,9 +293,8 @@ export default function App() {
 
   const fetchWebhookDeliveries = async (webhookId: string) => {
     try {
-      const res = await fetch(`/api/v1/notifications/webhooks/${webhookId}/deliveries?limit=25`, { headers });
-      const data = await res.json();
-      if (data.success) setWebhookDeliveries(prev => ({ ...prev, [webhookId]: data.data }));
+      const data = await api<Record<string, any>>(`/api/v1/notifications/webhooks/${webhookId}/deliveries?limit=25`, {}, headers);
+      setWebhookDeliveries(prev => ({ ...prev, [webhookId]: data }));
     } catch (e) {
       console.error(e);
     }
@@ -305,9 +302,8 @@ export default function App() {
 
   const fetchEmailDeliveries = async () => {
     try {
-      const res = await fetch('/api/v1/notifications/email/deliveries?limit=25', { headers });
-      const data = await res.json();
-      if (data.success) setEmailDeliveries(data.data);
+      const data = await api<Record<string, any>>('/api/v1/notifications/email/deliveries?limit=25', {}, headers);
+      setEmailDeliveries(data);
     } catch (e) {
       console.error(e);
     }
@@ -315,9 +311,8 @@ export default function App() {
 
   const fetchSmsDeliveries = async () => {
     try {
-      const res = await fetch('/api/v1/notifications/sms/deliveries?limit=25', { headers });
-      const data = await res.json();
-      if (data.success) setSmsDeliveries(data.data);
+      const data = await api<Record<string, any>>('/api/v1/notifications/sms/deliveries?limit=25', {}, headers);
+      setSmsDeliveries(data);
     } catch (e) {
       console.error(e);
     }
@@ -325,9 +320,8 @@ export default function App() {
 
   const fetchAudit = async () => {
     try {
-      const res = await fetch('/api/v1/audit', { headers });
-      const data = await res.json();
-      if (data.success) setAuditLogs(data.data.items || []);
+      const data = await api<{ items: AuditItem[] }>('/api/v1/audit', {}, headers);
+      setAuditLogs(data.items || []);
     } catch (e) {
       console.error(e);
     }
@@ -335,13 +329,11 @@ export default function App() {
 
   const fetchReporting = async () => {
     try {
-      const [res, trendRes] = await Promise.all([
-        fetch('/api/v1/reporting/overview', { headers }),
-        fetch('/api/v1/reporting/trends?months=6', { headers }),
+      const [data, trendData] = await Promise.all([
+        api<Record<string, any>>('/api/v1/reporting/overview', {}, headers),
+        api<Record<string, any>>('/api/v1/reporting/trends?months=6', {}, headers),
       ]);
-      const data = await res.json();
-      const trendData = await trendRes.json();
-      if (data.success) setReporting({ ...data.data, trends: trendData.success ? trendData.data.months : [] });
+      setReporting({ ...data, trends: trendData?.months || [] });
     } catch (e) {
       console.error(e);
     }
@@ -350,14 +342,12 @@ export default function App() {
   const fetchIntelligence = async () => {
     setRiskLoading(true);
     try {
-      const [riskRes, alertsRes] = await Promise.all([
-        fetch('/api/v1/intelligence/risk/overview', { headers }),
-        fetch('/api/v1/intelligence/alerts', { headers })
+      const [riskData, alertsData] = await Promise.all([
+        api<Record<string, any>>('/api/v1/intelligence/risk/overview', {}, headers),
+        api<Record<string, any>>('/api/v1/intelligence/alerts', {}, headers),
       ]);
-      const riskData = await riskRes.json();
-      const alertsData = await alertsRes.json();
-      if (riskData.success) setRiskOverview(riskData.data);
-      if (alertsData.success) setAlerts(alertsData.data.alerts || []);
+      if (riskData) setRiskOverview(riskData);
+      if (alertsData) setAlerts(alertsData.alerts || []);
     } catch (e) {
       console.error(e);
     } finally {
@@ -367,23 +357,19 @@ export default function App() {
 
   const handleAssessContractRisk = async (contractId: string) => {
     try {
-      const res = await fetch(`/api/v1/intelligence/risk/contracts/${contractId}`, { headers });
-      const data = await res.json();
-      if (data.success) setContractRisk(data.data);
-      else alert(data.error?.message || 'Risk assessment failed');
+      const data = await api<Record<string, any>>(`/api/v1/intelligence/risk/contracts/${contractId}`, {}, headers);
+      setContractRisk(data);
     } catch (e: any) {
-      alert(e.message);
+      alert(e.message || 'Risk assessment failed');
     }
   };
 
   const handleAnalyzeClauses = async (contractId: string) => {
     try {
-      const res = await fetch(`/api/v1/intelligence/clauses/${contractId}`, { headers });
-      const data = await res.json();
-      if (data.success) setClauseAnalysis(data.data);
-      else alert(data.error?.message || 'Clause analysis failed');
+      const data = await api<Record<string, any>>(`/api/v1/intelligence/clauses/${contractId}`, {}, headers);
+      setClauseAnalysis(data);
     } catch (e: any) {
-      alert(e.message);
+      alert(e.message || 'Clause analysis failed');
     }
   };
 
@@ -391,10 +377,8 @@ export default function App() {
     e.preventDefault();
     if (!searchQuery.trim()) return;
     try {
-      const res = await fetch(`/api/v1/intelligence/search?q=${encodeURIComponent(searchQuery)}&limit=10`, { headers });
-      const data = await res.json();
-      if (data.success) setSearchResults(data.data.results || []);
-      else alert(data.error?.message || 'Search failed');
+      const data = await api<{ results: any[] }>(`/api/v1/intelligence/search?q=${encodeURIComponent(searchQuery)}&limit=10`, {}, headers);
+      setSearchResults(data.results || []);
     } catch (err: any) {
       alert(err.message);
     }
@@ -411,11 +395,8 @@ export default function App() {
 
   const markNotificationRead = async (id: string) => {
     try {
-      const res = await fetch(`/api/v1/notifications/${id}/read`, { method: 'POST', headers });
-      const data = await res.json();
-      if (data.success) {
-        setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
-      }
+      await api<unknown>(`/api/v1/notifications/${id}/read`, { method: 'POST' }, headers);
+      setNotifications(prev => prev.map(n => n.id === id ? { ...n, is_read: true } : n));
     } catch (e) {
       console.error(e);
     }
@@ -423,11 +404,8 @@ export default function App() {
 
   const handleMarkAllRead = async () => {
     try {
-      const res = await fetch('/api/v1/notifications/read-all', { method: 'POST', headers });
-      const data = await res.json();
-      if (data.success) {
-        setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
-      }
+      await api<unknown>('/api/v1/notifications/read-all', { method: 'POST' }, headers);
+      setNotifications(prev => prev.map(n => ({ ...n, is_read: true })));
     } catch (e) {
       console.error(e);
     }
@@ -436,20 +414,15 @@ export default function App() {
   const handleSubscribeWebhook = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/v1/notifications/webhooks', {
+      await api<unknown>('/api/v1/notifications/webhooks', {
         method: 'POST',
         headers,
         body: JSON.stringify({ url: whUrl, event_type: whEvent, secret: whSecret })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setWhUrl('');
-        setWhSecret('');
-        fetchWebhooks();
-        alert('Webhook subscribed');
-      } else {
-        alert(data.error?.message || 'Failed to subscribe webhook');
-      }
+      }, headers);
+      setWhUrl('');
+      setWhSecret('');
+      fetchWebhooks();
+      alert('Webhook subscribed');
     } catch (err: any) {
       alert(err.message);
     }
@@ -458,23 +431,18 @@ export default function App() {
   const handleCreateContract = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/v1/contracts', {
+      await api<unknown>('/api/v1/contracts', {
         method: 'POST',
         headers,
         body: JSON.stringify({ title: newTitle, reference_number: newRef, counterparty: newCounterparty, tags: newTags.split(',').map(tag => tag.trim()).filter(Boolean), content: newContent || null, structure: newStructure.length ? newStructure : null })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setNewTitle('');
-        setNewRef('');
-        setNewCounterparty('');
-        setNewContent('');
-        setNewStructure([]);
-        setNewTags('');
-        fetchContracts();
-      } else {
-        alert(data.error?.message || 'Failed to create contract');
-      }
+      }, headers);
+      setNewTitle('');
+      setNewRef('');
+      setNewCounterparty('');
+      setNewContent('');
+      setNewStructure([]);
+      setNewTags('');
+      fetchContracts();
     } catch (e: any) {
       alert(e.message);
     }
@@ -495,7 +463,7 @@ export default function App() {
     e.preventDefault();
     if (!prepTemplate) return;
     try {
-      const res = await fetch('/api/v1/contracts/from-template', {
+      await api<unknown>('/api/v1/contracts/from-template', {
         method: 'POST',
         headers,
         body: JSON.stringify({
@@ -506,14 +474,9 @@ export default function App() {
           field_values: prepFields,
           tags: prepTags.split(',').map(tag => tag.trim()).filter(Boolean),
         })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setPrepTemplate(null);
-        fetchContracts();
-      } else {
-        alert(data.error?.message || 'Failed to prepare contract from template');
-      }
+      }, headers);
+      setPrepTemplate(null);
+      fetchContracts();
     } catch (e: any) {
       alert(e.message);
     }
@@ -522,21 +485,16 @@ export default function App() {
   const handleCreateUser = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const res = await fetch('/api/v1/identity/users', {
+      await api<unknown>('/api/v1/identity/users', {
         method: 'POST',
         headers,
         body: JSON.stringify({ username: newUsername, email: newEmail, full_name: newFullName, password: newPassword, role: newRole })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setNewUsername('');
-        setNewEmail('');
-        setNewFullName('');
-        fetchUsers();
-        alert('User created successfully');
-      } else {
-        alert(data.error?.message || 'Failed to create user');
-      }
+      }, headers);
+      setNewUsername('');
+      setNewEmail('');
+      setNewFullName('');
+      fetchUsers();
+      alert('User created successfully');
     } catch (e: any) {
       alert(e.message);
     }
@@ -544,22 +502,17 @@ export default function App() {
 
   const handleStartWorkflow = async (contractId: string, defId: string = 'contract-approval') => {
     try {
-      const res = await fetch('/api/v1/workflows/start', {
+      const data = await api<Record<string, any>>('/api/v1/workflows/start', {
         method: 'POST',
         headers,
         body: JSON.stringify({ contract_id: contractId, definition_id: defId })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setSelectedWorkflowId(data.data.id);
-        setWorkflows(prev => ({ ...prev, [data.data.id]: data.data }));
-        fetchContracts();
-        setActiveTab('workflows');
-      } else {
-        alert(data.error?.message || 'Failed to start workflow');
-      }
+      }, headers);
+      setSelectedWorkflowId(data.id);
+      setWorkflows(prev => ({ ...prev, [data.id]: data }));
+      fetchContracts();
+      setActiveTab('workflows');
     } catch (e: any) {
-      alert(e.message);
+      alert(e.message || 'Failed to start workflow');
     }
   };
 
@@ -568,56 +521,43 @@ export default function App() {
       const payload: any = { decision, comment: transitionComment };
       if (transitionStepName) payload.step_name = transitionStepName;
 
-      const res = await fetch(`/api/v1/workflows/${workflowId}/transition`, {
+      const data = await api<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/transition`, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload)
-      });
-      const data = await res.json();
-      if (data.success) {
-        setWorkflows(prev => ({ ...prev, [workflowId]: data.data }));
-        setTransitionComment('');
-        setTransitionStepName('');
-        fetchContracts();
-        fetchWorkflowHistory(workflowId);
-      } else {
-        alert(data.error?.message || 'Transition failed');
-      }
+      }, headers);
+      setWorkflows(prev => ({ ...prev, [workflowId]: data as unknown as Workflow }));
+      setTransitionComment('');
+      setTransitionStepName('');
+      fetchContracts();
+      fetchWorkflowHistory(workflowId);
     } catch (e: any) {
-      alert(e.message);
+      alert(e.message || 'Transition failed');
     }
   };
 
   const handleWorkflowPause = async (workflowId: string) => {
     if (!pauseReason) return alert('Enter reason');
     try {
-      const res = await fetch(`/api/v1/workflows/${workflowId}/pause`, {
+      const data = await api<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/pause`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ reason: pauseReason })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setWorkflows(prev => ({ ...prev, [workflowId]: data.data }));
-        setPauseReason('');
-        fetchWorkflowHistory(workflowId);
-      } else {
-        alert(data.error?.message);
-      }
+      }, headers);
+      setWorkflows(prev => ({ ...prev, [workflowId]: data as unknown as Workflow }));
+      setPauseReason('');
+      fetchWorkflowHistory(workflowId);
     } catch (e: any) { alert(e.message); }
   };
 
   const handleWorkflowResume = async (workflowId: string) => {
     try {
-      const res = await fetch(`/api/v1/workflows/${workflowId}/resume`, {
+      const data = await api<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/resume`, {
         method: 'POST',
         headers
-      });
-      const data = await res.json();
-      if (data.success) {
-        setWorkflows(prev => ({ ...prev, [workflowId]: data.data }));
-        fetchWorkflowHistory(workflowId);
-      } else { alert(data.error?.message); }
+      }, headers);
+      setWorkflows(prev => ({ ...prev, [workflowId]: data as unknown as Workflow }));
+      fetchWorkflowHistory(workflowId);
     } catch (e: any) { alert(e.message); }
   };
 

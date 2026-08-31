@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, ExternalLink, RefreshCw, RotateCw, XCircle } from 'lucide-react';
+import { api } from '../api';
 
 interface Props { headers: Record<string, string>; }
 
@@ -16,17 +17,12 @@ export default function IntegrationsTab({ headers }: Props) {
   const [message, setMessage] = useState('');
   const [lastSync, setLastSync] = useState<any>(null);
 
-  const api = async (path: string, options: RequestInit = {}) => {
-    const response = await fetch(path, { ...options, headers });
-    const data = await response.json();
-    if (!data.success) throw new Error(data.error?.message || 'Request failed');
-    return data.data;
-  };
+
 
   const load = async () => {
     setLoading(true); setError('');
     try {
-      const [registry, history] = await Promise.all([api('/api/v1/integration/connectors'), api('/api/v1/integration/connectors/syncs?limit=25')]);
+      const [registry, history] = await Promise.all([api<{ items: any[] }>('/api/v1/integration/connectors', {}, headers), api<{ items: any[] }>('/api/v1/integration/connectors/syncs?limit=25', {}, headers)]);
       setConnectors(registry.items || []); setSyncs(history.items || []);
     } catch (e: any) { setError(e.message || 'Could not load integrations'); }
     finally { setLoading(false); }
@@ -38,7 +34,7 @@ export default function IntegrationsTab({ headers }: Props) {
   const sync = async (id: string) => {
     setSyncing(id); setError(''); setMessage('');
     try {
-      const data = await api(`/api/v1/integration/connectors/${id}/sync`, { method: 'POST' });
+      const data = await api<Record<string, any>>(`/api/v1/integration/connectors/${id}/sync`, { method: 'POST' }, headers);
       setLastSync(data);
       setMessage(data.dry_run ? `${id} completed as a dry run. Configure an endpoint to transmit data.` : `${id} sync completed.`);
       await load();

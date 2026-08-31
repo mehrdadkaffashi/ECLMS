@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Save, History, Upload, FileText, AlertTriangle, FileSearch, CheckCircle2, AlertCircle, ShieldAlert, Download, Eye, X } from 'lucide-react';
+import { api } from '../api';
 import { downloadAuthenticated } from '../download';
 import ContractStructureEditor from './ContractStructureEditor';
 import type { ContractNode } from './ContractStructureEditor';
@@ -81,31 +82,26 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const [exporting, setExporting] = useState('');
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
 
-  const api = async (path: string, opts: RequestInit = {}) => {
-    const res = await fetch(path, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error?.message || 'Request failed');
-    return data.data;
-  };
+
 
   const load = async () => {
     setLoading(true);
     setError('');
     try {
-      const d = await api(`/api/v1/contracts/${contractId}`);
+      const d = await api<ContractDetail>(`/api/v1/contracts/${contractId}`, {}, headers);
       setDetail(d);
-      const v = await api(`/api/v1/contracts/${contractId}/versions`);
+      const v = await api<{ items: Version[] }>(`/api/v1/contracts/${contractId}/versions`, {}, headers);
       setVersions(v.items || []);
       try {
-        const docs = await api(`/api/v1/documents/contract/${contractId}`);
+        const docs = await api<{ items: DocumentItem[] }>(`/api/v1/documents/contract/${contractId}`, {}, headers);
         setDocuments(docs.items || []);
       } catch { setDocuments([]); }
       try {
-        const running = await api(`/api/v1/workflows?status=RUNNING&limit=200`);
+        const running = await api<{ items: WorkflowSummary[] }>(`/api/v1/workflows?status=RUNNING&limit=200`, {}, headers);
         setWorkflow((running.items || []).find((item: WorkflowSummary) => item.contract_id === contractId) || null);
       } catch { setWorkflow(null); }
       try {
-        const reviewItems = await api(`/api/v1/contracts/${contractId}/feedback`);
+        const reviewItems = await api<{ items: Feedback[] }>(`/api/v1/contracts/${contractId}/feedback`, {}, headers);
         setFeedback(reviewItems.items || []);
       } catch { setFeedback([]); }
     } catch (e: any) { setError(e.message || 'Unable to load contract'); }
@@ -115,9 +111,9 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const decideFeedback = async (item: Feedback, status: 'ACCEPTED' | 'REJECTED') => {
     setError(''); setMsg('');
     try {
-      await api(`/api/v1/contracts/feedback/${item.id}/decision`, {
+      await api<unknown>(`/api/v1/contracts/feedback/${item.id}/decision`, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
-      });
+      }, headers);
       setMsg(`Feedback ${status.toLowerCase()}`);
       await load();
     } catch (e: any) { setError(e.message); }
@@ -128,9 +124,9 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
     if (!mergeTarget) return;
     setError(''); setMsg('');
     try {
-      await api(`/api/v1/contracts/${contractId}/feedback/${mergeTarget.id}/merge`, {
+      await api<unknown>(`/api/v1/contracts/${contractId}/feedback/${mergeTarget.id}/merge`, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ new_content: mergeContent }),
-      });
+      }, headers);
       setMergeTarget(null); setMergeContent(''); setMsg('Accepted feedback merged into a new official version');
       await load();
       if (onUpdated) onUpdated();
@@ -239,7 +235,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
       if (!data.success) throw new Error(data.error?.message || 'Upload failed');
       setMsg(`Uploaded ${file.name}`);
       setFile(null);
-      const docs = await api(`/api/v1/documents/contract/${contractId}`);
+      const docs = await api<{ items: DocumentItem[] }>(`/api/v1/documents/contract/${contractId}`, {}, headers);
       setDocuments(docs.items || []);
     } catch (e: any) { setError(e.message); }
     finally { setUploading(false); }

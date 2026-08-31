@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Settings2, X, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { api } from '../api';
 
 interface Props {
   isOpen: boolean;
@@ -27,16 +28,11 @@ export default function SettingsModal({ isOpen, onClose, headers }: Props) {
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
 
-  const api = async (path: string, opts: RequestInit = {}) => {
-    const res = await fetch(path, { ...opts, headers: { ...headers, ...(opts.headers || {}) } });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error?.message || 'Request failed');
-    return data.data;
-  };
+
 
   const loadSettings = async () => {
     try {
-      const backendSettings = await api('/api/v1/config/llm-settings');
+      const backendSettings = await api<Record<string, any>>('/api/v1/config/llm-settings', {}, headers);
       setSettings({
         llm_api_url: backendSettings.llm_api_url || '',
         llm_model: backendSettings.llm_model || 'gpt-4o-mini',
@@ -59,11 +55,11 @@ export default function SettingsModal({ isOpen, onClose, headers }: Props) {
     try {
       const payload: Record<string, unknown> = { ...settings };
       if (newApiKey) payload.llm_api_key = newApiKey;
-      await api('/api/v1/config/llm-settings', {
+      await api<unknown>('/api/v1/config/llm-settings', {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      }, headers);
       setMsg('LLM settings updated successfully');
       setTimeout(onClose, 1500);
     } catch (e: any) {

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Plus, RefreshCw, X, CheckCircle2, AlertCircle, Download, Search } from 'lucide-react';
+import { api } from '../api';
 import { downloadAuthenticated } from '../download';
 
 interface Props {
@@ -56,17 +57,12 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
   const [pTarget, setPTarget] = useState<string | null>(null);
   const [filterText, setFilterText] = useState('');
 
-  const api = async (path: string, opts: RequestInit = {}) => {
-    const res = await fetch(path, { ...opts, headers });
-    const data = await res.json();
-    if (!data.success) throw new Error(data.error?.message || 'Request failed');
-    return data.data;
-  };
+
 
   const load = async (silent = false) => {
     if (!silent) setLoading(true);
     try {
-      const data = await api('/api/v1/finances/commitments');
+      const data = await api<{ items: Commitment[] }>('/api/v1/finances/commitments', {}, headers);
       setCommitments(data.items || []);
     } catch (e: any) {
       setError(e.message || 'Failed to load commitments');
@@ -80,7 +76,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
 
   const loadPayments = async (cid: string) => {
     try {
-      const d = await api(`/api/v1/finances/commitments/${cid}/payments`);
+      const d = await api<{ items: Payment[] }>(`/api/v1/finances/commitments/${cid}/payments`, {}, headers);
       setPayments(prev => ({ ...prev, [cid]: d.items || [] }));
     } catch (e: any) {
       setError(e.message);
@@ -98,11 +94,11 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
     setError(''); setMsg('');
     if (!contractId) return setError('Select a contract');
     try {
-      await api('/api/v1/finances/commitments', {
+      await api<unknown>('/api/v1/finances/commitments', {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ contract_id: contractId, description, amount: Number(amount), currency }),
-      });
+      }, headers);
       setDescription(''); setAmount(''); setContractId('');
       setMsg('Commitment created');
       load(true);
@@ -114,11 +110,11 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
     if (!pTarget) return;
     setError(''); setMsg('');
     try {
-      await api(`/api/v1/finances/commitments/${pTarget}/payments`, {
+      await api<unknown>(`/api/v1/finances/commitments/${pTarget}/payments`, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: JSON.stringify({ amount: Number(pAmount), due_date: new Date(pDueDate).toISOString() }),
-      });
+      }, headers);
       setPAmount(''); setPDueDate(''); setPTarget(null);
       setMsg('Payment scheduled');
       loadPayments(pTarget);
@@ -129,7 +125,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
   const act = async (action: string, id: string, msgText: string) => {
     setError(''); setMsg('');
     try {
-      await api(`/api/v1/finances/payments/${id}/${action}`, { method: 'POST' });
+      await api<unknown>(`/api/v1/finances/payments/${id}/${action}`, { method: 'POST' }, headers);
       setMsg(msgText);
       load(true);
       Object.keys(payments).forEach(cid => {
@@ -141,7 +137,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
   const sweep = async () => {
     setError(''); setMsg('');
     try {
-      const d = await api('/api/v1/finances/sweep-overdue', { method: 'POST' });
+      const d = await api<{ overdue: number }>('/api/v1/finances/sweep-overdue', { method: 'POST' }, headers);
       setMsg(`Marked ${d.overdue} overdue payment(s)`);
       load(true);
     } catch (e: any) { setError(e.message); }
