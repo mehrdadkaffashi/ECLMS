@@ -2,6 +2,15 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-31 - Phase 10.3: concrete TypeScript types
+
+- **`frontend/src/types/api.ts`** declares 20+ interfaces derived from
+  backend route responses: reporting, risk, alerts, clauses, search,
+  notifications, deliveries, workflows, templates.
+- All `App.tsx` state variables and `DashboardTab` props now use
+  concrete types instead of `any` / `Record<string, any>`.
+- Lint warnings dropped from 177 to 142.
+
 ## 2026-08-31 - Phase 10.2 + 10.4: ErrorBoundary and Vitest
 
 - **Top-level `<ErrorBoundary>`** (`src/components/ErrorBoundary.tsx`).

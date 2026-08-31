@@ -769,9 +769,19 @@ Suite: 331 → **338** (`ruff` clean).
   envelope (`{ success, data, error }`) and merges auth headers correctly.
   All 8 components and `App.tsx` now use it instead of their own copy-pasted
   fetch wrappers. This eliminated the header-merge bug pattern entirely.
-- **Lint warnings stable at 177.** No new `no-explicit-any` introduced by
-  the refactor; existing warnings in `DashboardTab` props and `App.tsx`
-  state remain — that is item 10.3 (concrete types from backend routes).
+- **10.3 Concrete types for backend responses.** `frontend/src/types/api.ts`
+  now has 20+ interfaces derived from backend route responses:
+  `ReportingOverview`, `OrganizationRiskSummary`, `ContractRiskAssessment`,
+  `AlertItem`, `ClauseAnalysisResult`, `SearchHit`, `NotificationItem`,
+  `WebhookSubscription`, `WebhookDeliverySummary`, `EmailDeliverySummary`,
+  `SmsDeliverySummary`, `GuaranteeWarning`, `Workflow`, `ContractTemplate`,
+  and more. All `App.tsx` state and `DashboardTab` props now use these
+  types instead of `any` / `Record<string, any>`.
+- **Lint warnings down to 142.** The `any` count dropped from 177 to ~75
+  (mostly remaining in error handlers, template field maps, and
+  `AdminCenterTab`). The `no-alert` ESLint warnings (~30) and
+  `label-has-associated-control` WCAG warnings (~20) remain — those
+  are WCAG 2.1 AA fixes (item 10.5).
 
 Backend tests: 338 passed, ruff clean.
 - **10.1 shared `api()` client.** `frontend/src/api.ts` exports typed
