@@ -18,6 +18,7 @@ import GuaranteesTab from './components/GuaranteesTab';
 import ApprovalInbox from './components/ApprovalInbox';
 import AdminCenterTab from './components/AdminCenterTab';
 import { api } from './api';
+import ErrorBoundary from './components/ErrorBoundary';
 import { downloadAuthenticated } from './download';
 
 interface User {
@@ -650,6 +651,7 @@ export default function App() {
   }
 
   return (
+    <ErrorBoundary>
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%', background: '#f8fafc', color: '#1e293b', textAlign: 'left' }}>
       {/* Top Navbar */}
       <header style={{ background: '#fff', borderBottom: '1px solid #e2e8f0', padding: '16px 32px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1837,7 +1839,8 @@ export default function App() {
         )}
 
        </main>
-       <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} headers={{ Authorization: `Bearer ${token}` }} />
-     </div>
-   );
+        <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} headers={{ Authorization: `Bearer ${token}` }} />
+      </div>
+    </ErrorBoundary>
+    );
 }
