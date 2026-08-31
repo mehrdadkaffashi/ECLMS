@@ -13,6 +13,25 @@ import DataImportTab from './components/DataImportTab';
 import IntegrationsTab from './components/IntegrationsTab';
 import DashboardTab from './components/DashboardTab';
 import type { ContractNode } from './components/ContractStructureEditor';
+import type {
+  AlertItem,
+  ClauseAnalysisResult,
+  ContractRiskAssessment,
+  ContractTemplate,
+  EmailDelivery,
+  EmailDeliverySummary,
+  GuaranteeWarning,
+  NotificationItem,
+  NotificationListResponse,
+  OrganizationRiskSummary,
+  ReportingOverview,
+  SearchHit,
+  SmsDelivery,
+  SmsDeliverySummary,
+  WebhookDelivery,
+  WebhookDeliverySummary,
+  WebhookSubscription,
+} from './types/api';
 import ContractStructureEditor from './components/ContractStructureEditor';
 import GuaranteesTab from './components/GuaranteesTab';
 import ApprovalInbox from './components/ApprovalInbox';
@@ -40,14 +59,7 @@ interface AuditItem {
   created_at: string;
 }
 
-interface NotificationItem {
-  id: string;
-  subject: string;
-  body: string;
-  channel: string;
-  is_read: boolean;
-  created_at?: string;
-}
+
 
 interface WebhookSub {
   id: string;
@@ -103,8 +115,8 @@ export default function App() {
 
   // Data state
   const [contracts, setContracts] = useState<Contract[]>([]);
-  const [templates, setTemplates] = useState<any[]>([]);
-  const [prepTemplate, setPrepTemplate] = useState<any | null>(null);
+  const [templates, setTemplates] = useState<ContractTemplate[]>([]);
+  const [prepTemplate, setPrepTemplate] = useState<ContractTemplate | null>(null);
   const [prepFields, setPrepFields] = useState<Record<string, string>>({});
   const [prepTitle, setPrepTitle] = useState('');
   const [prepRef, setPrepRef] = useState('');
@@ -114,23 +126,24 @@ export default function App() {
   const [users, setUsers] = useState<User[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookSub[]>([]);
-  const [webhookDeliveries, setWebhookDeliveries] = useState<Record<string, any>>({});
-  const [emailDeliveries, setEmailDeliveries] = useState<any>(null);
-  const [smsDeliveries, setSmsDeliveries] = useState<any>(null);
+  const [webhookDeliveries, setWebhookDeliveries] = useState<Record<string, WebhookDeliverySummary>>({});
+  const [emailDeliveries, setEmailDeliveries] = useState<EmailDeliverySummary | null>(null);
+  const [smsDeliveries, setSmsDeliveries] = useState<SmsDeliverySummary | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditItem[]>([]);
-  const [reporting, setReporting] = useState<any>(null);
-  const [riskOverview, setRiskOverview] = useState<any>(null);
-  const [contractRisk, setContractRisk] = useState<any>(null);
-  const [clauseAnalysis, setClauseAnalysis] = useState<any>(null);
-  const [alerts, setAlerts] = useState<any[]>([]);
+  const [reporting, setReporting] = useState<ReportingOverview | null>(null);
+
+  const [riskOverview, setRiskOverview] = useState<OrganizationRiskSummary | null>(null);
+  const [contractRisk, setContractRisk] = useState<ContractRiskAssessment | null>(null);
+  const [clauseAnalysis, setClauseAnalysis] = useState<ClauseAnalysisResult | null>(null);
+  const [alerts, setAlerts] = useState<AlertItem[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
-  const [searchResults, setSearchResults] = useState<any[]>([]);
+  const [searchResults, setSearchResults] = useState<SearchHit[]>([]);
   const [riskLoading, setRiskLoading] = useState(false);
   
   // Selected Contract & Workflow
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
-  const [workflowHistory, setWorkflowHistory] = useState<any[]>([]);
+  const [workflowHistory, setWorkflowHistory] = useState<Array<{ from_state: string; to_state: string; reason?: string; actor_id?: string }>>([]);
 
   // Forms
   const [newTitle, setNewTitle] = useState('');
@@ -230,8 +243,8 @@ export default function App() {
 
   const fetchMe = async () => {
     try {
-      const data = await api<Record<string, any>>('/api/v1/identity/auth/me', {}, headers);
-      if (data) setUser(data as any);
+      const data = await api<{ id: string; username: string; email: string; full_name: string; organization_id: string; roles?: string[] }>('identity/auth/me', {}, headers);
+      if (data) setUser({ ...data, id: data.id, username: data.username, email: data.email, full_name: data.full_name, organization_id: data.organization_id, roles: data.roles || [] });
     } catch (e) {
       console.error(e);
     }
@@ -248,7 +261,7 @@ export default function App() {
 
   const fetchTemplates = async () => {
     try {
-      const data = await api<{ items: any[] }>('/api/v1/contracts/templates', {}, headers);
+      const data = await api<{ items: ContractTemplate[] }>('/api/v1/contracts/templates', {}, headers);
       setTemplates(data.items || []);
     } catch (e) {
       console.error(e);
@@ -267,15 +280,15 @@ export default function App() {
   const fetchNotifications = async () => {
     try {
       const [data, warningData] = await Promise.all([
-        api<Record<string, any>>('/api/v1/notifications', {}, headers),
-        api<Record<string, any>>('/api/v1/contracts/guarantees/warnings?days=30', {}, headers),
+        api<NotificationListResponse>('/api/v1/notifications', {}, headers),
+        api<{ items: GuaranteeWarning[] }>('/api/v1/contracts/guarantees/warnings?days=30', {}, headers),
       ]);
-      const guaranteeNotifications: NotificationItem[] = warningData?.items ? (warningData.items || []).map((item: any) => ({
+      const guaranteeNotifications: NotificationItem[] = (warningData?.items || []).map(item => ({
         id: `guarantee-${item.id}`,
         subject: item.warning === 'RELEASE_OVERDUE' ? 'Guarantee release overdue' : 'Guarantee expiry warning',
         body: `${item.guarantee_type} guarantee ${item.serial_number} requires attention before ${item.expires_on}.`,
         channel: 'in_app', is_read: false, created_at: item.created_at,
-      })) : [];
+      }));
       setNotifications([...guaranteeNotifications, ...(data?.items || [])]);
     } catch (e) {
       console.error(e);
@@ -284,9 +297,9 @@ export default function App() {
 
   const fetchWebhooks = async () => {
     try {
-      const data = await api<{ items: WebhookSub[] }>('/api/v1/notifications/webhooks', {}, headers);
+      const data = await api<{ items: WebhookSubscription[] }>('/api/v1/notifications/webhooks', {}, headers);
       setWebhooks(data.items || []);
-      (data.items || []).forEach((w: any) => fetchWebhookDeliveries(w.id));
+      (data.items || []).forEach((w: WebhookSubscription) => fetchWebhookDeliveries(w.id));
     } catch (e) {
       console.error(e);
     }
@@ -294,8 +307,8 @@ export default function App() {
 
   const fetchWebhookDeliveries = async (webhookId: string) => {
     try {
-      const data = await api<Record<string, any>>(`/api/v1/notifications/webhooks/${webhookId}/deliveries?limit=25`, {}, headers);
-      setWebhookDeliveries(prev => ({ ...prev, [webhookId]: data }));
+      const data = await api<{ total: number; failed: number; items: WebhookDelivery[] }>(`/api/v1/notifications/webhooks/${webhookId}/deliveries?limit=25`, {}, headers);
+      setWebhookDeliveries(prev => ({ ...prev, [webhookId]: { total: data.total || 0, failed: data.failed || 0, deliveries: data.items || [] } }));
     } catch (e) {
       console.error(e);
     }
@@ -303,8 +316,8 @@ export default function App() {
 
   const fetchEmailDeliveries = async () => {
     try {
-      const data = await api<Record<string, any>>('/api/v1/notifications/email/deliveries?limit=25', {}, headers);
-      setEmailDeliveries(data);
+      const data = await api<{ total: number; failed: number; sent: number; items: EmailDelivery[] }>('/api/v1/notifications/email/deliveries?limit=25', {}, headers);
+      setEmailDeliveries({ total: data.total || 0, failed: data.failed || 0, sent: data.sent || 0, items: data.items || [] });
     } catch (e) {
       console.error(e);
     }
@@ -312,8 +325,8 @@ export default function App() {
 
   const fetchSmsDeliveries = async () => {
     try {
-      const data = await api<Record<string, any>>('/api/v1/notifications/sms/deliveries?limit=25', {}, headers);
-      setSmsDeliveries(data);
+      const data = await api<{ total: number; failed: number; sent: number; items: SmsDelivery[] }>('/api/v1/notifications/sms/deliveries?limit=25', {}, headers);
+      setSmsDeliveries({ total: data.total || 0, failed: data.failed || 0, sent: data.sent || 0, items: data.items || [] });
     } catch (e) {
       console.error(e);
     }
@@ -330,11 +343,8 @@ export default function App() {
 
   const fetchReporting = async () => {
     try {
-      const [data, trendData] = await Promise.all([
-        api<Record<string, any>>('/api/v1/reporting/overview', {}, headers),
-        api<Record<string, any>>('/api/v1/reporting/trends?months=6', {}, headers),
-      ]);
-      setReporting({ ...data, trends: trendData?.months || [] });
+      const data = await api<ReportingOverview>('/api/v1/reporting/overview', {}, headers);
+      setReporting(data);
     } catch (e) {
       console.error(e);
     }
@@ -344,8 +354,8 @@ export default function App() {
     setRiskLoading(true);
     try {
       const [riskData, alertsData] = await Promise.all([
-        api<Record<string, any>>('/api/v1/intelligence/risk/overview', {}, headers),
-        api<Record<string, any>>('/api/v1/intelligence/alerts', {}, headers),
+        api<OrganizationRiskSummary>('/api/v1/intelligence/risk/overview', {}, headers),
+        api<{ alerts: AlertItem[]; total: number }>('/api/v1/intelligence/alerts', {}, headers),
       ]);
       if (riskData) setRiskOverview(riskData);
       if (alertsData) setAlerts(alertsData.alerts || []);
@@ -358,7 +368,7 @@ export default function App() {
 
   const handleAssessContractRisk = async (contractId: string) => {
     try {
-      const data = await api<Record<string, any>>(`/api/v1/intelligence/risk/contracts/${contractId}`, {}, headers);
+      const data = await api<ContractRiskAssessment>(`/api/v1/intelligence/risk/contracts/${contractId}`, {}, headers);
       setContractRisk(data);
     } catch (e: any) {
       alert(e.message || 'Risk assessment failed');
@@ -367,7 +377,7 @@ export default function App() {
 
   const handleAnalyzeClauses = async (contractId: string) => {
     try {
-      const data = await api<Record<string, any>>(`/api/v1/intelligence/clauses/${contractId}`, {}, headers);
+      const data = await api<ClauseAnalysisResult>(`/api/v1/intelligence/clauses/${contractId}`, {}, headers);
       setClauseAnalysis(data);
     } catch (e: any) {
       alert(e.message || 'Clause analysis failed');
@@ -378,7 +388,7 @@ export default function App() {
     e.preventDefault();
     if (!searchQuery.trim()) return;
     try {
-      const data = await api<{ results: any[] }>(`/api/v1/intelligence/search?q=${encodeURIComponent(searchQuery)}&limit=10`, {}, headers);
+      const data = await api<{ results: SearchHit[]; query: string }>(`/api/v1/intelligence/search?q=${encodeURIComponent(searchQuery)}&limit=10`, {}, headers);
       setSearchResults(data.results || []);
     } catch (err: any) {
       alert(err.message);
@@ -503,7 +513,7 @@ export default function App() {
 
   const handleStartWorkflow = async (contractId: string, defId: string = 'contract-approval') => {
     try {
-      const data = await api<Record<string, any>>('/api/v1/workflows/start', {
+      const data = await api<Workflow>('/api/v1/workflows/start', {
         method: 'POST',
         headers,
         body: JSON.stringify({ contract_id: contractId, definition_id: defId })
@@ -522,12 +532,12 @@ export default function App() {
       const payload: any = { decision, comment: transitionComment };
       if (transitionStepName) payload.step_name = transitionStepName;
 
-      const data = await api<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/transition`, {
+      const data = await api<Workflow>(`/api/v1/workflows/${workflowId}/transition`, {
         method: 'POST',
         headers,
         body: JSON.stringify(payload)
       }, headers);
-      setWorkflows(prev => ({ ...prev, [workflowId]: data as unknown as Workflow }));
+      setWorkflows(prev => ({ ...prev, [workflowId]: data }));
       setTransitionComment('');
       setTransitionStepName('');
       fetchContracts();
@@ -540,12 +550,12 @@ export default function App() {
   const handleWorkflowPause = async (workflowId: string) => {
     if (!pauseReason) return alert('Enter reason');
     try {
-      const data = await api<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/pause`, {
+      const data = await api<Workflow>(`/api/v1/workflows/${workflowId}/pause`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ reason: pauseReason })
       }, headers);
-      setWorkflows(prev => ({ ...prev, [workflowId]: data as unknown as Workflow }));
+      setWorkflows(prev => ({ ...prev, [workflowId]: data }));
       setPauseReason('');
       fetchWorkflowHistory(workflowId);
     } catch (e: any) { alert(e.message); }
@@ -553,11 +563,11 @@ export default function App() {
 
   const handleWorkflowResume = async (workflowId: string) => {
     try {
-      const data = await api<Record<string, unknown>>(`/api/v1/workflows/${workflowId}/resume`, {
+      const data = await api<Workflow>(`/api/v1/workflows/${workflowId}/resume`, {
         method: 'POST',
         headers
       }, headers);
-      setWorkflows(prev => ({ ...prev, [workflowId]: data as unknown as Workflow }));
+      setWorkflows(prev => ({ ...prev, [workflowId]: data }));
       fetchWorkflowHistory(workflowId);
     } catch (e: any) { alert(e.message); }
   };
@@ -1656,7 +1666,7 @@ export default function App() {
                         <tr><td colSpan={6} style={{ padding: '24px', textAlign: 'center', color: '#94a3b8' }}>
                           No contracts to assess. Create contracts in the Contracts tab.
                         </td></tr>
-                      ) : riskOverview.contracts.map((c: any) => (
+                      ) : ((riskOverview ?? {}) as { contracts?: Array<{ contract_id: string; title: string; state: string; overall_score: number; risk_level: string; risk_factors_count?: number }> }).contracts!.map((c: any) => (
                         <tr key={c.contract_id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                           <td style={{ padding: '12px', fontWeight: 600, color: '#0f172a' }}>{c.title}</td>
                           <td style={{ padding: '12px', color: '#334155' }}>{c.state}</td>

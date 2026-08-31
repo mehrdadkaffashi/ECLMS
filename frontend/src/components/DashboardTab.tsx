@@ -1,11 +1,18 @@
 import { ArrowRight, Bell, CheckCircle2, ClipboardCheck, FileText, GitBranch, ShieldAlert, TrendingUp, Wallet, Zap } from 'lucide-react';
+import type {
+  ReportingOverview,
+  OrganizationRiskSummary,
+  AlertItem,
+  NotificationItem,
+  Contract,
+} from '../types/api';
 
 interface Props {
-  reporting: any;
-  riskOverview: any;
-  alerts: any[];
-  notifications: any[];
-  contracts: any[];
+  reporting: ReportingOverview | null;
+  riskOverview: OrganizationRiskSummary | null;
+  alerts: AlertItem[];
+  notifications: NotificationItem[];
+  contracts: Contract[];
   onNavigate: (tab: string) => void;
   onOpenContract: (contractId: string) => void;
 }
@@ -22,10 +29,10 @@ const severityStyle = (severity: string) => {
 const titleCase = (value: string) => value.toLowerCase().replace(/(^|_)./g, match => match.toUpperCase()).replaceAll('_', ' ');
 
 export default function DashboardTab({ reporting, riskOverview, alerts, notifications, contracts, onNavigate, onOpenContract }: Props) {
-  const contractReport = reporting?.contracts || {};
-  const workflowReport = reporting?.workflows || {};
-  const obligationReport = reporting?.obligations || {};
-  const financeReport = reporting?.finances || {};
+  const contractReport = reporting?.contracts ?? { total_contracts: 0, by_state: {}, active: 0, avg_lifecycle_days: 0 };
+  const workflowReport = reporting?.workflows ?? { total: 0, total_workflows: 0, by_status: {}, active: 0, avg_step_days: 0, avg_completion_days: 0 };
+  const obligationReport = reporting?.obligations ?? { total: 0, total_obligations: 0, by_status: {}, open: 0, overdue: 0 };
+  const financeReport = reporting?.finances ?? { total_commitments: 0, total_payments: 0, total_value: 0, paid: 0, paid_amount: 0, active_exposure: 0, overdue_amount: 0 };
   const unread = notifications.filter(item => !item.is_read).length;
   const criticalAlerts = alerts.filter(item => item.severity === 'CRITICAL').length;
   const highRisk = riskOverview?.high_or_critical_risk_contracts || 0;
