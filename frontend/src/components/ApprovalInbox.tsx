@@ -52,7 +52,7 @@ const dueText = (step: WorkflowStep) => {
 
 export default function ApprovalInbox({ headers, user, contracts, onOpenContract }: Props) {
   const [workflows, setWorkflows] = useState<Workflow[]>([]);
-  const [filter, setFilter] = useState('action');
+  const [filter, setFilter] = useState<'action' | 'mine' | 'escalated' | 'all'>('action');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [comment, setComment] = useState<Record<string, string>>({});
@@ -121,7 +121,7 @@ export default function ApprovalInbox({ headers, user, contracts, onOpenContract
         {summary.map(({ label, value, Icon, color }) => <div key={label} style={{ ...panel, borderTop: `3px solid ${color}` }}><div style={{ display: 'flex', justifyContent: 'space-between', color: '#64748b', fontSize: '12px', fontWeight: 700 }}>{label}<Icon size={17} color={color} /></div><strong style={{ display: 'block', fontSize: '28px', marginTop: '10px' }}>{value}</strong></div>)}
       </div>
 
-      <div style={{ ...panel, padding: '12px 14px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}><Filter size={15} color="#64748b" /><span style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>Show</span>{[['action', 'Needs my action'], ['mine', 'My role'], ['escalated', 'Escalated'], ['all', 'All running']].map(([value, label]) => <button key={value} onClick={() => setFilter(value)} style={{ ...control, cursor: 'pointer', background: filter === value ? '#ede9fe' : '#fff', color: filter === value ? '#6d28d9' : '#475569', borderColor: filter === value ? '#c4b5fd' : '#cbd5e1', fontWeight: filter === value ? 700 : 500 }}>{label}</button>)}</div>
+      <div style={{ ...panel, padding: '12px 14px', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}><Filter size={15} color="#64748b" /><span style={{ fontSize: '12px', color: '#64748b', fontWeight: 700 }}>Show</span>{(['action', 'mine', 'escalated', 'all'] as const).map((value) => <button key={value} onClick={() => setFilter(value)} style={{ ...control, cursor: 'pointer', background: filter === value ? '#ede9fe' : '#fff', color: filter === value ? '#6d28d9' : '#475569', borderColor: filter === value ? '#c4b5fd' : '#cbd5e1', fontWeight: filter === value ? 700 : 500 }}>{value === 'action' ? 'Needs my action' : value === 'mine' ? 'My role' : value === 'escalated' ? 'Escalated' : 'All running'}</button>)}</div>
 
       {loading && workflows.length === 0 ? <div style={{ ...panel, textAlign: 'center', color: '#64748b', padding: '44px' }}>Loading approval queue…</div> : visibleRows.length === 0 ? <div style={{ ...panel, textAlign: 'center', padding: '50px 20px' }}><CheckCircle2 size={34} color="#16a34a" /><h3 style={{ margin: '12px 0 5px', fontSize: '16px' }}>You’re all caught up</h3><p style={{ margin: 0, color: '#64748b', fontSize: '13px' }}>{filter === 'action' ? 'No running approvals currently need your decision.' : 'No workflows match this filter.'}</p></div> : <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
         {visibleRows.map(({ workflow, step, contract, canAct }) => { if (!step) return null; const status = step.status || 'PENDING'; return <article key={workflow.id} style={{ ...panel, padding: 0, overflow: 'hidden' }}>

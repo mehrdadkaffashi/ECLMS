@@ -189,7 +189,9 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
           ) : visible.length === 0 ? (
             <div style={emptyBox()}>No commitments{filterText ? ' match your filter' : ''}. Create one using the form.</div>
           ) : (
-            visible.map(c => (
+            visible.map(c => {
+              const ps = payments[c.id] ?? [];
+              return (
               <div key={c.id} style={card()}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }} onClick={() => toggle(c.id)}>
                   <div>
@@ -216,29 +218,32 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
                         <button type="button" onClick={() => setPTarget(null)} style={btn('ghost')}><X size={14} /></button>
                       </form>
                     )}
-                    {(payments[c.id] || []).length === 0 ? (
+                    {ps.length === 0 ? (
                       <div style={{ fontSize: '12px', color: '#94a3b8' }}>No payment installments for this commitment.</div>
-                    ) : payments[c.id].map(p => (
-                      <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '6px', background: '#f8fafc' }}>
-                        <div>
-                          <span style={{ fontWeight: 600, fontSize: '13px' }}>{c.currency} {Number(p.amount).toLocaleString()}</span>
-                          <span style={{ color: '#64748b', fontSize: '12px', marginLeft: '8px' }}>due {new Date(p.due_date).toLocaleDateString()}</span>
+                    ) : (
+                      ps.map((p: Payment) => (
+                        <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '6px', background: '#f8fafc' }}>
+                          <div>
+                            <span style={{ fontWeight: 600, fontSize: '13px' }}>{c.currency} {Number(p.amount).toLocaleString()}</span>
+                            <span style={{ color: '#64748b', fontSize: '12px', marginLeft: '8px' }}>due {new Date(p.due_date).toLocaleDateString()}</span>
+                          </div>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                            <span style={pill(p.status)}>{p.status}</span>
+                            {p.status === 'SCHEDULED' && (
+                              <button onClick={() => act('pay', p.id, 'Payment marked paid')} style={btn('ok')}><CheckCircle2 size={14} /> Pay</button>
+                            )}
+                            {(p.status === 'SCHEDULED' || p.status === 'OVERDUE') && (
+                              <button onClick={() => act('cancel', p.id, 'Payment cancelled')} style={btn('danger')}><X size={14} /> Cancel</button>
+                            )}
+                          </div>
                         </div>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={pill(p.status)}>{p.status}</span>
-                          {p.status === 'SCHEDULED' && (
-                            <button onClick={() => act('pay', p.id, 'Payment marked paid')} style={btn('ok')}><CheckCircle2 size={14} /> Pay</button>
-                          )}
-                          {(p.status === 'SCHEDULED' || p.status === 'OVERDUE') && (
-                            <button onClick={() => act('cancel', p.id, 'Payment cancelled')} style={btn('danger')}><X size={14} /> Cancel</button>
-                          )}
-                        </div>
-                      </div>
-                    ))}
+                      ))
+                    )}
                   </div>
                 )}
               </div>
-            ))
+              );
+            })
           )}
         </div>
 
