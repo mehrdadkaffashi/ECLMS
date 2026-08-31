@@ -764,8 +764,13 @@ Suite: 331 → **338** (`ruff` clean).
   `FinancesTab` (payments map was typed `Record<string, Payment[]>` so
   bracket access returned `Payment[] | undefined` — a live null-deref).
   All three are fixed.
-- **Lint warning count unchanged.** No new `no-explicit-any` introduced; the
-  `DashboardTab` props still carry `any` for reporting/alerts shapes — that
-  is item 10.1 and will be fixed with generated OpenAPI types (item 10.2).
+- **Shared `api()` client extracted.** `frontend/src/api.ts` now provides a
+  single typed `api<T>()` and `raw()` helper that handles the response
+  envelope (`{ success, data, error }`) and merges auth headers correctly.
+  All 8 components and `App.tsx` now use it instead of their own copy-pasted
+  fetch wrappers. This eliminated the header-merge bug pattern entirely.
+- **Lint warnings stable at 177.** No new `no-explicit-any` introduced by
+  the refactor; existing warnings in `DashboardTab` props and `App.tsx`
+  state remain — that is item 10.3 (concrete types from backend routes).
 
 Backend tests: 338 passed, ruff clean.

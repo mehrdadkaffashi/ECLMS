@@ -1113,10 +1113,63 @@ ruff check                    -> All checks passed!
 
 ### Remaining Next Focus
 
-- 10.1 Extract the `api()` fetch wrapper (currently copy-pasted ~7 times,
-  six of which have the wrong header merge) into `frontend/src/api.ts`.
-- 10.2 Add Vitest; wire up one representative test.
-- 10.3 Replace `any[]` prop types in `DashboardTab` and `App.tsx` state with
-  concrete interfaces read from the backend route responses.
-- 10.4 Add a top-level `<ErrorBoundary>` so a single crashing panel does not
+- 10.2 Extract the `api()` fetch wrapper into `frontend/src/api.ts` — **done
+  in session 2026-08-31b**. Created shared typed client with `api<T>()` and
+  `raw()`, migrated all 8 components and App.tsx (~30 fetch calls).
+- 10.3 Add top-level `<ErrorBoundary>` so a single crashing panel does not
   take down the whole shell.
+- 10.4 Replace `any[]` prop types in `DashboardTab` and `App.tsx` state with
+  concrete interfaces read from the backend route responses.
+- 10.5 Add Vitest; wire up one representative test.
+
+## Session 2026-08-31b - Phase 10.1: shared api() client
+
+Extracted the copy-pasted `api()` fetch wrapper from 8 components into a
+single shared `frontend/src/api.ts` module.
+
+### Findings that motivated the work
+
+1. **`api()` was copy-pasted 7+ times.** Every component had its own
+   version of the same fetch+json+envelope-check pattern.
+2. **Header merge was inconsistent.** `ContractPanel` and `SettingsModal`
+   properly merged `opts.headers` on top of base headers; `FinancesTab`,
+   `ApprovalInbox`, and others used `{ ...opts, headers }` which silently
+   dropped caller-supplied headers like `Content-Type`. The shared client
+   fixes this with `{ ...authHeaders, ...options.headers }`.
+3. **No type safety on return values.** The old local `api()` returned
+   `unknown` (implicitly), so every call site had untyped `data.data`
+   access. The shared client is generic: `api<T>()` returns `T`.
+
+### Changes
+
+- Created `frontend/src/api.ts` with `api<T>()` and `raw()` exports.
+- Migrated 8 components: ContractPanel, FinancesTab, ApprovalInbox,
+  IntegrationsTab, ObligationsTab, GuaranteesTab, SettingsModal.
+- Migrated ~30 fetch calls in `App.tsx` to typed `api<T>()` calls.
+- Login endpoint kept as raw fetch (different response shape).
+
+### Verification
+
+```
+cd frontend && npm run build  -> ✓ built in 640ms
+pytest -q                     -> 338 passed
+```
+
+### Key Decisions
+
+- **Third argument for auth headers.** `api<T>(path, options, authHeaders)`
+  separates the auth header source from the request options so the
+  caller's `options.headers` can override (e.g. for `Content-Type`).
+- **`raw()` for non-JSON.** Login, file downloads, and streaming stay
+  as `raw()` returning `Response`.
+- **`Record<string, any>` for untyped endpoints.** Where the backend
+  response shape is not yet modeled, we use `Record<string, any>` as a
+  stopgap. These will be replaced with concrete types in item 10.4.
+
+### Remaining Next Focus
+
+- 10.3 Add top-level `<ErrorBoundary>` so a single crashing panel does not
+  take down the whole shell.
+- 10.4 Replace `any[]` prop types in `DashboardTab` and `App.tsx` state
+  with concrete interfaces read from the backend route responses.
+- 10.5 Add Vitest; wire up one representative test.

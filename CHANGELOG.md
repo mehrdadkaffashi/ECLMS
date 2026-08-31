@@ -2,6 +2,13 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-31 - Phase 10.1: shared API client
+
+- **Extracted `frontend/src/api.ts`.** Single typed `api<T>()` and `raw()`
+  helpers handle the standard response envelope and correct header merging.
+  Migrated all 8 components and `App.tsx` (~30 fetch calls) away from
+  copy-pasted local wrappers. The header-merge bug pattern is now eliminated.
+
 ## 2026-08-31 - Phase 10: strict TypeScript baseline
 
 - **TypeScript strict mode enabled.** `tsconfig.app.json` now sets `strict: true`
