@@ -754,3 +754,18 @@ Suite: 321 → **331** (`ruff` clean).
   generated; `pip-audit` is a hard CI gate. (`D8` drift closed).
 
 Suite: 331 → **338** (`ruff` clean).
+
+### 🔄 Phase 10 — Frontend rebuild (started 2026-08-31)
+
+- **TypeScript strict mode enabled.** `tsconfig.app.json` now sets `strict: true`
+  and `noUncheckedIndexedAccess: true`. This surfaced three real bugs:
+  `AdminCenterTab` (auth header could be undefined on FormData upload),
+  `ApprovalInbox` (filter state accepted arbitrary strings), and
+  `FinancesTab` (payments map was typed `Record<string, Payment[]>` so
+  bracket access returned `Payment[] | undefined` — a live null-deref).
+  All three are fixed.
+- **Lint warning count unchanged.** No new `no-explicit-any` introduced; the
+  `DashboardTab` props still carry `any` for reporting/alerts shapes — that
+  is item 10.1 and will be fixed with generated OpenAPI types (item 10.2).
+
+Backend tests: 338 passed, ruff clean.

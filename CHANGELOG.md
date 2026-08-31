@@ -2,6 +2,16 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-31 - Phase 10: strict TypeScript baseline
+
+- **TypeScript strict mode enabled.** `tsconfig.app.json` now sets `strict: true`
+  and `noUncheckedIndexedAccess: true`. Three latent bugs surfaced and were fixed:
+  a potential `undefined` Authorization header on FormData upload
+  (`AdminCenterTab`), an unchecked filter-state type (`ApprovalInbox`), and a
+  potential null-deref on payments map access (`FinancesTab`).
+- `skipLibCheck` retained to avoid surfacing spurious errors from third-party
+  declarations (`lucide-react`).
+
 ## 2026-08-29 - Phase 9.8: production readiness (performance pass)
 
 - **List endpoints are bounded and return totals.** Every `/list*` route

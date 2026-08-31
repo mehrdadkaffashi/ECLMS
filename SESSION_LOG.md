@@ -1061,3 +1061,62 @@ alembic heads                            -> f3a4b5c6d7e8 (head)
 
 - Phase 10: frontend rebuild (strict TS, OpenAPI types, TanStack Query,
   error boundary, WCAG 2.1 AA, code splitting, `RichTextEditor` sanitization).
+
+## Session 2026-08-31 - Phase 10 start: strict TypeScript baseline
+
+Phase 10 began by enabling `strict` in `tsconfig.app.json`. Three pre-existing
+bugs surfaced and were fixed immediately.
+
+### Findings that motivated the work
+
+1. **`AdminCenterTab` could send `Authorization: undefined`.** The header
+   merge `headers: { Authorization: headers.Authorization }` passed
+   `undefined` when the header lacked an `Authorization` key. Strict mode
+   caught it as a type error on the `FormData`-upload fetch call.
+2. **`ApprovalInbox` filter state accepted arbitrary strings.** `setFilter`
+   was called with string literals from a `.map()` that TS inferred as
+   `string | undefined`. Strict mode flagged the argument as not assignable.
+3. **`FinancesTab` payments map access was unsafe.** `payments[c.id]` typed
+   as `Payment[] | undefined` because `Record<K,V>` has no index signature
+   guarantee under `noUncheckedIndexedAccess`. The `payments[c.id].map(...)`
+   call was a latent null-deref.
+
+### Changes
+
+- `tsconfig.app.json`: added `"strict": true, "noUncheckedIndexedAccess": true,
+  "noImplicitOverride": true`.
+- `AdminCenterTab.tsx`: null-coalesced `headers.Authorization` with `''` in the
+  FormData upload fetch call.
+- `ApprovalInbox.tsx`: typed `filter` as `'action' | 'mine' | 'escalated' | 'all'`
+  instead of plain `string`; rewrote the filter button `.map()` to use that
+  literal union.
+- `FinancesTab.tsx`: extracted `payments[c.id]` into a `ps` const with
+  `payments[c.id] ?? []` fallback; restructured the JSX to avoid bracket access
+  inside the map callback.
+
+### Verification
+
+```
+cd frontend && npm run build  -> ✓ built in 2.07s
+pytest -q                     -> 338 passed
+ruff check                    -> All checks passed!
+```
+
+### Key Decisions
+
+- **Did not remove `skipLibCheck`.** Third-party declarations (notably
+  `lucide-react`) still have type noise; removing this flag would surface
+  hundreds of spurious errors. Revisit when we drop the library or when
+  proper type declarations ship.
+- **One bug at a time.** Each fix was isolated to a single component so the
+  diff is easy to review and the root cause is obvious.
+
+### Remaining Next Focus
+
+- 10.1 Extract the `api()` fetch wrapper (currently copy-pasted ~7 times,
+  six of which have the wrong header merge) into `frontend/src/api.ts`.
+- 10.2 Add Vitest; wire up one representative test.
+- 10.3 Replace `any[]` prop types in `DashboardTab` and `App.tsx` state with
+  concrete interfaces read from the backend route responses.
+- 10.4 Add a top-level `<ErrorBoundary>` so a single crashing panel does not
+  take down the whole shell.
