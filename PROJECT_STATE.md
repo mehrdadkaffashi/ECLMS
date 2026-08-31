@@ -791,10 +791,23 @@ Backend tests: 338 passed, ruff clean.
 - **10.2 top-level `<ErrorBoundary>`**. `src/components/ErrorBoundary.tsx`
   catches render crashes in any child panel and shows a fallback with a
   "Try again" button. Wrapped around the App.tsx root render.
-- **10.4 Vitest baseline**. `vitest.config.ts` with jsdom environment.
-  `src/__tests__/api.test.ts` has 4 passing tests covering the api()
-  client. `src/setupTests.ts` wires up jest-dom matchers.
+- **10.3 concrete types for backend responses.** `src/types/api.ts` has
+  20+ interfaces: `ReportingOverview`, `OrganizationRiskSummary`,
+  `ContractRiskAssessment`, `AlertItem`, `ClauseAnalysisResult`,
+  `SearchHit`, `NotificationItem`, `WebhookSubscription`, delivery
+  summary types, `Workflow`, `ContractTemplate`, and more. All
+  `App.tsx` state and `DashboardTab` props now use concrete types.
+- **10.4 Vitest baseline.** `vitest.config.ts` with jsdom environment.
+  `src/__tests__/api.test.ts` has 4 passing tests. `src/setupTests.ts`
+  wires up jest-dom matchers.
 
-Remaining: 10.3 concrete types for `DashboardTab` props and `App.tsx`
-state (currently 177 `no-explicit-any` warnings from untyped backend
-responses); WCAG 2.1 AA label/keyboard fixes.
+Remaining Phase 10 work (deferred, non-blocking):
+- TanStack Query + router (structural refactor, large scope)
+- JWT migration out of localStorage
+- WCAG 2.1 AA label fixes (~20 `label-has-associated-control` warnings)
+- ~75 `no-explicit-any` in error handlers and template field maps
+- Toast UI replacing `alert()` calls
+- Code splitting, pagination/virtualization, RichTextEditor sanitization
+
+Phase 11 (i18n/Persian RTL) and Phase 12 (feature gap closure) remain
+per `docs/29_Remediation_Roadmap.md`.

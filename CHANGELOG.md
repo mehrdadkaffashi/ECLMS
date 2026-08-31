@@ -2,6 +2,14 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-08-31 - Phase 10 progress summary
+
+Phase 10 core items completed: strict TS (10.0), shared `api()` client (10.1),
+`<ErrorBoundary>` (10.2), concrete backend response types (10.3), Vitest
+baseline (10.4). Frontend build clean, 338 backend tests + 4 frontend tests
+passing, lint at 142 warnings (0 errors). Deferred: TanStack Query, router,
+WCAG 2.1 AA label fixes, JWT localStorage migration, code splitting.
+
 ## 2026-08-31 - Phase 10.3: concrete TypeScript types
 
 - **`frontend/src/types/api.ts`** declares 20+ interfaces derived from
