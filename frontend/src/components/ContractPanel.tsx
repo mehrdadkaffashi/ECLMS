@@ -206,7 +206,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const runReview = async () => {
     setReviewing(true); setError('');
     try {
-      const r = await api(`/api/v1/intelligence/review/${contractId}?provider=${encodeURIComponent(reviewProvider)}`);
+      const r = await api(`/api/v1/intelligence/review/${contractId}?provider=${encodeURIComponent(reviewProvider)}`, {}, headers);
       setReview(r);
     } catch (e: any) { setError(e.message); }
     finally { setReviewing(false); }
@@ -215,7 +215,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const runClauses = async () => {
     setAnalyzing(true); setError('');
     try {
-      const c = await api(`/api/v1/intelligence/clauses/${contractId}`);
+      const c = await api(`/api/v1/intelligence/clauses/${contractId}`, {}, headers);
       setClauses(c);
     } catch (e: any) { setError(e.message); }
     finally { setAnalyzing(false); }
