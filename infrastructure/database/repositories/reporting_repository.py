@@ -197,23 +197,6 @@ class SqlReportingRepository:
     PostgreSQL, and the test database.
     """
     months = max(3, min(months, 24))
-    now = datetime.now(UTC)
-    first_month = now.month - months + 1
-    start_year = now.year + (first_month - 1) // 12
-    start_month = (first_month - 1) % 12 + 1
-
-    def month_key(value: datetime) -> str:
-      return f'{value.year:04d}-{value.month:02d}'
-
-    keys: list[str] = []
-    year, month = start_year, start_month
-    for _ in range(months):
-      keys.append(f'{year:04d}-{month:02d}')
-      month += 1
-      if month == 13:
-        year += 1
-        month = 1
-
     async with unit_of_work() as session:
       contract_rows = (await session.execute(
         select(ContractModel.created_at).where(ContractModel.organization_id == organization_id)
@@ -226,6 +209,29 @@ class SqlReportingRepository:
         select(ObligationModel.due_date, ObligationModel.status)
         .where(ObligationModel.organization_id == organization_id)
       )).all()
+
+    now = datetime.now(UTC)
+
+    def month_index(value: datetime) -> int:
+      return value.year * 12 + value.month - 1
+
+    def month_key(value: datetime) -> str:
+      return f'{value.year:04d}-{value.month:02d}'
+
+    # Keep the fixed bucket count while including the latest relevant
+    # scheduled month. This avoids dropping a payment due tomorrow when the
+    # request crosses a calendar-month boundary.
+    latest_index = month_index(now)
+    for due_date, _amount, _status in payment_rows:
+      latest_index = max(latest_index, month_index(due_date))
+    for due_date, _status in obligation_rows:
+      latest_index = max(latest_index, month_index(due_date))
+
+    keys: list[str] = []
+    first_index = latest_index - months + 1
+    for index in range(first_index, latest_index + 1):
+      year, month = divmod(index, 12)
+      keys.append(f'{year:04d}-{month + 1:02d}')
 
     buckets = {
       key: {
