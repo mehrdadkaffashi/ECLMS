@@ -52,3 +52,5 @@ var/backups/
 
 # Local debug/QA artifacts (export tests, template distillation)
 tmp/
+
+var/storage/.llm-settings.json

@@ -6,7 +6,10 @@ admin account is assigned the ADMIN role which carries every permission.
 
 from __future__ import annotations
 
-from backend.core.utils import utc_now
+import json
+
+from backend.core.utils import new_id, utc_now
+from infrastructure.database.models.contracts import ContractModel, ContractVersionModel
 from infrastructure.database.models.identity import (
   OrganizationModel,
   PermissionModel,
@@ -115,4 +118,44 @@ async def assign_role(user_id: str, role_name: str) -> None:
       return
     link = UserRoleModel(user_id=user_id, role_id=role.id)
     session.add(link)
+    await session.flush()
+
+
+async def seed_demo_contracts(*, owner_id: str, organization_id: str = 'org-default') -> None:
+  """Create a small, repeatable development portfolio for the UI.
+
+  Demo data is deliberately limited to development bootstrap.  Production
+  never calls this function because the bootstrap admin is disabled there.
+  """
+  demo_rows = (
+    ('DEMO-2026-001', 'Cloud Infrastructure Services Agreement', 'Northstar Cloud Services', 'ACTIVE', ['technology', 'strategic', 'active'], 'Cloud hosting, monitoring, backup, incident response, confidentiality, governing law, and service-level obligations.'),
+    ('DEMO-2026-002', 'Office Renovation and Fit-out Contract', 'Aria Build Group', 'UNDER_REVIEW', ['construction', 'review', 'capital-project'], 'Renovation scope, milestones, acceptance criteria, performance security, delay damages, payment schedule, and variation control.'),
+    ('DEMO-2026-003', 'Professional Advisory Services Contract', 'Caspian Advisory Partners', 'DRAFT', ['consulting', 'draft'], 'Advisory deliverables, review cycles, fees, intellectual property, confidentiality, liability, and termination provisions.'),
+  )
+
+  async with unit_of_work() as session:
+    for reference_number, title, counterparty, state, tags, content in demo_rows:
+      result = await session.execute(
+        ContractModel.__table__.select().with_only_columns(ContractModel.id).where(
+          ContractModel.organization_id == organization_id,
+          ContractModel.reference_number == reference_number,
+        )
+      )
+      if result.scalar_one_or_none() is not None:
+        continue
+      now = utc_now()
+      contract_id = new_id()
+      version_id = new_id()
+      session.add(ContractModel(
+        id=contract_id, title=title, reference_number=reference_number,
+        counterparty=counterparty, tags_json=json.dumps(tags), state=state,
+        organization_id=organization_id, owner_id=owner_id,
+        current_version_id=version_id, effective_date=None, expiry_date=None,
+        created_at=now, updated_at=now,
+      ))
+      session.add(ContractVersionModel(
+        id=version_id, contract_id=contract_id, version_number=1,
+        title=title, counterparty=counterparty, content=content,
+        is_active=True, created_by=owner_id, created_at=now,
+      ))
     await session.flush()

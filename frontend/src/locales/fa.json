@@ -12,7 +12,12 @@
     "intelligence": "هوش مصنوعی",
     "notifications": "اعلان‌ها",
     "admin": "مدیریت",
-    "logout": "خروج"
+    "logout": "خروج",
+    "workflows": "گردش کارها",
+    "guarantees": "ضمانت‌نامه‌ها",
+    "audit": "ردیابی حسابرسی",
+    "reporting": "تحلیل و گزارش‌ها",
+    "imports": "ورود داده"
   },
   "login": {
     "username": "نام کاربری",
@@ -229,6 +234,23 @@
     "overduePaymentCount": "پرداخت‌های سررسید گذشته",
     "contractsAssessed": "قراردادهای ارزیابی‌شده",
     "highCritical": "پرریسک/بحرانی",
+    "highRiskContracts": "قراردادهای پرریسک",
+    "portfolioSnapshot": "نمای کلی پرتفوی",
+    "snapshotDescription": "نگاهی سریع به وضعیت عملیاتی سازمان شما.",
+    "criticalAlerts": "هشدارهای بحرانی",
+    "lifecycleMix": "ترکیب چرخه حیات قرارداد",
+    "lifecycleDescription": "وضعیت فعلی پرتفوی.",
+    "createContractsToSee": "برای مشاهده توزیع چرخه حیات قرارداد ایجاد کنید.",
+    "financialExposure": "در معرض مالی",
+    "financialDescription": "مبلغ پرداخت‌شده در برابر تعهدات فعال.",
+    "portfolioMomentum": "روند پرتفوی",
+    "momentumDescription": "فعالیت ماهانه قراردادها، تعهدات و جریان نقدی برنامه‌ریزی‌شده.",
+    "trendData": "با افزایش فعالیت پرتفوی، داده‌های روند نمایش داده می‌شوند.",
+    "contractsCreated": "قراردادهای ایجادشده",
+    "obligationsDue": "تعهدات سررسیدشده",
+    "paymentValue": "ارزش پرداخت‌ها",
+    "runIntegration": "اجرای یکپارچه‌سازی",
+    "viewDetails": "مشاهده جزئیات",
     "avgScore": "میانگین امتیاز"
   },
   "system": {

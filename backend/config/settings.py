@@ -35,6 +35,8 @@ class Settings(BaseSettings):
   #: production/staging by ``_validate_secrets_for_environment`` so a real
   #: deployment can never come up with a known password.
   seed_dev_admin: bool = True
+  #: Optional development portfolio for local demos; disabled by default.
+  seed_demo_data: bool = False
   dev_admin_username: str = 'admin'
   dev_admin_password: str = Field(default='admin', repr=False)
 

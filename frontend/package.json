@@ -12,7 +12,8 @@
     "preview": "vite preview"
   },
   "dependencies": {
-    "date-fns-jalali": "^4.4.0-0",
+    "date-fns": "^3.6.0",
+    "date-fns-jalali": "^3.6.0-1",
     "i18next": "^26.4.0",
     "i18next-browser-languagedetector": "^8.2.1",
     "lucide-react": "^1.28.0",

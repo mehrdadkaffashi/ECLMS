@@ -31,9 +31,27 @@ export async function api<T = unknown>(
     ...options,
     headers: { ...authHeaders, ...options.headers },
   };
-  const res = await fetch(path, merged);
-  const data = (await res.json()) as ApiResponseEnvelope<T>;
-  if (!data.success) {
+  let res: Response;
+  try {
+    res = await fetch(path, merged);
+  } catch {
+    throw new Error('Backend unavailable. Start Docker Compose and try again.');
+  }
+  let data: ApiResponseEnvelope<T>;
+  if (typeof res.text === 'function') {
+    const body = await res.text();
+    if (!body.trim()) {
+      throw new Error(`Backend returned an empty response (${res.status}). Start Docker Compose and try again.`);
+    }
+    try {
+      data = JSON.parse(body) as ApiResponseEnvelope<T>;
+    } catch {
+      throw new Error(`Backend returned an invalid response (${res.status}). Check the API service logs.`);
+    }
+  } else {
+    // Lightweight test doubles may expose json() without text().
+    data = (await res.json()) as ApiResponseEnvelope<T>;
+  }  if (!data.success) {
     throw new Error(data.error?.message || 'Request failed');
   }
   return data.data as T;

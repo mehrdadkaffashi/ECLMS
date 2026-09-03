@@ -94,7 +94,7 @@ async def _seed_dev_admin(settings) -> None:
   from backend.modules.identity.domain.user import User
   from infrastructure.database import unit_of_work
   from infrastructure.database.repositories import SqlUserRepository
-  from infrastructure.database.seed import assign_role, seed_roles_permissions
+  from infrastructure.database.seed import assign_role, seed_demo_contracts, seed_roles_permissions
 
   # Roles/permissions, the admin row, and its role link are one transaction:
   # an admin account that exists without the ADMIN role is a footgun, and a
@@ -119,10 +119,16 @@ async def _seed_dev_admin(settings) -> None:
       await assign_role(admin.id, 'ADMIN')
       logger.warning('Seeded development admin user %r - do not use this in a real deployment', username)
 
+    admin = await repository.get_by_username(username)
+    if admin is not None and settings.seed_demo_data:
+      await seed_demo_contracts(owner_id=admin.id)
+
 
 def create_app() -> FastAPI:
   """Build and wire the ECLMS application."""
   settings = get_settings()
+  from backend.config.llm_persistence import load_llm_settings
+  load_llm_settings(settings)
   configure_logging(settings.log_level, json_output=settings.json_logs)
 
   # 1. Core initialization
@@ -292,6 +298,8 @@ def create_app() -> FastAPI:
       changed.append('llm_timeout_seconds')
 
     if changed:
+      from backend.config.llm_persistence import save_llm_settings
+      save_llm_settings(settings)
       await event_bus.publish(Event(
         event_type='config.llm_settings_updated',
         source_module='config',

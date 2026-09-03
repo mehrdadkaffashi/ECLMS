@@ -1,0 +1,34 @@
+services:
+  api:
+    environment:
+      ECLMS_OIDC_ENABLED: 'false'
+      ECLMS_JWT_SECRET: 'dev-only-insecure-secret-key-please-rotate-0123456789'
+    depends_on: !override
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+
+  keycloak:
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+        reservations:
+          memory: 512M
+    healthcheck:
+      interval: 10s
+      timeout: 15s
+      retries: 30
+      start_period: 120s
+
+  proxy:
+    build:
+      context: ./frontend
+      dockerfile: ../deploy/proxy/Dockerfile.dev
+    ports: !override
+      - '80:80'
+      - '8081:80'
+    volumes: []

@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { 
   Shield, FileText, GitBranch, Users, CheckCircle2, XCircle, 
   RefreshCw, LogOut, AlertCircle, Plus, UserPlus, Bell, Webhook, Activity,
-  BarChart3, Search, AlertTriangle, FileSearch, Brain, Wallet, ClipboardCheck, Settings, Mail, MessageSquare, Download, Upload, Plug, LayoutDashboard
+BarChart3, Search, AlertTriangle, FileSearch, Brain, Wallet, ClipboardCheck, Settings, Mail, MessageSquare, Download, Upload, Plug, LayoutDashboard, Menu, X
 } from 'lucide-react';
 import { useDirection } from './hooks/useDirection';
 import LanguageSwitcher from './components/LanguageSwitcher';
@@ -148,6 +148,7 @@ export default function App() {
   // Selected Contract & Workflow
   const [selectedWorkflowId, setSelectedWorkflowId] = useState<string | null>(null);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [isNavOpen, setIsNavOpen] = useState(false);
   const [workflowHistory, setWorkflowHistory] = useState<Array<{ from_state: string; to_state: string; reason?: string; actor_id?: string }>>([]);
 
   // Forms
@@ -628,8 +629,8 @@ export default function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
             <Shield size={36} color="#7c3aed" />
             <div>
-              <h2 style={{ margin: 0, fontSize: '24px', color: '#1e293b' }}>ECLMS Portal</h2>
-              <p style={{ fontSize: '14px', color: '#64748b' }}>Enterprise Contract Lifecycle Management</p>
+               <h2 style={{ margin: 0, fontSize: '24px', color: '#1e293b' }}>{t('app.title')}</h2>
+              <p style={{ fontSize: '14px', color: '#64748b' }}>{t('app.subtitle')}</p>
             </div>
           </div>
           {loginError && (
@@ -639,7 +640,7 @@ export default function App() {
           )}
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Username</label>
+                <label htmlFor="username" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>{t('login.username')}</label>
               <input 
                 type="text" 
                 value={username} 
@@ -648,7 +649,7 @@ export default function App() {
               />
             </div>
             <div>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>Password</label>
+                <label htmlFor="password" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>{t('login.password')}</label>
               <input 
                 type="password" 
                 value={password} 
@@ -665,91 +666,122 @@ export default function App() {
     );
   }
 
+  const navigationGroups = [
+    {
+      label: t('nav.workspace'),
+      items: [
+        { id: 'dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
+        { id: 'contracts', label: t('nav.contracts'), icon: FileText },
+        { id: 'approvals', label: t('nav.approvals'), icon: CheckCircle2 },
+        { id: 'workflows', label: t('nav.workflows'), icon: GitBranch },
+      ],
+    },
+    {
+      label: t('nav.operations'),
+      items: [
+        { id: 'obligations', label: t('nav.obligations'), icon: ClipboardCheck },
+        { id: 'guarantees', label: t('nav.guarantees'), icon: Shield },
+        { id: 'finances', label: t('nav.finances'), icon: Wallet },
+        { id: 'notifications', label: t('nav.notifications'), icon: Bell },
+      ],
+    },
+    {
+      label: t('nav.insights'),
+      items: [
+        { id: 'reporting', label: t('nav.reporting'), icon: BarChart3 },
+        { id: 'intelligence', label: t('nav.intelligence'), icon: Brain },
+        { id: 'audit', label: t('nav.audit'), icon: Activity },
+      ],
+    },
+    {
+      label: t('nav.administration'),
+      items: [
+        { id: 'users', label: t('admin.orgUsers'), icon: Users },
+        { id: 'admin', label: t('nav.admin'), icon: Settings },
+        { id: 'imports', label: t('system.importData'), icon: Upload },
+        { id: 'integrations', label: t('system.integrations'), icon: Plug },
+        { id: 'system', label: t('system.health'), icon: Activity },
+      ],
+    },
+  ];
   return (
     <ErrorBoundary>
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', width: '100%', background: '#f8fafc', color: '#1e293b' }}>
-      {/* Top Navbar */}
-      <header style={{ background: '#fff', borderBottom: '1px solid #e2e8f0', padding: '16px 32px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-          <Shield size={28} color="#7c3aed" />
-              <h1 style={{ fontSize: '20px', margin: 0, fontWeight: 700, color: '#0f172a' }}>{t('app.title')}</h1>
+      {/* Responsive application shell */}
+      <header className="app-header">
+        <div className="app-brand">
+          <div className="app-brand__mark"><Shield size={22} /></div>
+          <div>
+            <div className="app-brand__name">{t('app.title')}</div>
+            <div className="app-brand__subtitle">{t('app.subtitle')}</div>
+          </div>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '20px' }}>
+
+        <div className="app-header__actions">
           {user && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', background: '#f1f5f9', padding: '6px 12px', borderRadius: '20px', fontSize: '13px' }}>
-              <span style={{ fontWeight: 600, color: '#334155' }}>{user.full_name}</span>
-              <span style={{ background: '#7c3aed', color: '#fff', padding: '2px 8px', borderRadius: '10px', fontSize: '11px', fontWeight: 600 }}>{user.organization_id}</span>
+            <div className="app-user-chip" title={user.email}>
+              <span className="app-user-chip__avatar">{(user.full_name || user.username).slice(0, 1).toUpperCase()}</span>
+              <span className="app-user-chip__copy">
+                <strong>{user.full_name || user.username}</strong>
+                <small>{user.organization_id}</small>
+              </span>
             </div>
           )}
-          <button 
-            onClick={() => setActiveTab('notifications')}
-            style={{ position: 'relative', background: 'none', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#475569' }}
-          >
-            <Bell size={14} /> Notifications
+          <button className="app-header__action" onClick={() => setActiveTab('notifications')} aria-label={t('nav.notifications')}>
+            <Bell size={16} />
+            <span className="app-header__action-label">{t('nav.notifications')}</span>
             {notifications.filter(n => !n.is_read).length > 0 && (
-              <span style={{ position: 'absolute', top: '-8px', right: '-8px', background: '#dc2626', color: '#fff', borderRadius: '50%', width: '18px', height: '18px', fontSize: '11px', fontWeight: 700, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                {notifications.filter(n => !n.is_read).length}
-              </span>
+              <span className="notification-badge">{notifications.filter(n => !n.is_read).length}</span>
             )}
           </button>
-          <button onClick={() => setIsSettingsOpen(true)} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#475569' }}>
-            <Settings size={14} /> LLM Settings
+          <button className="app-header__action" onClick={() => setIsSettingsOpen(true)}>
+            <Settings size={16} />
+            <span className="app-header__action-label">{t('system.llmSettings')}</span>
           </button>
           <LanguageSwitcher />
-          <button onClick={handleLogout} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', color: '#475569' }}>
-            <LogOut size={14} /> {t('nav.logout')}
+          <button className="app-header__action app-header__action--logout" onClick={handleLogout}>
+            <LogOut size={16} />
+            <span className="app-header__action-label">{t('nav.logout')}</span>
+          </button>
+          <button className="mobile-nav-toggle" onClick={() => setIsNavOpen(value => !value)} aria-expanded={isNavOpen} aria-controls="primary-navigation" aria-label={isNavOpen ? t('common.close') : t('common.menu')}>
+            {isNavOpen ? <X size={22} /> : <Menu size={22} />}
           </button>
         </div>
       </header>
 
-      {/* Navigation Tabs */}
-      <div style={{ background: '#fff', borderBottom: '1px solid #e2e8f0', padding: '0 32px', display: 'flex', gap: '28px', overflowX: 'auto', whiteSpace: 'nowrap' }}>
-        {[ 
-          { id: 'dashboard', label: 'Command Center', icon: LayoutDashboard },
-          { id: 'contracts', label: 'Contracts', icon: FileText },
-          { id: 'approvals', label: 'Approval Inbox', icon: CheckCircle2 },
-          { id: 'workflows', label: 'Workflows & Approvals', icon: GitBranch },
-          { id: 'obligations', label: 'Obligations', icon: ClipboardCheck },
-          { id: 'guarantees', label: 'Guarantees', icon: Shield },
-          { id: 'finances', label: 'Finance', icon: Wallet },
-          { id: 'users', label: 'Users & RBAC', icon: Users },
-          { id: 'admin', label: 'Admin Center', icon: Settings },
-          { id: 'notifications', label: 'Notifications & Webhooks', icon: Bell },
-          { id: 'audit', label: 'Audit Trail', icon: Activity },
-          { id: 'reporting', label: 'Analytics & Reporting', icon: BarChart3 },
-          { id: 'intelligence', label: 'Intelligence', icon: Brain },
-          { id: 'imports', label: 'Data Import', icon: Upload },
-          { id: 'integrations', label: 'Integrations', icon: Plug },
-          { id: 'system', label: 'System Health', icon: Activity },
-        ].map(tab => {
-          const Icon = tab.icon;
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                padding: '14px 4px',
-                background: 'none',
-                border: 'none',
-                borderBottom: active ? '2px solid #7c3aed' : '2px solid transparent',
-                color: active ? '#7c3aed' : '#64748b',
-                fontWeight: active ? 600 : 500,
-                fontSize: '14px',
-                cursor: 'pointer',
-                whiteSpace: 'nowrap',
-                flexShrink: 0
-              }}
-            >
-              <Icon size={16} /> {tab.label}
-            </button>
-          );
-        })}
+      <div className={'app-navigation-shell' + (isNavOpen ? ' is-open' : '')}>
+        <button className="navigation-backdrop" aria-label={t('common.close')} onClick={() => setIsNavOpen(false)} />
+        <nav id="primary-navigation" className="app-navigation" aria-label={t('app.title')}>
+          <div className="mobile-navigation-header">
+            <span>{t('nav.menu')}</span>
+            <button onClick={() => setIsNavOpen(false)} aria-label={t('common.close')}><X size={20} /></button>
+          </div>
+          <div className="navigation-groups">
+            {navigationGroups.map(group => (
+              <div className="navigation-group" key={group.label}>
+                <div className="navigation-group__label">{group.label}</div>
+                <div className="navigation-group__items">
+                  {group.items.map(tab => {
+                    const Icon = tab.icon;
+                    const active = activeTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        className={'navigation-item' + (active ? ' is-active' : '')}
+                        onClick={() => { setActiveTab(tab.id as any); setIsNavOpen(false); }}
+                        aria-current={active ? 'page' : undefined}
+                      >
+                        <Icon size={17} />
+                        <span>{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </nav>
       </div>
-
       {/* Main Content */}
       <main style={{ padding: '32px', flex: 1, maxWidth: '1400px', width: '100%', boxSizing: 'border-box', margin: '0 auto' }}>
 
@@ -807,7 +839,7 @@ export default function App() {
                     {Array.from(new Set(contracts.map(c => c.state))).map(s => <option key={s}>{s}</option>)}
                   </select>
                   <button onClick={fetchContracts} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                    <RefreshCw size={14} /> Refresh
+                    <RefreshCw size={14} /> {t('common.refresh')}
                   </button>
                 </div>
               </div>
@@ -1241,7 +1273,7 @@ export default function App() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
               <h2 style={{ fontSize: '18px', margin: 0 }}>Notifications & Webhooks</h2>
               <button onClick={() => { fetchNotifications(); fetchWebhooks(); fetchEmailDeliveries(); fetchSmsDeliveries(); }} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                <RefreshCw size={14} /> Refresh
+                <RefreshCw size={14} /> {t('common.refresh')}
               </button>
             </div>
 
@@ -1319,7 +1351,8 @@ export default function App() {
                     <div style={{ fontSize: '13px', color: '#94a3b8', textAlign: 'center', padding: '12px' }}>No webhook subscriptions.</div>
                   ) : webhooks.map(w => {
                     const dlv = webhookDeliveries[w.id];
-                    return (
+
+  return (
                     <div key={w.id} style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #e2e8f0', marginBottom: '8px', fontSize: '12px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px' }}>{w.event_type}</code>
@@ -1441,7 +1474,7 @@ export default function App() {
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button onClick={fetchAudit} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                  <RefreshCw size={14} /> Refresh
+                  <RefreshCw size={14} /> {t('common.refresh')}
                 </button>
                 <button onClick={() => downloadAuthenticated('/api/v1/audit/export.csv?limit=500', { Authorization: `Bearer ${token}` }, `audit_export_${Date.now()}.csv`)} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
                   <Download size={14} /> Export CSV
@@ -1489,7 +1522,7 @@ export default function App() {
                 <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>Read-optimized overview of operational, workflow, obligation, and financial metrics.</p>
               </div>
               <button onClick={fetchReporting} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                <RefreshCw size={14} /> Refresh Analytics
+                <RefreshCw size={14} /> {t('common.refresh')} Analytics
               </button>
               <button onClick={() => downloadAuthenticated('/api/v1/reporting/export.csv', headers, 'eclms-report.csv')} style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
                 Download CSV
@@ -1635,7 +1668,7 @@ export default function App() {
                 <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>Risk detection, clause analysis, semantic search, and predictive alerts.</p>
               </div>
               <button onClick={fetchIntelligence} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-                <RefreshCw size={14} /> Refresh Intelligence
+                <RefreshCw size={14} /> {t('common.refresh')} Intelligence
               </button>
             </div>
 

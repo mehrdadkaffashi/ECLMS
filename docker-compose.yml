@@ -73,6 +73,7 @@ services:
       - '8000:8000'
     environment:
       ECLMS_ENVIRONMENT: ${ECLMS_ENVIRONMENT:-development}
+      ECLMS_SEED_DEMO_DATA: 'true'
       ECLMS_JWT_SECRET: ${ECLMS_JWT_SECRET:-}
       ECLMS_DATABASE_URL: postgresql+asyncpg://${ECLMS_DB_USER:-eclms}:${ECLMS_DB_PASSWORD:-eclms}@db:5432/${ECLMS_DB_NAME:-eclms}
       ECLMS_EVENT_TRANSPORT: memory
@@ -123,10 +124,10 @@ services:
         reservations:
           cpus: '0.5'
           memory: 256M
-      security_opt:
-        - no-new-privileges:true
-      cap_drop:
-        - ALL
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
 
   keycloak:
     image: quay.io/keycloak/keycloak:24.0.5

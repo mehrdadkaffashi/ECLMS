@@ -12,7 +12,12 @@
     "intelligence": "Intelligence",
     "notifications": "Notifications",
     "admin": "Administration",
-    "logout": "Logout"
+    "logout": "Logout",
+    "workflows": "Workflows",
+    "guarantees": "Guarantees",
+    "audit": "Audit Trail",
+    "reporting": "Analytics & Reporting",
+    "imports": "Data Import"
   },
   "login": {
     "username": "Username",
@@ -229,6 +234,23 @@
     "overduePaymentCount": "Overdue Payments",
     "contractsAssessed": "Contracts Assessed",
     "highCritical": "High/Critical",
+    "highRiskContracts": "high-risk contracts",
+    "portfolioSnapshot": "Portfolio snapshot",
+    "snapshotDescription": "A quick read on the operating state of your organization.",
+    "criticalAlerts": "Critical alerts",
+    "lifecycleMix": "Contract lifecycle mix",
+    "lifecycleDescription": "Where the portfolio stands today.",
+    "createContractsToSee": "Create contracts to see lifecycle distribution.",
+    "financialExposure": "Financial exposure",
+    "financialDescription": "Paid value versus active exposure.",
+    "portfolioMomentum": "Portfolio momentum",
+    "momentumDescription": "Monthly activity across contracts, obligations, and scheduled cash.",
+    "trendData": "Trend data will appear as portfolio activity accumulates.",
+    "contractsCreated": "Contracts created",
+    "obligationsDue": "Obligations due",
+    "paymentValue": "Payment value",
+    "runIntegration": "Run an integration",
+    "viewDetails": "View details",
     "avgScore": "Avg Score"
   },
   "system": {

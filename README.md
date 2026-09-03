@@ -40,13 +40,13 @@ on-premises deployment with cloud-compatible storage.
 | Storage | Local filesystem or S3-compatible object storage |
 | Runtime | Docker Compose (dev + prod), nginx reverse proxy, GitHub Actions CI |
 
-## Quick Start (Docker Compose)
+## Docker Compose overview
 
 ```bash
-docker compose up --build
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
 ```
 
-This starts five services:
+This starts the local development stack, including the API, database, Redis, Keycloak, migration job, and HTTP frontend proxy:
 
 | Service | URL / Port | Notes |
 |---|---|---|
@@ -54,7 +54,7 @@ This starts five services:
 | PostgreSQL | localhost:5433 | Volume `eclms-compose-pgdata` |
 | Redis | localhost:6379 | Volume `eclms-compose-redisdata` |
 | Keycloak | http://localhost:8080 | Demo realm `eclms` (`admin` / `admin`) |
-| Proxy (frontend) | http://localhost | nginx: serves the built SPA, proxies `/api` (HTTP only; TLS is not yet configured) |
+| Proxy (frontend) | http://localhost or http://127.0.0.1:8081 | nginx serves the built SPA and proxies `/api` over local HTTP |
 
 Production-style stack:
 
@@ -68,6 +68,45 @@ settings validator. It requires `ECLMS_JWT_SECRET`, `ECLMS_CORS_ORIGINS`,
 `ECLMS_KEYCLOAK_ADMIN_PASSWORD` with no defaults, and the bootstrap admin account is
 not created. See `DEPLOYMENT.md`.
 
+## Reliable local Docker access
+
+Use this section as the canonical local startup procedure.
+
+For local development, use the development overlay. It deliberately serves HTTP
+so it does not require local TLS certificates or browser certificate exceptions.
+The default Compose file is retained for production-style TLS deployments.
+
+```powershell
+# From the repository root
+ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+ docker compose -f docker-compose.yml -f docker-compose.dev.yml ps
+```
+
+Open the application at:
+
+- http://localhost
+- http://127.0.0.1:8081
+
+The API health check is http://127.0.0.1:8000/health and interactive API docs are
+http://127.0.0.1:8000/docs. Sign in to the development environment with
+`admin` / `admin`. The development overlay enables three demo contracts through
+`ECLMS_SEED_DEMO_DATA=true`; this flag is disabled by default outside Compose.
+LLM settings saved from the admin UI are stored in the persistent Docker storage volume as `var/storage/.llm-settings.json`; this runtime secret file is excluded from Git.
+
+If the page refuses to connect, run:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.dev.yml ps -a
+docker compose -f docker-compose.yml -f docker-compose.dev.yml logs --tail=100 api proxy
+```
+
+If another process owns port 80 or 8081, stop it or change the host-side ports in
+`docker-compose.dev.yml` (the right-hand container port remains `80`). To stop
+the stack without deleting its database volumes:
+
+```powershell
+docker compose -f docker-compose.yml -f docker-compose.dev.yml down
+```
 ## Quick Start (Development)
 
 Backend:
