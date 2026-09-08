@@ -11,7 +11,7 @@ This gate operationalizes the Project Constitution principles of documentation b
 - [x] The implementation is committed in a clean `main` baseline. *(Baseline `51aae16` (2026-09-07): article-level AI review + LLM profiles + test-connection + toasts + label fixes + version-content carry-forward fix. `ruff check` clean, `pytest -q` = 367 passed with 82.08% branch coverage (gate 74 met), `tsc` + `vite build` clean, frontend lint 0 errors, Vitest 8 passed. Supersedes `240a804`.)*
 - [x] No runtime contract files, local databases, secrets, build output, or generated artifacts are tracked.
 - [x] `git diff --check` is clean. *(Verified 2026-08-29: no whitespace errors.)*
-- [x] The pushed repository was cloned into a fresh checkout, migrated to HEAD, and matched the current head with a clean status. *(Verified 2026-09-07 against local `main` at `51aae16` (not yet pushed): fresh clone has clean status, `alembic heads` = single head `a8b9c0d1e2f3` matching the working tree, `a8b9c0d1e2f3_add_version_ai_metadata.py` tracked. Push + remote-clone check still pending. Full fresh-clone `pytest` not re-run; suite result above is from the identical working tree.)*
+- [x] The pushed repository was cloned into a fresh checkout, migrated to HEAD, and matched the current head with a clean status. *(Verified 2026-09-07: pushed `main` to origin through `35c2598`; fresh clone from `https://github.com/sepidad/ECLMS.git` sits at `35c2598` with clean status and `alembic heads` = single head `a8b9c0d1e2f3`, `a8b9c0d1e2f3_add_version_ai_metadata.py` tracked. Full fresh-clone `pytest` not re-run; suite result above is from the identical working tree.)*
 
 ## Gate B - Automated verification
 
