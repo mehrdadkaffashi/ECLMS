@@ -398,3 +398,141 @@ html, body, #root { overflow-x: hidden; }
   [dir='rtl'] .navigation-item.is-active { box-shadow:inset -3px 0 0 #7c3aed; }
 }
 @media (prefers-reduced-motion: reduce) { .app-navigation, .navigation-backdrop { transition:none; } }
+/* Final navigation alignment overrides: equal columns, predictable rows, no overflow. */
+.app-navigation-shell { overflow: visible; }
+.app-navigation { width: 100%; }
+.navigation-groups { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: start; gap: clamp(14px, 2vw, 28px); }
+.navigation-group { min-width: 0; }
+.navigation-group__items { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.navigation-item { min-width: 0; width: 100%; overflow: hidden; text-overflow: ellipsis; }
+@media (min-width: 981px) {
+  #root > div > header.app-header { flex-wrap: nowrap; }
+  #root > div > header.app-header > div:last-child { width: auto; overflow: visible; }
+}
+@media (max-width: 980px) and (min-width: 721px) {
+  #root > div > header.app-header { flex-wrap: nowrap; }
+  #root > div > header.app-header > div:last-child { width: auto; overflow: visible; }
+  .navigation-groups { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 20px; }
+}
+@media (max-width: 720px) {
+  .navigation-groups { display: flex; flex-direction: column; gap: 22px; }
+  .navigation-group__items { display: flex; flex-direction: column; gap: 3px; }
+}
+
+/* ===== AI article review panel ===== */
+/* Desktop: fixed white panel beside the editor — inline-end (right in LTR,
+   left in RTL). Mobile (≤720px): bottom sheet. */
+.ai-review-panel {
+  position: fixed;
+  inset-block: 0;
+  inset-inline-end: 0;
+  width: min(400px, 94vw);
+  display: flex;
+  flex-direction: column;
+  background: #fff;
+  border: 1px solid #e2e8f0;
+  border-inline-start-width: 0;
+  box-shadow: -8px 0 30px rgba(15, 23, 42, .1);
+  z-index: 1100;
+}
+[dir='rtl'] .ai-review-panel { box-shadow: 8px 0 30px rgba(15, 23, 42, .1); }
+.ai-review-panel__header {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 10px;
+  padding: 14px 16px; background: #f8fafc; border-bottom: 1px solid #e2e8f0;
+}
+.ai-review-panel__title { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 700; color: #0f172a; }
+.ai-review-panel__meta { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 11px; color: #64748b; flex-wrap: wrap; }
+.ai-review-panel__risk { padding: 2px 8px; border-radius: 10px; font-weight: 700; font-size: 10px; }
+.ai-review-panel__close {
+  display: grid; place-items: center; width: 30px; height: 30px;
+  background: #fff; border: 1px solid #cbd5e1; border-radius: 7px; cursor: pointer; color: #475569;
+}
+.ai-review-panel__body { flex: 1; overflow-y: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
+.ai-review-panel__empty { padding: 26px 8px; text-align: center; color: #64748b; font-size: 13px; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ai-review-panel__finding { border: 1px solid #e2e8f0; border-radius: 9px; overflow: hidden; background: #fff; }
+.ai-review-panel__finding-head {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 9px 12px; background: #f8fafc; border-bottom: 1px solid #f1f5f9;
+}
+.ai-review-panel__finding-title { font-size: 12px; font-weight: 700; color: #0f172a; }
+.ai-review-panel__severity { padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 700; white-space: nowrap; }
+.ai-review-panel__finding-message { margin: 0; padding: 9px 12px; font-size: 11.5px; line-height: 1.55; color: #475569; }
+.ai-review-panel__suggestion { padding: 9px 12px; border-top: 1px solid #f1f5f9; }
+.ai-review-panel__suggestion-label { font-size: 10px; font-weight: 700; color: #166534; text-transform: uppercase; letter-spacing: .4px; margin-bottom: 5px; }
+.ai-review-panel__suggestion-text {
+  font-size: 11.5px; color: #334155; background: #f0fdf4; padding: 8px 9px;
+  border-radius: 6px; line-height: 1.6; white-space: pre-wrap;
+  direction: auto; unicode-bidi: plaintext;
+}
+.ai-review-panel__actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.ai-review-panel__diff {
+  margin-top: 9px; padding: 9px 10px; background: #fffbeb; border: 1px solid #fde68a;
+  border-radius: 7px; font-size: 11px;
+}
+.ai-review-panel__diff-head { font-weight: 600; color: #92400e; margin-bottom: 6px; font-size: 10.5px; }
+.ai-review-panel__footer { padding: 11px 16px; background: #f8fafc; border-top: 1px solid #e2e8f0; display: flex; flex-direction: column; gap: 7px; }
+.ai-review-panel__footer-note { font-size: 10.5px; color: #64748b; }
+.ai-review-panel__apply-all {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  width: 100%; padding: 8px 12px; background: #166534; color: #fff;
+  border: 0; border-radius: 7px; font-size: 12px; font-weight: 700; cursor: pointer;
+}
+.ai-review-panel__apply-all:disabled { opacity: .6; cursor: wait; }
+
+/* Mobile: AI panel becomes a bottom sheet. */
+@media (max-width: 720px) {
+  .ai-review-panel {
+    inset-block: auto 0;
+    inset-inline: 0;
+    width: 100%;
+    max-height: 82vh;
+    border-radius: 14px 14px 0 0;
+    border-inline-start-width: 1px;
+    box-shadow: 0 -10px 34px rgba(15, 23, 42, .18);
+  }
+}
+
+/* ===== Advanced per-article diff ===== */
+.article-advanced-diff { margin-top: 8px; background: #fff; border: 1px solid #c4b5fd; border-radius: 8px; padding: 12px; }
+.article-advanced-diff__head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; font-size: 12px; color: #4c1d95; }
+.article-advanced-diff__hint { font-size: 11px; color: #6b21a8; background: #faf5ff; padding: 2px 8px; border-radius: 999px; }
+.article-advanced-diff__close { display: grid; place-items: center; margin-inline-start: auto; width: 24px; height: 24px; background: #fff; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; color: #475569; }
+.article-advanced-diff__meta { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 11px; color: #475569; margin-bottom: 9px; }
+.article-advanced-diff__chip { padding: 2px 8px; border-radius: 999px; background: #ede9fe; color: #5b21b6; font-weight: 700; }
+.article-advanced-diff__chip.is-ai { background: #dcfce7; color: #166534; }
+.article-advanced-diff__reason { font-style: italic; color: #6b21a8; }
+
+/* AI provenance badge on articles edited through AI suggestions. */
+.ai-origin-badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  margin: 2px 0 4px; padding: 2px 8px; border-radius: 999px;
+  background: #f0fdf4; color: #166534; border: 1px solid #bbf7d0;
+  font-size: 10.5px; font-weight: 700; width: fit-content;
+}
+
+/* AI clarify section */
+.ai-review-panel__clarify {
+  margin-top: 2px; padding: 10px 12px; background: #faf5ff;
+  border: 1px solid #ddd6fe; border-radius: 8px; font-size: 11.5px;
+}
+.ai-review-panel__clarify.is-error { background: #fef2f2; border-color: #fecaca; color: #991b1b; }
+.ai-review-panel__clarify-label {
+  display: flex; align-items: center; gap: 5px; font-weight: 700; color: #5b21b6; margin-bottom: 6px;
+}
+.ai-review-panel__clarify-q { margin-bottom: 9px; }
+.ai-review-panel__clarify-q-text { font-size: 11.5px; color: #334155; margin-bottom: 4px; line-height: 1.5; }
+.ai-review-panel__clarify-answer {
+  width: 100%; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px;
+  padding: 6px 8px; font-family: inherit; font-size: 12px; resize: vertical; background: #fff; color: #1f2937;
+}
+.ai-review-panel__clarify-btn {
+  display: inline-flex; align-items: center; gap: 5px; border: 1px solid #cbd5e1;
+  background: #fff; color: #4c1d95; border-radius: 6px; padding: 5px 10px; cursor: pointer; font-size: 11.5px; font-weight: 600;
+}
+.ai-review-panel__clarify-btn.is-primary { background: #7c3aed; color: #fff; border-color: #7c3aed; }
+.ai-review-panel__clarify-btn:disabled { opacity: .6; cursor: not-allowed; }
+.ai-review-panel__clarify-note { margin-top: 6px; font-size: 10.5px; color: #7c6ba7; }
+.ai-review-panel__warn {
+  font-size: 11px; color: #92400e; background: #fef3c7; padding: 8px 10px;
+  border-radius: 7px; line-height: 1.5; border: 1px solid #fde68a;
+}

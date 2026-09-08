@@ -249,6 +249,7 @@ def create_app() -> FastAPI:
     from backend.api.middleware.context import get_trace_id
     from backend.api.responses import ok
     from backend.api.security import require_permission
+    from backend.config.llm_persistence import get_active_profile, get_profiles
 
     await require_permission(request, 'user.manage')
     return ok({
@@ -256,8 +257,56 @@ def create_app() -> FastAPI:
       'llm_api_key_set': bool(settings.llm_api_key),
       'llm_api_key_hint': _mask_secret(settings.llm_api_key),
       'llm_model': settings.llm_model,
-      'llm_timeout_seconds': settings.llm_timeout_seconds
+      'llm_timeout_seconds': settings.llm_timeout_seconds,
+      'active_llm_profile': get_active_profile(settings),
+      'llm_profiles': get_profiles(settings),
     }, get_trace_id())
+
+  @app.post('/api/v1/config/llm-test-connection')
+  async def test_llm_connection(request: Request, payload: dict):
+    """Ping an LLM endpoint to verify URL/key/model before saving.
+
+    Accepts either a stored ``profile_name`` (credentials resolved
+    server-side, never echoed) or explicit ``llm_api_url``/``llm_api_key``/
+    ``llm_model``/``llm_timeout_seconds`` fields for an unsaved draft.
+    Nothing is persisted and nothing secret is returned.
+    """
+    from backend.api.middleware.context import get_trace_id
+    from backend.api.responses import ok
+    from backend.api.security import require_permission
+    from backend.config.llm_persistence import get_profile_credentials
+    from backend.core.exceptions import ValidationError
+    from backend.modules.intelligence.application.review_provider import probe_llm_connection
+
+    await require_permission(request, 'user.manage')
+
+    url = str(payload.get('llm_api_url') or '').strip()
+    key = str(payload.get('llm_api_key') or '')
+    model = str(payload.get('llm_model') or '').strip()
+    timeout = payload.get('llm_timeout_seconds')
+    profile_name = payload.get('profile_name')
+
+    if profile_name:
+      stored = get_profile_credentials(settings, str(profile_name))
+      if stored is None:
+        raise ValidationError(f'Unknown LLM profile: {profile_name}')
+      url = url or stored['llm_api_url']
+      key = key or stored['llm_api_key']
+      model = model or stored['llm_model']
+      if timeout is None:
+        timeout = stored['llm_timeout_seconds']
+
+    if url and not url.startswith(('http://', 'https://')):
+      raise ValidationError('llm_api_url must be an absolute http(s) URL')
+    try:
+      timeout_value = int(timeout if timeout is not None else 15)
+    except (TypeError, ValueError) as exc:
+      raise ValidationError('llm_timeout_seconds must be an integer') from exc
+    if not 1 <= timeout_value <= 60:
+      raise ValidationError('llm_timeout_seconds must be between 1 and 60 for a connection test')
+
+    result = await probe_llm_connection(api_url=url, api_key=key, model=model, timeout_seconds=timeout_value)
+    return ok(result, get_trace_id())
 
   @app.patch('/api/v1/config/llm-settings')
   async def update_llm_settings(request: Request, payload: dict):
@@ -265,41 +314,80 @@ def create_app() -> FastAPI:
 
     Changing ``llm_api_url`` redirects contract text to a third party, so the
     change is validated, permission-guarded, and emitted as an audit event.
+
+    ``payload`` accepts either the legacy flat fields OR a set of named
+    profiles plus an ``active_llm_profile`` selector:
+      {
+        "profiles": [{"name": "openai", "llm_api_url": "...", "llm_api_key": "...", "llm_model": "...", "llm_timeout_seconds": 30}],
+        "active_llm_profile": "openai"
+      }
     """
     from backend.api.middleware.context import get_trace_id
     from backend.api.responses import ok
     from backend.api.security import require_permission
+    from backend.config.llm_persistence import get_active_profile, get_profiles
     from backend.core.events import Event
     from backend.core.exceptions import ValidationError
 
     actor = await require_permission(request, 'user.manage')
-
     changed: list[str] = []
-    if payload.get('llm_api_url') is not None:
-      url = str(payload['llm_api_url']).strip()
-      if url and not url.startswith(('http://', 'https://')):
-        raise ValidationError('llm_api_url must be an absolute http(s) URL')
-      settings.llm_api_url = url
-      changed.append('llm_api_url')
-    if payload.get('llm_api_key') is not None:
-      settings.llm_api_key = str(payload['llm_api_key'])
-      changed.append('llm_api_key')
-    if payload.get('llm_model') is not None:
-      settings.llm_model = str(payload['llm_model'])
-      changed.append('llm_model')
-    if payload.get('llm_timeout_seconds') is not None:
-      try:
-        timeout = int(payload['llm_timeout_seconds'])
-      except (TypeError, ValueError) as exc:
-        raise ValidationError('llm_timeout_seconds must be an integer') from exc
-      if not 1 <= timeout <= 300:
-        raise ValidationError('llm_timeout_seconds must be between 1 and 300')
-      settings.llm_timeout_seconds = timeout
-      changed.append('llm_timeout_seconds')
+
+    # New-style: named LLM profiles (selectable endpoints).
+    if payload.get('profiles') is not None or payload.get('active_llm_profile') is not None:
+      from backend.config.llm_persistence import save_llm_settings
+
+      profiles = payload.get('profiles')
+      if profiles is not None:
+        if not isinstance(profiles, list):
+          raise ValidationError('profiles must be a list of {name, llm_api_url, ...}')
+        for profile in profiles:
+          if not isinstance(profile, dict) or not str(profile.get('name') or '').strip():
+            raise ValidationError('Every LLM profile requires a name')
+          url = str(profile.get('llm_api_url') or '').strip()
+          if url and not url.startswith(('http://', 'https://')):
+            raise ValidationError(f'Profile "{profile.get("name")}" llm_api_url must be an absolute http(s) URL')
+          if profile.get('llm_timeout_seconds') is not None:
+            try:
+              timeout = int(profile['llm_timeout_seconds'])
+            except (TypeError, ValueError) as exc:
+              raise ValidationError('llm_timeout_seconds must be an integer') from exc
+            if not 1 <= timeout <= 300:
+              raise ValidationError('llm_timeout_seconds must be between 1 and 300')
+            profile['llm_timeout_seconds'] = timeout
+      active = payload.get('active_llm_profile')
+      save_llm_settings(settings, profiles=profiles, active_profile=active)
+      changed = ['llm_profiles'] if profiles is not None else []
+      if active:
+        changed.append('active_llm_profile')
+      settings.ai_review_provider = 'llm'
+    else:
+      # Legacy flat-style update.
+      if payload.get('llm_api_url') is not None:
+        url = str(payload['llm_api_url']).strip()
+        if url and not url.startswith(('http://', 'https://')):
+          raise ValidationError('llm_api_url must be an absolute http(s) URL')
+        settings.llm_api_url = url
+        changed.append('llm_api_url')
+      if payload.get('llm_api_key') is not None:
+        settings.llm_api_key = str(payload['llm_api_key'])
+        changed.append('llm_api_key')
+      if payload.get('llm_model') is not None:
+        settings.llm_model = str(payload['llm_model'])
+        changed.append('llm_model')
+      if payload.get('llm_timeout_seconds') is not None:
+        try:
+          timeout = int(payload['llm_timeout_seconds'])
+        except (TypeError, ValueError) as exc:
+          raise ValidationError('llm_timeout_seconds must be an integer') from exc
+        if not 1 <= timeout <= 300:
+          raise ValidationError('llm_timeout_seconds must be between 1 and 300')
+        settings.llm_timeout_seconds = timeout
+        changed.append('llm_timeout_seconds')
+      if changed:
+        from backend.config.llm_persistence import save_llm_settings
+        save_llm_settings(settings)
 
     if changed:
-      from backend.config.llm_persistence import save_llm_settings
-      save_llm_settings(settings)
       await event_bus.publish(Event(
         event_type='config.llm_settings_updated',
         source_module='config',
@@ -317,7 +405,9 @@ def create_app() -> FastAPI:
       'llm_api_key_set': bool(settings.llm_api_key),
       'llm_api_key_hint': _mask_secret(settings.llm_api_key),
       'llm_model': settings.llm_model,
-      'llm_timeout_seconds': settings.llm_timeout_seconds
+      'llm_timeout_seconds': settings.llm_timeout_seconds,
+      'active_llm_profile': get_active_profile(settings),
+      'llm_profiles': get_profiles(settings),
     }, get_trace_id())
 
   return app

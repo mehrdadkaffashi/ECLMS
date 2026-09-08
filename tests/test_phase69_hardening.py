@@ -126,6 +126,55 @@ def test_llm_settings_change_is_audited(authed_client):
   assert any(event['event_type'] == 'config.llm_settings_updated' for event in events)
 
 
+def test_llm_profiles_are_added_switched_and_keys_never_disclosed(authed_client):
+  """Multiple named LLM endpoints can be saved; switching active works; keys
+  stay write-only over the API and are stored outside git."""
+  client, headers = authed_client
+  # Add two named profiles.
+  res = client.patch(
+    '/api/v1/config/llm-settings',
+    headers=headers,
+    json={
+      'profiles': [
+        {'name': 'openai', 'llm_api_url': 'https://api.openai.com/v1', 'llm_api_key': 'sk-openai-1', 'llm_model': 'gpt-4o-mini', 'llm_timeout_seconds': 30},
+        {'name': 'angellm', 'llm_api_url': 'https://angellm.example/v1', 'llm_api_key': 'sk-angel-2', 'llm_model': 'big-pickle', 'llm_timeout_seconds': 45},
+      ],
+      'active_llm_profile': 'openai',
+    },
+  )
+  assert res.status_code == 200, res.text
+
+  body = client.get('/api/v1/config/llm-settings', headers=headers).json()['data']
+  assert body['active_llm_profile'] == 'openai'
+  assert [p['name'] for p in body['llm_profiles']] == ['openai', 'angellm']
+  # Keys are never disclosed, only masked presence/hints.
+  for profile in body['llm_profiles']:
+    assert 'llm_api_key' not in profile
+    assert profile['llm_api_key_set'] is True
+    assert profile['llm_api_key_hint'].startswith('****')
+  assert 'sk-openai-1' not in str(body)
+  assert 'sk-angel-2' not in str(body)
+
+  # Switch the active profile.
+  res2 = client.patch(
+    '/api/v1/config/llm-settings',
+    headers=headers,
+    json={'active_llm_profile': 'angellm'},
+  )
+  assert res2.status_code == 200, res2.text
+  body2 = client.get('/api/v1/config/llm-settings', headers=headers).json()['data']
+  assert body2['active_llm_profile'] == 'angellm'
+  # The flat fields now reflect the active profile, so provider construction
+  # picks the switched endpoint.
+  assert body2['llm_api_url'] == 'https://angellm.example/v1'
+  assert body2['llm_model'] == 'big-pickle'
+
+  # Invalid profile switch is harmless: the current active is preserved.
+  res3 = client.patch('/api/v1/config/llm-settings', headers=headers, json={'active_llm_profile': 'nope'})
+  assert res3.status_code == 200
+  assert client.get('/api/v1/config/llm-settings', headers=headers).json()['data']['active_llm_profile'] == 'angellm'
+
+
 # --- Audit trail tenancy ----------------------------------------------------
 
 def test_audit_trail_is_org_scoped(authed_client):

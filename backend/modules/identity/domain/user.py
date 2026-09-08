@@ -48,3 +48,8 @@ class User(Entity):
     """Deactivate the account.  Deactivated users cannot authenticate."""
     self.is_active = False
     self.updated_at = utc_now()
+
+  def activate(self) -> None:
+    """Restore a deactivated account so it may authenticate again."""
+    self.is_active = True
+    self.updated_at = utc_now()

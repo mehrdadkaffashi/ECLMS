@@ -35,6 +35,7 @@ class ContractReviewResult:
   provider: str
   overall_risk_level: str
   findings: list[ReviewFinding] = field(default_factory=list)
+  warnings: list[str] = field(default_factory=list)
 
   @property
   def high_or_critical_count(self) -> int:

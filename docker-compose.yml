@@ -22,7 +22,7 @@ services:
       resources:
         limits:
           cpus: '1.0'
-          memory: 512M
+          memory: 1024M
         reservations:
           cpus: '0.5'
           memory: 256M
@@ -133,12 +133,18 @@ services:
     image: quay.io/keycloak/keycloak:24.0.5
     container_name: eclms-compose-keycloak
     restart: unless-stopped
+    # Keycloak's first Quarkus build briefly needs more than the old 512 MB
+    # cap; without this allowance it is repeatedly OOM-killed before login.
+    mem_limit: 1024m
     # Start in dev mode (embedded H2) and import the demo realm on first start.
     command: ['start-dev', '--import-realm']
     environment:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${ECLMS_KEYCLOAK_ADMIN:-admin}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${ECLMS_KEYCLOAK_ADMIN_PASSWORD:-admin}
       KC_REALM_NAME: eclms
+      JAVA_OPTS_APPEND: >-
+        -Xms128m
+        -Xmx512m
     ports:
       - '8080:8080'
     volumes:
@@ -153,7 +159,7 @@ services:
       resources:
         limits:
           cpus: '1.0'
-          memory: 512M
+          memory: 1024M
         reservations:
           cpus: '0.5'
           memory: 256M
@@ -173,7 +179,7 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://localhost/health']
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/health']
       interval: 10s
       timeout: 5s
       retries: 5

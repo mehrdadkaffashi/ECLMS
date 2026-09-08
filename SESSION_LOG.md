@@ -1205,3 +1205,191 @@ pytest -q                     -> 338 passed
   (177 `no-explicit-any` warnings remain).
 - WCAG 2.1 AA label association fixes (`label-has-associated-control` —
   ~20 warnings in App.tsx).
+
+## Session 2026-09-03 - Article-level AI review with auditable versioning
+
+Implements the approved AI-review design: full-contract review is kept,
+each Article gains an independent review (run with the whole contract as
+context so suggestions respect the document's governing spirit), and
+applying any suggestion always creates a new immutable version with
+recorded provenance — the original text is never overwritten.
+
+### Findings that motivated the work
+
+- The prior session's AI-panel state had a defect: `reviewingId` was
+  cleared in the `finally` of the review call, so `Apply` looked up
+  `value.find(n => n.id === reviewingId)` against `null` and sent an
+  empty `original_text`. Apply could never reference the right article.
+- `apply-suggestion` returned `err(...)` with HTTP 200 (ADR-008 violation)
+  and created one version **per** suggestion in "apply all" — five findings
+  meant five immutable versions.
+- Nothing recorded that a version came from AI, who approved it, or why —
+  the user's core requirement ("know who made which change") was unmet.
+
+### Changes
+
+- `contract_versions.ai_metadata_json` (model + migration `a8b9c0d1e2f3`,
+  single head, downgrade implemented) stores applied_by / reason / base
+  version / findings. `list_versions` returns it as `ai_metadata`.
+- `POST /intelligence/review/{id}/article` — per-article review with full
+  contract in context (`ReviewService.review_article`).
+- `POST /intelligence/apply-suggestion/{id}` — batch apply as ONE new
+  version; each `original_text` must still match (stale => 409, nothing
+  written); publishes `contract.ai_suggestion_applied` with the acting
+  user; raises typed errors instead of HTTP-200 `err()`.
+- `GET /intelligence/diff/{id}/{a}/{b}` — two-version content for diff views.
+- `ContractService.update_contract` accepts `ai_metadata`, `event_type`,
+  `actor_id` (defaults preserve existing behaviour).
+- Frontend: `ArticleReviewPanel` (findings with severity/issue/explanation/
+  suggested text; Preview changes -> exact word diff; Apply disabled until
+  preview shown; Reject; Apply all safe as one version), `DiffView`,
+  `utils/textDiff.ts` (LCS word diff + stats + HTML strip). RTL: panel at
+  inline-end (left in RTL, right in LTR); <=720px: bottom sheet.
+  Advanced button per article shows color-coded before/after (red=before
+  AI, green=after) with approver, time, and reason; articles touched by AI
+  show an "AI change recorded in vN" badge. Fixed the `reviewingId` bug by
+  keeping the reviewed node until the panel closes.
+- `tests/test_ai_review.py`: 7 tests — findings, metadata+audit+immutability,
+  batch-in-one-version, stale 409, cross-tenant NOT_FOUND (review AND apply),
+  unauthenticated 401, diff endpoint.
+
+### Verification
+
+```
+pytest tests/test_ai_review.py -q            -> 7 passed
+pytest tests -q --ignore=tests/test_storage_s3.py -> 350 passed
+pytest --collect-only -q                     -> 350 tests collected
+alembic heads                                -> a8b9c0d1e2f3 (head) [single]
+pytest tests/test_migrations.py -q           -> 1 passed
+ruff check backend infrastructure            -> All checks passed
+cd frontend && npx tsc --noEmit              -> clean
+cd frontend && npm run lint                  -> 0 errors (144 pre-existing warnings)
+cd frontend && npm run build                 -> built in 1.82s
+```
+
+### Key Decisions
+
+- Batch apply creates ONE version, not one per finding: reviewers reason
+  about a single coherent snapshot; the audit event and `ai_metadata`
+  list every finding it contains.
+- Stale suggestions are rejected (409), never fuzzy-matched: applying a
+  review of text that no longer exists would silently rewrite the wrong
+  passage.
+- Apply is gated client-side on the diff preview being expanded — the
+  backend cannot know the user looked, but the UI enforces the approved
+  review-before-apply contract and the backend enforces freshness.
+- Provenance lives on the version row (immutable by design), not in a
+  mutable side table: the guarantee is only as strong as the version's
+  own immutability.
+
+### Remaining Next Focus
+
+- Full version-picker side-by-side UI across arbitrary versions (FR-0216
+  remains Partial).
+- LLM provider failure currently degrades to zero findings (FR-0168,
+  roadmap 12.6) — same ambiguity applies to article review.
+- Persian strings for the new panel are pending Phase 11 i18n coverage.
+
+## Session 2026-09-04 - LLM profile selection
+
+The operator wanted to choose among multiple LLM endpoints from settings,
+persist them, switch which is active, and never commit any API key.
+
+### Findings that motivated the work
+
+- Only a single flat LLM endpoint could be stored (URL/key/model/timeout as
+  one blob). The user added a second API and had no way to keep both and
+  switch between them.
+- The store already lived OUTSIDE git (`var/storage/.llm-settings.json` is
+  gitignored; `git ls-files` shows it is not tracked) — so the "not in git"
+  requirement was already satisfied; only selection was missing.
+
+### Changes
+
+- `llm_persistence.py` now manages a list of named profiles plus an active
+  selection, with three call shapes: legacy flat save, replace-profile-set,
+  and switch-active-only. Keys are write-only: `get_profiles` returns masked
+  hints, never the secret. Reading the flat settings mirrors the ACTIVE
+  profile, so provider construction (`LlmReviewProvider`) keeps using it.
+  Switching to an unknown profile preserves the current active.
+- `PATCH /api/v1/config/llm-settings` accepts either the legacy flat fields
+  or `{"profiles": [{name, llm_api_url, llm_api_key?, llm_model, llm_timeout_seconds}], "active_llm_profile"}`.
+  `GET` now returns `active_llm_profile` + `llm_profiles` (masked). Adding a
+  profile forces the AI review provider to `llm`.
+- Legacy flat files load as a single profile named `default` (backwards
+  compatible with the existing `.llm-settings.json`).
+- Frontend `SettingsModal` rewritten: list saved profiles, mark ACTIVE,
+  "Use" to switch, inline-confirm delete (no `alert()`), and an add-profile
+  form (name, model, URL, write-only key field with a "not in git" note).
+- `e: any` catch blocks converted to `unknown` with safe message unwrap.
+
+### Verification
+
+```
+pytest tests/test_llm_persistence.py -q        -> 5 passed
+pytest tests/test_phase69_hardening.py -q      -> 16 passed (incl. new profile test)
+ruff check backend                             -> All checks passed
+cd frontend && npx tsc --noEmit                -> clean
+cd frontend && npm run build                   -> built in 553ms
+pytest tests -q --ignore=test_storage_s3.py    -> 360 passed
+Live (Docker): add profile -> switch -> switch back -> legacy "default" restored
+git ls-files | grep llm-settings               -> (empty) keys never tracked
+```
+
+### Key Decisions
+
+- Keys stay write-only end-to-end: the persistence layer, the GET route, and
+  the UI only ever see masked hints; the full secret exists only on disk in a
+  gitignored file owned by the container.
+- Adding a profile auto-selects the LLM provider so the freshly saved
+  endpoint is used immediately on the next review.
+- Switch-to-unknown keeps the current active profile instead of silently
+  jumping to an arbitrary default.
+
+### Remaining Next Focus
+
+- A "test connection" button in the profile form (call a tiny completion to
+  verify URL/key/model before saving).
+- Exposing the active profile name in the AI Review panel header so operators
+  can see which endpoint produced a review.
+- Removing `_set_flat`/`_flatten` dead code in `llm_persistence.py`.
+
+---
+
+## Session 2026-09-07 - Version-content fix + full tab verification
+
+### Achievements
+
+- **Fixed metadata-only PATCH wiping active content.** Title-only updates snapshotted a new active version with content=None. update_contract now carries content/structure forward; explicit content still replaces. New repository get_active_version plus 2 regression tests.
+- **Tab-by-tab verification:** all 16 frontend tabs exercised against backing endpoints, 58/58 checks pass (contracts incl. feedback add/decide/merge, dashboard, workflows, approvals, obligations, guarantees, finances, notifications, reporting, intelligence, audit, users, admin, imports, integrations, system).
+- **Full suite:** 367 passed, branch coverage 82.08 percent (gate 74 met). Ruff clean, tsc plus vite build clean, frontend lint 0 errors, Vitest 4 passed, prod compose refuses without secrets.
+
+### Key Decisions
+
+- Carry-forward (not reject-empty) chosen so existing frontend title edits keep working and history stays append-only.
+- review-queue stays guarded by contract.review (LEGAL/FINANCE/ADMIN); managers use the approvals inbox. Merge requires OPEN feedback; feedback must target the official version.
+
+### Next Focus
+
+- Commit the dirty tree (Phase 12.7/12.8 plus this fix) and re-verify Gate A from a fresh clone.
+- Remaining Gate C/D items per quality/Release_Readiness.md (TLS, durable-bus proof, real ERP connector).
+
+---
+
+## Session 2026-09-07 - LLM test-connection, toasts, label fixes
+
+### Achievements
+
+- **Test-connection endpoint** POST /api/v1/config/llm-test-connection (user.manage): 8-token probe against URL or stored profile, secrets never echoed, nothing persisted. SettingsModal Test buttons plus draft Test connection with result banner. 9 new tests.
+- **Toast UI:** new toast.ts store plus Toaster.tsx mounted in App root; all alert/prompt calls converted (App 19, AdminCenterTab 1, RichTextEditor table picker rebuilt inline). 4 new Vitest tests.
+- **Labels:** all 36 label-has-associated-control warnings fixed by nesting controls; checkbox aria-labels added. Lint 141 to 83 warnings, 0 errors, no-alert 30 to 0.
+
+### Key Decisions
+
+- Probe reuses the provider call shape (_chat_completions_url) so a passing test means reviews will work; no audit event since nothing changes state.
+- Toast store is a tiny pub/sub module instead of context so any component can notify without provider restructuring.
+
+### Next Focus
+
+- Commit the dirty tree and re-verify Gate A from a fresh clone.
+- Remaining Gate C/D items per quality/Release_Readiness.md.

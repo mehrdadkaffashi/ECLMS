@@ -54,6 +54,10 @@ class ContractVersionModel(Base):
   is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
   created_by: Mapped[str] = mapped_column(String(32), nullable=False)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+  # AI-review provenance: which provider/finding/user produced this version.
+  # Null on hand-authored versions; populated when a version is created by
+  # applying AI suggestions. Never stores provider credentials.
+  ai_metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
 
   contract: Mapped[ContractModel] = relationship(back_populates='versions')
 

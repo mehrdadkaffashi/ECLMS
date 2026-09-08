@@ -108,10 +108,18 @@ class SqlContractRepository:
       stmt = select(func.count(ContractModel.id)).where(ContractModel.organization_id == organization_id)
       return (await session.execute(stmt)).scalar_one()
 
-  async def create_version(self, contract: Contract, content: str | None = None, structure: list[dict] | None = None) -> int:
+  async def create_version(
+    self,
+    contract: Contract,
+    content: str | None = None,
+    structure: list[dict] | None = None,
+    ai_metadata: dict | None = None,
+  ) -> int:
     """Create the next immutable version snapshot and mark it active.
 
     Written in the same transaction as the parent contract save.
+    ``ai_metadata`` records provenance when the version was created by
+    applying AI-review suggestions (provider, findings, approver).
     """
     async with unit_of_work() as session:
       stmt = select(ContractVersionModel.version_number).where(
@@ -138,6 +146,7 @@ class SqlContractRepository:
           is_active=True,
           created_by=contract.owner_id,
           created_at=contract.updated_at,
+          ai_metadata_json=json.dumps(ai_metadata, ensure_ascii=False) if ai_metadata is not None else None,
         )
       )
       await session.execute(
@@ -148,6 +157,23 @@ class SqlContractRepository:
       await session.flush()
     contract.current_version_id = version_id
     return version_number
+
+  async def get_active_version(self, contract_id: str) -> dict | None:
+    """Return the active version snapshot, if any, as a plain dict."""
+    async with unit_of_work() as session:
+      stmt = (
+        select(ContractVersionModel)
+        .where(ContractVersionModel.contract_id == contract_id, ContractVersionModel.is_active.is_(True))
+      )
+      v = (await session.execute(stmt)).scalars().first()
+      if v is None:
+        return None
+      return {
+        'id': v.id,
+        'version_number': v.version_number,
+        'content': v.content,
+        'structure': json.loads(v.structure_json) if v.structure_json else None,
+      }
 
   async def list_versions(self, contract_id: str) -> list[dict]:
     async with unit_of_work() as session:
@@ -167,6 +193,7 @@ class SqlContractRepository:
           'structure': json.loads(v.structure_json) if v.structure_json else None,
           'is_active': v.is_active,
           'created_at': v.created_at,
+          'ai_metadata': json.loads(v.ai_metadata_json) if v.ai_metadata_json else None,
         }
         for v in models
       ]

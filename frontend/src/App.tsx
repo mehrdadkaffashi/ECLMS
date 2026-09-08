@@ -41,6 +41,8 @@ import ApprovalInbox from './components/ApprovalInbox';
 import AdminCenterTab from './components/AdminCenterTab';
 import { api } from './api';
 import ErrorBoundary from './components/ErrorBoundary';
+import Toaster from './components/Toaster';
+import { toast } from './toast';
 import { downloadAuthenticated } from './download';
 
 interface User {
@@ -50,6 +52,7 @@ interface User {
   full_name: string;
   organization_id: string;
   roles?: string[];
+  is_active?: boolean;
 }
 
 interface AuditItem {
@@ -111,6 +114,7 @@ export default function App() {
   useDirection();
   const [token, setToken] = useState<string | null>(localStorage.getItem('eclms_token'));
   const [user, setUser] = useState<User | null>(null);
+  const [permissions, setPermissions] = useState<string[]>([]);
   const [activeTab, setActiveTab] = useState<'dashboard' | 'contracts' | 'approvals' | 'workflows' | 'users' | 'admin' | 'notifications' | 'audit' | 'reporting' | 'intelligence' | 'finances' | 'obligations' | 'guarantees' | 'imports' | 'integrations' | 'system'>('dashboard');
   
   // Auth state
@@ -129,6 +133,14 @@ export default function App() {
   const [prepTags, setPrepTags] = useState('');
   const [workflows, setWorkflows] = useState<Record<string, Workflow>>({});
   const [users, setUsers] = useState<User[]>([]);
+  const [roleOptions, setRoleOptions] = useState<Array<{ name: string; description?: string }>>([]);
+  const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
+  const [userEditName, setUserEditName] = useState('');
+  const [userEditEmail, setUserEditEmail] = useState('');
+  const [userEditRole, setUserEditRole] = useState('CONTRACT_MANAGER');
+  const [userResetPassword, setUserResetPassword] = useState('');
+  const [userMessage, setUserMessage] = useState('');
+  const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [webhooks, setWebhooks] = useState<WebhookSub[]>([]);
   const [webhookDeliveries, setWebhookDeliveries] = useState<Record<string, WebhookDeliverySummary>>({});
@@ -208,6 +220,7 @@ export default function App() {
       fetchContracts();
       fetchTemplates();
       fetchUsers();
+      fetchRoles();
       fetchNotifications();
       fetchWebhooks();
       fetchEmailDeliveries();
@@ -245,16 +258,32 @@ export default function App() {
     localStorage.removeItem('eclms_token');
     setToken(null);
     setUser(null);
+    setPermissions([]);
   };
 
   const fetchMe = async () => {
     try {
-      const data = await api<{ id: string; username: string; email: string; full_name: string; organization_id: string; roles?: string[] }>('identity/auth/me', {}, headers);
-      if (data) setUser({ ...data, id: data.id, username: data.username, email: data.email, full_name: data.full_name, organization_id: data.organization_id, roles: data.roles || [] });
+      const data = await api<{ id: string; username: string; email: string; full_name: string; organization_id: string; roles?: string[] }>('/api/v1/identity/auth/me', {}, headers);
+      if (data) {
+        setUser({ ...data, id: data.id, username: data.username, email: data.email, full_name: data.full_name, organization_id: data.organization_id, roles: data.roles || [] });
+        const access = await api<{ permissions: string[] }>('/api/v1/identity/auth/me/permissions', {}, headers);
+        setPermissions(access.permissions || []);
+      }
     } catch (e) {
       console.error(e);
     }
   };
+
+  const can = (permission: string) => Boolean(user?.roles?.includes('ADMIN') || permissions.includes(permission));
+
+  useEffect(() => {
+    const required: Record<string, string> = {
+      users: 'user.manage', admin: 'user.manage', audit: 'user.manage', integrations: 'user.manage', system: 'user.manage',
+      imports: 'data.import', finances: 'finance.read', reporting: 'reporting.read', intelligence: 'intelligence.read',
+      contracts: 'contract.read', approvals: 'contract.read', workflows: 'contract.read', obligations: 'obligation.read', guarantees: 'contract.read', notifications: 'contract.read',
+    };
+    if (activeTab !== 'dashboard' && required[activeTab] && !can(required[activeTab])) setActiveTab('dashboard');
+  }, [activeTab, permissions, user]);
 
   const fetchContracts = async () => {
     try {
@@ -281,6 +310,13 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
+  };
+
+  const fetchRoles = async () => {
+    try {
+      const data = await api<{ roles: Array<{ name: string; description?: string }> }>('/api/v1/identity/roles', {}, headers);
+      setRoleOptions(data.roles || []);
+    } catch (e) { console.error(e); }
   };
 
   const fetchNotifications = async () => {
@@ -377,7 +413,7 @@ export default function App() {
       const data = await api<ContractRiskAssessment>(`/api/v1/intelligence/risk/contracts/${contractId}`, {}, headers);
       setContractRisk(data);
     } catch (e: any) {
-      alert(e.message || 'Risk assessment failed');
+      toast.error(e.message || 'Risk assessment failed');
     }
   };
 
@@ -386,7 +422,7 @@ export default function App() {
       const data = await api<ClauseAnalysisResult>(`/api/v1/intelligence/clauses/${contractId}`, {}, headers);
       setClauseAnalysis(data);
     } catch (e: any) {
-      alert(e.message || 'Clause analysis failed');
+      toast.error(e.message || 'Clause analysis failed');
     }
   };
 
@@ -397,7 +433,7 @@ export default function App() {
       const data = await api<{ results: SearchHit[]; query: string }>(`/api/v1/intelligence/search?q=${encodeURIComponent(searchQuery)}&limit=10`, {}, headers);
       setSearchResults(data.results || []);
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -439,9 +475,9 @@ export default function App() {
       setWhUrl('');
       setWhSecret('');
       fetchWebhooks();
-      alert('Webhook subscribed');
+      toast.success('Webhook subscribed');
     } catch (err: any) {
-      alert(err.message);
+      toast.error(err.message);
     }
   };
 
@@ -461,7 +497,7 @@ export default function App() {
       setNewTags('');
       fetchContracts();
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message);
     }
   };
 
@@ -495,7 +531,7 @@ export default function App() {
       setPrepTemplate(null);
       fetchContracts();
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message);
     }
   };
 
@@ -511,10 +547,49 @@ export default function App() {
       setNewEmail('');
       setNewFullName('');
       fetchUsers();
-      alert('User created successfully');
+      toast.success('User created successfully');
     } catch (e: any) {
-      alert(e.message);
+      toast.error(e.message);
     }
+  };
+
+  const selectUserForEdit = (u: User) => {
+    setSelectedUserId(u.id);
+    setUserEditName(u.full_name);
+    setUserEditEmail(u.email);
+    setUserEditRole(u.roles?.[0] || 'VIEWER');
+    setUserResetPassword('');
+    setUserMessage('');
+  };
+
+  const handleUserAction = async (path: string, options: RequestInit, message: string) => {
+    try {
+      await api<unknown>(path, { ...options, headers }, headers);
+      await fetchUsers();
+      setUserMessage(message);
+    } catch (e: any) { setUserMessage(e.message || 'User action failed'); }
+  };
+
+  const saveUserProfile = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedUserId) return;
+    await handleUserAction(`/api/v1/identity/users/${selectedUserId}`, { method: 'PATCH', body: JSON.stringify({ full_name: userEditName, email: userEditEmail }) }, 'User details saved.');
+  };
+
+  const saveUserRole = async () => {
+    if (!selectedUserId) return;
+    await handleUserAction(`/api/v1/identity/users/${selectedUserId}/roles`, { method: 'PUT', body: JSON.stringify({ roles: [userEditRole] }) }, 'Role updated.');
+  };
+
+  const resetSelectedPassword = async () => {
+    if (!selectedUserId || userResetPassword.length < 8) { setUserMessage('Password must be at least 8 characters.'); return; }
+    await handleUserAction(`/api/v1/identity/users/${selectedUserId}/password`, { method: 'POST', body: JSON.stringify({ password: userResetPassword }) }, 'Password replaced.');
+    setUserResetPassword('');
+  };
+
+  const setSelectedStatus = async (userId: string, is_active: boolean) => {
+    await handleUserAction(`/api/v1/identity/users/${userId}/status`, { method: 'POST', body: JSON.stringify({ is_active }) }, is_active ? 'User restored.' : 'User deactivated.');
+    setConfirmDeactivateId(null);
   };
 
   const handleStartWorkflow = async (contractId: string, defId: string = 'contract-approval') => {
@@ -529,7 +604,7 @@ export default function App() {
       fetchContracts();
       setActiveTab('workflows');
     } catch (e: any) {
-      alert(e.message || 'Failed to start workflow');
+      toast.error(e.message || 'Failed to start workflow');
     }
   };
 
@@ -549,12 +624,12 @@ export default function App() {
       fetchContracts();
       fetchWorkflowHistory(workflowId);
     } catch (e: any) {
-      alert(e.message || 'Transition failed');
+      toast.error(e.message || 'Transition failed');
     }
   };
 
   const handleWorkflowPause = async (workflowId: string) => {
-    if (!pauseReason) return alert('Enter reason');
+    if (!pauseReason) { toast.error('Enter a pause reason'); return; }
     try {
       const data = await api<Workflow>(`/api/v1/workflows/${workflowId}/pause`, {
         method: 'POST',
@@ -564,7 +639,7 @@ export default function App() {
       setWorkflows(prev => ({ ...prev, [workflowId]: data }));
       setPauseReason('');
       fetchWorkflowHistory(workflowId);
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast.error(e.message); }
   };
 
   const handleWorkflowResume = async (workflowId: string) => {
@@ -575,11 +650,11 @@ export default function App() {
       }, headers);
       setWorkflows(prev => ({ ...prev, [workflowId]: data }));
       fetchWorkflowHistory(workflowId);
-    } catch (e: any) { alert(e.message); }
+    } catch (e: any) { toast.error(e.message); }
   };
 
   const handleWorkflowDelegate = async (workflowId: string) => {
-    if (!delegateToUser) return alert('Select delegate user ID');
+    if (!delegateToUser) { toast.error('Select a delegate user ID'); return; }
     try {
       const payload: any = { delegated_to: delegateToUser, comment: transitionComment };
       if (transitionStepName) payload.step_name = transitionStepName;
@@ -593,8 +668,8 @@ export default function App() {
         setWorkflows(prev => ({ ...prev, [workflowId]: data.data }));
         setDelegateToUser('');
         fetchWorkflowHistory(workflowId);
-      } else { alert(data.error?.message); }
-    } catch (e: any) { alert(e.message); }
+      } else { toast.error(data.error?.message || 'Request failed'); }
+    } catch (e: any) { toast.error(e.message); }
   };
 
   const handleWorkflowEscalate = async (workflowId: string) => {
@@ -610,8 +685,8 @@ export default function App() {
       if (data.success) {
         setWorkflows(prev => ({ ...prev, [workflowId]: data.data }));
         fetchWorkflowHistory(workflowId);
-      } else { alert(data.error?.message); }
-    } catch (e: any) { alert(e.message); }
+      } else { toast.error(data.error?.message || 'Request failed'); }
+    } catch (e: any) { toast.error(e.message); }
   };
 
   const fetchWorkflowHistory = async (workflowId: string) => {
@@ -671,36 +746,36 @@ export default function App() {
       label: t('nav.workspace'),
       items: [
         { id: 'dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
-        { id: 'contracts', label: t('nav.contracts'), icon: FileText },
-        { id: 'approvals', label: t('nav.approvals'), icon: CheckCircle2 },
-        { id: 'workflows', label: t('nav.workflows'), icon: GitBranch },
+        ...(can('contract.read') ? [{ id: 'contracts', label: t('nav.contracts'), icon: FileText }] : []),
+        ...(can('contract.read') ? [{ id: 'approvals', label: t('nav.approvals'), icon: CheckCircle2 }] : []),
+        ...(can('contract.read') ? [{ id: 'workflows', label: t('nav.workflows'), icon: GitBranch }] : []),
       ],
     },
     {
       label: t('nav.operations'),
       items: [
-        { id: 'obligations', label: t('nav.obligations'), icon: ClipboardCheck },
-        { id: 'guarantees', label: t('nav.guarantees'), icon: Shield },
-        { id: 'finances', label: t('nav.finances'), icon: Wallet },
-        { id: 'notifications', label: t('nav.notifications'), icon: Bell },
+        ...(can('obligation.read') ? [{ id: 'obligations', label: t('nav.obligations'), icon: ClipboardCheck }] : []),
+        ...(can('contract.read') ? [{ id: 'guarantees', label: t('nav.guarantees'), icon: Shield }] : []),
+        ...(can('finance.read') ? [{ id: 'finances', label: t('nav.finances'), icon: Wallet }] : []),
+        ...(can('contract.read') ? [{ id: 'notifications', label: t('nav.notifications'), icon: Bell }] : []),
       ],
     },
     {
       label: t('nav.insights'),
       items: [
-        { id: 'reporting', label: t('nav.reporting'), icon: BarChart3 },
-        { id: 'intelligence', label: t('nav.intelligence'), icon: Brain },
-        { id: 'audit', label: t('nav.audit'), icon: Activity },
+        ...(can('reporting.read') ? [{ id: 'reporting', label: t('nav.reporting'), icon: BarChart3 }] : []),
+        ...(can('intelligence.read') ? [{ id: 'intelligence', label: t('nav.intelligence'), icon: Brain }] : []),
+        ...(can('user.manage') ? [{ id: 'audit', label: t('nav.audit'), icon: Activity }] : []),
       ],
     },
     {
       label: t('nav.administration'),
       items: [
-        { id: 'users', label: t('admin.orgUsers'), icon: Users },
-        { id: 'admin', label: t('nav.admin'), icon: Settings },
-        { id: 'imports', label: t('system.importData'), icon: Upload },
-        { id: 'integrations', label: t('system.integrations'), icon: Plug },
-        { id: 'system', label: t('system.health'), icon: Activity },
+        ...(can('user.manage') ? [{ id: 'users', label: t('admin.orgUsers'), icon: Users }] : []),
+        ...(can('user.manage') ? [{ id: 'admin', label: t('nav.admin'), icon: Settings }] : []),
+        ...(can('data.import') ? [{ id: 'imports', label: t('system.importData'), icon: Upload }] : []),
+        ...(can('user.manage') ? [{ id: 'integrations', label: t('system.integrations'), icon: Plug }] : []),
+        ...(can('user.manage') ? [{ id: 'system', label: t('system.health'), icon: Activity }] : []),
       ],
     },
   ];
@@ -734,10 +809,10 @@ export default function App() {
               <span className="notification-badge">{notifications.filter(n => !n.is_read).length}</span>
             )}
           </button>
-          <button className="app-header__action" onClick={() => setIsSettingsOpen(true)}>
+          {can('user.manage') && <button className="app-header__action" onClick={() => setIsSettingsOpen(true)}>
             <Settings size={16} />
             <span className="app-header__action-label">{t('system.llmSettings')}</span>
-          </button>
+          </button>}
           <LanguageSwitcher />
           <button className="app-header__action app-header__action--logout" onClick={handleLogout}>
             <LogOut size={16} />
@@ -794,6 +869,8 @@ export default function App() {
             contracts={contracts}
             onNavigate={tab => setActiveTab(tab as any)}
             onOpenContract={contractId => { setSelectedContractId(contractId); setActiveTab('contracts'); }}
+            canImport={can('data.import')}
+            canIntegrate={can('user.manage')}
           />
         )}
 
@@ -918,20 +995,24 @@ export default function App() {
                   <form onSubmit={handleCreateFromTemplate} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
                       <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Title</label>
-                        <input type="text" value={prepTitle} onChange={e => setPrepTitle(e.target.value)} required style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Title
+                          <input type="text" value={prepTitle} onChange={e => setPrepTitle(e.target.value)} required style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                        </label>
                       </div>
                       <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Reference Number</label>
-                        <input type="text" value={prepRef} onChange={e => setPrepRef(e.target.value)} required style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Reference Number
+                          <input type="text" value={prepRef} onChange={e => setPrepRef(e.target.value)} required style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                        </label>
                       </div>
                       <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Counterparty</label>
-                        <input type="text" value={prepCounterparty} onChange={e => setPrepCounterparty(e.target.value)} required placeholder="e.g. Acme Corp" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Counterparty
+                          <input type="text" value={prepCounterparty} onChange={e => setPrepCounterparty(e.target.value)} required placeholder="e.g. Acme Corp" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                        </label>
                       </div>
                       <div>
-                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tags</label>
-                        <input type="text" value={prepTags} onChange={e => setPrepTags(e.target.value)} placeholder="e.g. procurement, 2026" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tags
+                          <input type="text" value={prepTags} onChange={e => setPrepTags(e.target.value)} placeholder="e.g. procurement, 2026" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                        </label>
                       </div>
                     </div>
                     <div style={{ borderTop: '1px solid #e9d5ff', paddingTop: '14px' }}>
@@ -941,13 +1022,13 @@ export default function App() {
                           <div key={field.key}>
                             <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>
                               {field.label}{field.required !== false && <span style={{ color: '#dc2626' }}> *</span>}
+                              <input
+                                type="text"
+                                value={prepFields[field.key] ?? ''}
+                                onChange={e => setPrepFields({ ...prepFields, [field.key]: e.target.value })}
+                                style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }}
+                              />
                             </label>
-                            <input
-                              type="text"
-                              value={prepFields[field.key] ?? ''}
-                              onChange={e => setPrepFields({ ...prepFields, [field.key]: e.target.value })}
-                              style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }}
-                            />
                           </div>
                         ))}
                       </div>
@@ -971,34 +1052,40 @@ export default function App() {
                 </h3>
                 <form onSubmit={handleCreateContract} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Title</label>
-                    <input type="text" value={newTitle} onChange={e => setNewTitle(e.target.value)} required placeholder="e.g. Master Services Agreement" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Title
+                      <input type="text" value={newTitle} onChange={e => setNewTitle(e.target.value)} required placeholder="e.g. Master Services Agreement" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                    </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Reference Number</label>
-                    <input type="text" value={newRef} onChange={e => setNewRef(e.target.value)} required placeholder="e.g. MSA-2026-001" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Reference Number
+                      <input type="text" value={newRef} onChange={e => setNewRef(e.target.value)} required placeholder="e.g. MSA-2026-001" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                    </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Counterparty</label>
-                    <input type="text" value={newCounterparty} onChange={e => setNewCounterparty(e.target.value)} required placeholder="e.g. Acme Corp" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Counterparty
+                      <input type="text" value={newCounterparty} onChange={e => setNewCounterparty(e.target.value)} required placeholder="e.g. Acme Corp" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                    </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tags</label>
-                    <input type="text" value={newTags} onChange={e => setNewTags(e.target.value)} placeholder="e.g. construction, priority, 2026" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tags
+                      <input type="text" value={newTags} onChange={e => setNewTags(e.target.value)} placeholder="e.g. construction, priority, 2026" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                    </label>
                     <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>Separate tags with commas.</div>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Contract content</label>
-                    <textarea value={newContent} onChange={e => setNewContent(e.target.value)} rows={8} placeholder="Use a template above or enter the initial contract structure…" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Contract content
+                      <textarea value={newContent} onChange={e => setNewContent(e.target.value)} rows={8} placeholder="Use a template above or enter the initial contract structure…" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit', marginTop: '4px' }} />
+                    </label>
                   </div>
                   {newStructure.length > 0 && <ContractStructureEditor value={newStructure} onChange={value => { setNewStructure(value); setNewContent(''); }} />}
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Initial Workflow Blueprint</label>
-                    <select value={newDefId} onChange={e => setNewDefId(e.target.value)} style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff' }}>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Initial Workflow Blueprint
+                    <select value={newDefId} onChange={e => setNewDefId(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff', marginTop: '4px' }}>
                       <option value="contract-approval">Standard Approval (Sequential)</option>
                       <option value="contract-approval-parallel">Parallel Review (Legal + Compliance)</option>
                       <option value="contract-approval-conditional">Conditional (CFO if Acme)</option>
                     </select>
+                    </label>
                   </div>
                   <button type="submit" style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 600, fontSize: '14px', cursor: 'pointer', marginTop: '6px' }}>
                     Create Contract
@@ -1093,12 +1180,14 @@ export default function App() {
                         <h3 style={{ fontSize: '15px', margin: '0 0 14px' }}>Step Decision</h3>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                           <div>
-                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Target Step Name (Optional for Parallel)</label>
-                            <input type="text" placeholder="e.g. Legal Review" value={transitionStepName} onChange={e => setTransitionStepName(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Target Step Name (Optional for Parallel)
+                              <input type="text" placeholder="e.g. Legal Review" value={transitionStepName} onChange={e => setTransitionStepName(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                            </label>
                           </div>
                           <div>
-                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Comment / Reason</label>
-                            <input type="text" placeholder="e.g. Approved per terms" value={transitionComment} onChange={e => setTransitionComment(e.target.value)} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Comment / Reason
+                              <input type="text" placeholder="e.g. Approved per terms" value={transitionComment} onChange={e => setTransitionComment(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                            </label>
                           </div>
                           <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
                             <button onClick={() => handleWorkflowTransition(wf.id, 'APPROVE')} style={{ flex: 1, background: '#16a34a', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 600, cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}>
@@ -1118,11 +1207,12 @@ export default function App() {
                       <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                         {wf.status === 'RUNNING' && (
                           <div>
-                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Pause Reason</label>
-                            <div style={{ display: 'flex', gap: '8px' }}>
-                              <input type="text" placeholder="Reason..." value={pauseReason} onChange={e => setPauseReason(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }} />
-                              <button onClick={() => handleWorkflowPause(wf.id)} style={{ background: '#d97706', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>Pause</button>
-                            </div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Pause Reason
+                              <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                                <input type="text" placeholder="Reason..." value={pauseReason} onChange={e => setPauseReason(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }} />
+                                <button onClick={() => handleWorkflowPause(wf.id)} style={{ background: '#d97706', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>Pause</button>
+                              </span>
+                            </label>
                           </div>
                         )}
                         {wf.status === 'PAUSED' && (
@@ -1131,21 +1221,23 @@ export default function App() {
                           </button>
                         )}
                         <div>
-                          <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Delegate Step to User ID</label>
-                          <div style={{ display: 'flex', gap: '8px' }}>
-                            <input type="text" placeholder="User UUID..." value={delegateToUser} onChange={e => setDelegateToUser(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }} />
-                            <button onClick={() => handleWorkflowDelegate(wf.id)} style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>Delegate</button>
-                          </div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Delegate Step to User ID
+                              <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                                <input type="text" placeholder="User UUID..." value={delegateToUser} onChange={e => setDelegateToUser(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }} />
+                                <button onClick={() => handleWorkflowDelegate(wf.id)} style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>Delegate</button>
+                              </span>
+                            </label>
                         </div>
                         <div>
-                          <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Escalate Step to Role</label>
-                          <div style={{ display: 'flex', gap: '8px' }}>
-                            <select value={escalateRole} onChange={e => setEscalateRole(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', background: '#fff' }}>
-                              <option value="ADMIN">ADMIN</option>
-                              <option value="CONTRACT_MANAGER">CONTRACT_MANAGER</option>
-                            </select>
-                            <button onClick={() => handleWorkflowEscalate(wf.id)} style={{ background: '#475569', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>Escalate</button>
-                          </div>
+                            <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Escalate Step to Role
+                              <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                                <select value={escalateRole} onChange={e => setEscalateRole(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', background: '#fff' }}>
+                                  <option value="ADMIN">ADMIN</option>
+                                  <option value="CONTRACT_MANAGER">CONTRACT_MANAGER</option>
+                                </select>
+                                <button onClick={() => handleWorkflowEscalate(wf.id)} style={{ background: '#475569', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>Escalate</button>
+                              </span>
+                            </label>
                         </div>
                         <button onClick={() => fetchWorkflowHistory(wf.id)} style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '8px', borderRadius: '6px', fontWeight: 600, fontSize: '13px', cursor: 'pointer', width: '100%', marginTop: '4px' }}>
                           Load Workflow History
@@ -1191,7 +1283,9 @@ export default function App() {
         {activeTab === 'users' && (
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '32px' }}>
             <div>
-              <h2 style={{ fontSize: '18px', marginBottom: '20px' }}>Organization Users & Roles</h2>
+              <h2 style={{ fontSize: '18px', marginBottom: '8px' }}>Organization Users & Roles</h2>
+              <p style={{ color: '#64748b', fontSize: '13px', marginTop: 0 }}>Administrators can edit identity details, replace passwords, change roles, and deactivate or restore accounts. Deactivation preserves contract and audit history.</p>
+              {userMessage && <div style={{ background: '#ecfdf5', color: '#166534', padding: '10px 12px', borderRadius: '6px', marginBottom: '12px', fontSize: '13px' }}>{userMessage}</div>}
               <div style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
                 <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px', textAlign: 'left' }}>
                   <thead>
@@ -1199,6 +1293,8 @@ export default function App() {
                       <th style={{ padding: '12px 16px' }}>Full Name / Username</th>
                       <th style={{ padding: '12px 16px' }}>Email</th>
                       <th style={{ padding: '12px 16px' }}>Assigned Roles</th>
+                      <th style={{ padding: '12px 16px' }}>Status</th>
+                      <th style={{ padding: '12px 16px' }}>Actions</th>
                       <th style={{ padding: '12px 16px' }}>User ID</th>
                     </tr>
                   </thead>
@@ -1217,6 +1313,15 @@ export default function App() {
                             </span>
                           ))}
                         </td>
+                        <td style={{ padding: '14px 16px', color: u.is_active === false ? '#b91c1c' : '#166534', fontWeight: 600 }}>{u.is_active === false ? 'Inactive' : 'Active'}</td>
+                        <td style={{ padding: '14px 16px', whiteSpace: 'nowrap' }}>
+                          <button type="button" onClick={() => selectUserForEdit(u)} style={{ marginRight: '6px', border: '1px solid #cbd5e1', background: '#fff', padding: '6px 9px', borderRadius: '5px', cursor: 'pointer' }}>Manage</button>
+                          {u.is_active === false ? (
+                            <button type="button" onClick={() => { selectUserForEdit(u); setSelectedStatus(u.id, true); }} style={{ border: '1px solid #86efac', background: '#f0fdf4', color: '#166534', padding: '6px 9px', borderRadius: '5px', cursor: 'pointer' }}>Restore</button>
+                          ) : (
+                            confirmDeactivateId === u.id ? <><button type="button" onClick={() => { selectUserForEdit(u); setSelectedStatus(u.id, false); }} style={{ border: '1px solid #fca5a5', background: '#fef2f2', color: '#b91c1c', padding: '6px 9px', borderRadius: '5px', cursor: 'pointer' }}>Confirm</button><button type="button" onClick={() => setConfirmDeactivateId(null)} style={{ marginLeft: '4px', border: 0, background: 'transparent', cursor: 'pointer' }}>Cancel</button></> : <button type="button" onClick={() => setConfirmDeactivateId(u.id)} style={{ border: '1px solid #fecaca', background: '#fff', color: '#b91c1c', padding: '6px 9px', borderRadius: '5px', cursor: 'pointer' }}>Deactivate</button>
+                          )}
+                        </td>
                         <td style={{ padding: '14px 16px' }}>
                           <code style={{ fontSize: '11px', background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px' }}>{u.id}</code>
                         </td>
@@ -1225,6 +1330,19 @@ export default function App() {
                   </tbody>
                 </table>
               </div>
+              {selectedUserId && <div style={{ background: '#fff', padding: '20px', borderRadius: '10px', border: '1px solid #ddd6fe', marginTop: '16px' }}>
+                <h3 style={{ margin: '0 0 14px', fontSize: '16px' }}>Manage selected user</h3>
+                <form onSubmit={saveUserProfile} style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '10px', alignItems: 'end' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 600 }}>Full name<input value={userEditName} onChange={e => setUserEditName(e.target.value)} required style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', boxSizing: 'border-box' }} /></label>
+                  <label style={{ fontSize: '12px', fontWeight: 600 }}>Email<input type="email" value={userEditEmail} onChange={e => setUserEditEmail(e.target.value)} required style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', boxSizing: 'border-box' }} /></label>
+                  <button type="submit" style={{ background: '#4f46e5', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer' }}>Save details</button>
+                </form>
+                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '10px', alignItems: 'end', marginTop: '14px' }}>
+                  <label style={{ fontSize: '12px', fontWeight: 600 }}>Role<select value={userEditRole} onChange={e => setUserEditRole(e.target.value)} style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px' }}>{(roleOptions.length ? roleOptions : [{ name: 'CONTRACT_MANAGER' }, { name: 'ADMIN' }, { name: 'VIEWER' }]).map(r => <option key={r.name} value={r.name}>{r.name}</option>)}</select></label>
+                  <label style={{ fontSize: '12px', fontWeight: 600 }}>New password<input type="password" value={userResetPassword} onChange={e => setUserResetPassword(e.target.value)} placeholder="At least 8 characters" style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', boxSizing: 'border-box' }} /></label>
+                  <div><button type="button" onClick={saveUserRole} style={{ background: '#0f766e', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer', marginRight: '5px' }}>Save role</button><button type="button" onClick={resetSelectedPassword} style={{ background: '#7c3aed', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer' }}>Replace password</button></div>
+                </div>
+              </div>}
             </div>
 
             {/* Create User Form */}
@@ -1235,28 +1353,36 @@ export default function App() {
                 </h3>
                 <form onSubmit={handleCreateUser} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Username</label>
-                    <input type="text" value={newUsername} onChange={e => setNewUsername(e.target.value)} required placeholder="e.g. jmanager" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Username
+                      <input type="text" value={newUsername} onChange={e => setNewUsername(e.target.value)} required placeholder="e.g. jmanager" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                    </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Email</label>
-                    <input type="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} required placeholder="user@eclms.local" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Email
+                      <input type="email" value={newEmail} onChange={e => setNewEmail(e.target.value)} required placeholder="user@eclms.local" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                    </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Full Name</label>
-                    <input type="text" value={newFullName} onChange={e => setNewFullName(e.target.value)} required placeholder="Jane Manager" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Full Name
+                      <input type="text" value={newFullName} onChange={e => setNewFullName(e.target.value)} required placeholder="Jane Manager" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                    </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Password</label>
-                    <input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Password
+                      <input type="password" value={newPassword} onChange={e => setNewPassword(e.target.value)} required style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                    </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Role</label>
-                    <select value={newRole} onChange={e => setNewRole(e.target.value)} style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff' }}>
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Role
+                    <select value={newRole} onChange={e => setNewRole(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff', marginTop: '4px' }}>
                       <option value="CONTRACT_MANAGER">CONTRACT_MANAGER</option>
                       <option value="ADMIN">ADMIN</option>
                       <option value="VIEWER">VIEWER</option>
+                      <option value="LEGAL">LEGAL</option>
+                      <option value="FINANCE">FINANCE</option>
+                      <option value="CONTRACT_ADVISOR">CONTRACT_ADVISOR</option>
                     </select>
+                    </label>
                   </div>
                   <button type="submit" style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 600, fontSize: '14px', cursor: 'pointer', marginTop: '6px' }}>
                     Create User
@@ -1320,12 +1446,13 @@ export default function App() {
                   </h3>
                   <form onSubmit={handleSubscribeWebhook} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                     <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Endpoint URL</label>
-                      <input type="text" value={whUrl} onChange={e => setWhUrl(e.target.value)} required placeholder="https://your-system.com/hook" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Endpoint URL
+                        <input type="text" value={whUrl} onChange={e => setWhUrl(e.target.value)} required placeholder="https://your-system.com/hook" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                      </label>
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Event Type</label>
-                      <select value={whEvent} onChange={e => setWhEvent(e.target.value)} style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff' }}>
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Event Type
+                      <select value={whEvent} onChange={e => setWhEvent(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff', marginTop: '4px' }}>
                         <option value="*">All events (*)</option>
                         <option value="contract.created">contract.created</option>
                         <option value="contract.state_changed">contract.state_changed</option>
@@ -1334,10 +1461,12 @@ export default function App() {
                         <option value="workflow.paused">workflow.paused</option>
                         <option value="document.uploaded">document.uploaded</option>
                       </select>
+                      </label>
                     </div>
                     <div>
-                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Signing Secret</label>
-                      <input type="password" value={whSecret} onChange={e => setWhSecret(e.target.value)} required placeholder="min 6 characters" style={{ width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box' }} />
+                      <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Signing Secret
+                        <input type="password" value={whSecret} onChange={e => setWhSecret(e.target.value)} required placeholder="min 6 characters" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
+                      </label>
                     </div>
                     <button type="submit" style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 600, fontSize: '14px', cursor: 'pointer' }}>
                       Subscribe
@@ -1889,6 +2018,7 @@ export default function App() {
 
        </main>
         <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} headers={{ Authorization: `Bearer ${token}` }} />
+        <Toaster />
       </div>
     </ErrorBoundary>
     );

@@ -53,7 +53,28 @@ class IntelligenceModule(Module):
       contracts, obligations=obligations, finances=finances, risks=risk_service
     )
 
-    if settings.ai_review_provider.lower() == 'llm':
+    def provider_factory():
+      # Resolve settings on every review. The settings endpoint is runtime
+      # configurable, so a startup-only provider would keep using stale
+      # endpoint/key/model values after a profile switch.
+      from backend.config import get_settings
+
+      current = get_settings()
+      if current.ai_review_provider.lower() == 'llm' or (current.llm_api_url and current.llm_api_key):
+        return LlmReviewProvider(
+          api_url=current.llm_api_url,
+          api_key=current.llm_api_key,
+          model=current.llm_model,
+          timeout_seconds=current.llm_timeout_seconds,
+        )
+      return RuleBasedReviewProvider()
+
+    # Select the review provider.  ``llm`` wins when explicitly configured OR
+    # when an operator has supplied an LLM endpoint/key (persisted via the
+    # LLM settings UI / .llm-settings.json) — otherwise article review would
+    # silently fall back to the rules engine and contradict the quality the
+    # full-contract review already delivers.
+    if settings.ai_review_provider.lower() == 'llm' or (settings.llm_api_url and settings.llm_api_key):
       provider = LlmReviewProvider(
         api_url=settings.llm_api_url,
         api_key=settings.llm_api_key,
@@ -62,7 +83,7 @@ class IntelligenceModule(Module):
       )
     else:
       provider = RuleBasedReviewProvider()
-    review_service = ReviewService(contracts, provider)
+    review_service = ReviewService(contracts, provider, provider_factory=provider_factory)
 
     self._risk_service = risk_service
     self._clause_service = clause_service

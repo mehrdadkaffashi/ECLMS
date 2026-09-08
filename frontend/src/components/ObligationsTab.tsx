@@ -177,19 +177,22 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
             </h3>
             <form onSubmit={create} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={label()}>Contract</label>
-                <select value={contractId} onChange={e => setContractId(e.target.value)} style={{ ...input(), background: '#fff' }}>
-                  <option value="">— Select contract —</option>
-                  {contracts.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-                </select>
+                <label style={label()}>Contract
+                  <select value={contractId} onChange={e => setContractId(e.target.value)} style={{ ...input(), display: 'block', background: '#fff', marginTop: '4px' }}>
+                    <option value="">— Select contract —</option>
+                    {contracts.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+                  </select>
+                </label>
               </div>
               <div>
-                <label style={label()}>Description</label>
-                <textarea value={description} onChange={e => setDescription(e.target.value)} required placeholder="e.g. Deliver signing documentation" rows={3} style={{ ...input(), resize: 'vertical' }} />
+                <label style={label()}>Description
+                  <textarea value={description} onChange={e => setDescription(e.target.value)} required placeholder="e.g. Deliver signing documentation" rows={3} style={{ ...input(), display: 'block', resize: 'vertical', marginTop: '4px' }} />
+                </label>
               </div>
               <div>
-                <label style={label()}>Due Date</label>
-                <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} required style={input()} />
+                <label style={label()}>Due Date
+                  <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} required style={{ ...input(), display: 'block', marginTop: '4px' }} />
+                </label>
               </div>
               <button type="submit" style={btn('primary', '10px')}>Create Obligation</button>
             </form>

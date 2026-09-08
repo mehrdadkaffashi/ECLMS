@@ -63,6 +63,23 @@ class UserPermissionsRequest(BaseModel):
   permissions: dict[str, bool]
 
 
+class UpdateUserRequest(BaseModel):
+  full_name: str | None = Field(default=None, min_length=1, max_length=200)
+  email: str | None = Field(default=None, min_length=3, max_length=200)
+
+
+class UserPasswordRequest(BaseModel):
+  password: str = Field(min_length=8, max_length=128)
+
+
+class UserStatusRequest(BaseModel):
+  is_active: bool
+
+
+class UserRolesRequest(BaseModel):
+  roles: list[str] = Field(min_length=1, max_length=10)
+
+
 def _auth(request: Request) -> AuthService:
   return request.app.state.container.get_service('identity.auth')
 
@@ -96,6 +113,14 @@ async def me(request: Request):
   actor_id = await current_user_id(request)
   user = await _auth(request).resolve_user_by_id(actor_id)
   return ok(AuthService._public(user), get_trace_id())
+
+
+@router.get('/auth/me/permissions')
+async def my_permissions(request: Request):
+  """Return the authenticated user's effective permissions for UI gating."""
+  actor_id = await current_user_id(request)
+  permissions = await _users(request).effective_permissions(actor_id)
+  return ok({'permissions': sorted(permissions)}, get_trace_id())
 
 
 # OIDC endpoints
@@ -181,7 +206,8 @@ async def replace_role_permissions(role_name: str, payload: RolePermissionsReque
 
 @router.get('/users/{user_id}/permissions')
 async def user_permissions(user_id: str, request: Request):
-  await require_permission(request, 'user.manage')
+  actor = await require_permission(request, 'user.manage')
+  await _users(request)._target(user_id, actor.organization_id)
   service = _users(request)
   overrides = await service.user_permission_overrides(user_id)
   effective = await service.effective_permissions(user_id)
@@ -191,7 +217,57 @@ async def user_permissions(user_id: str, request: Request):
 
 @router.put('/users/{user_id}/permissions')
 async def replace_user_permissions(user_id: str, payload: UserPermissionsRequest, request: Request):
-  await require_permission(request, 'user.manage')
+  actor = await require_permission(request, 'user.manage')
+  await _users(request)._target(user_id, actor.organization_id)
   if not await _users(request).replace_user_permissions(user_id, payload.permissions):
     return err('NOT_FOUND', f'User not found: {user_id}', get_trace_id())
   return ok({'user_id': user_id, 'overrides': payload.permissions}, get_trace_id())
+
+
+@router.patch('/users/{user_id}')
+async def update_user(user_id: str, payload: UpdateUserRequest, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  user = await _users(request).update_user(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, **payload.model_dump(exclude_none=True))
+  return ok({**AuthService._public(user), 'roles': user.roles, 'is_active': user.is_active}, get_trace_id())
+
+
+@router.post('/users/{user_id}/password')
+async def reset_user_password(user_id: str, payload: UserPasswordRequest, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  user = await _users(request).set_password(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, password=payload.password)
+  return ok({'user_id': user.id, 'password_reset': True}, get_trace_id())
+
+
+@router.post('/users/{user_id}/status')
+async def set_user_status(user_id: str, payload: UserStatusRequest, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  if user_id == actor.id and not payload.is_active:
+    raise ECLMSError('SELF_DEACTIVATION', 'Administrators cannot deactivate their own account')
+  user = await _users(request).set_active(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, is_active=payload.is_active)
+  return ok({**AuthService._public(user), 'roles': user.roles, 'is_active': user.is_active}, get_trace_id())
+
+
+@router.delete('/users/{user_id}')
+async def deactivate_user(user_id: str, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  if user_id == actor.id:
+    raise ECLMSError('SELF_DEACTIVATION', 'Administrators cannot delete their own account')
+  user = await _users(request).set_active(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, is_active=False)
+  return ok({'user_id': user.id, 'deleted': False, 'deactivated': True}, get_trace_id())
+
+
+@router.post('/users/{user_id}/restore')
+async def restore_user(user_id: str, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  user = await _users(request).set_active(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, is_active=True)
+  return ok({**AuthService._public(user), 'roles': user.roles, 'is_active': user.is_active}, get_trace_id())
+
+
+@router.put('/users/{user_id}/roles')
+async def replace_user_roles(user_id: str, payload: UserRolesRequest, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  roles = list(dict.fromkeys(payload.roles))
+  if user_id == actor.id and 'ADMIN' not in roles:
+    raise ECLMSError('SELF_DEMOTION', 'Administrators cannot remove their own ADMIN role')
+  user = await _users(request).replace_roles(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, roles=roles)
+  return ok({**AuthService._public(user), 'roles': user.roles, 'is_active': user.is_active}, get_trace_id())

@@ -222,6 +222,12 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0209 | Traffic shall be encrypted in transit. | Not implemented | The deployable proxy is nginx on port 80; the `Caddyfile` is mounted by no service — roadmap item 9.4 |
 | FR-0210 | The interface shall be available in Persian with right-to-left layout. | Not implemented | No i18n of any kind, despite three documents describing Persian as supported — Phase 11 |
 | FR-0211 | The interface shall meet WCAG 2.1 AA. | Not implemented | 4 ARIA labels, no `htmlFor` associations outside the settings dialog, no keyboard navigation — roadmap item 10.10 |
+| FR-0212 | Each contract article shall be independently reviewable by the AI reviewer with the full contract as context. | Implemented | `POST /intelligence/review/{id}/article`; `test_ai_review.py` |
+| FR-0213 | Applying an AI suggestion shall create a new immutable version and never modify the previous one. | Implemented | `POST /intelligence/apply-suggestion/{id}`; immutability asserted in `test_apply_suggestion_creates_new_version_with_metadata_and_audit` |
+| FR-0214 | Each applied AI suggestion shall record the approving user, timestamp, reason, and finding in the audit trail and in version metadata. | Implemented | `contract.ai_suggestion_applied` audit event + `contract_versions.ai_metadata_json` (migration `a8b9c0d1e2f3`); `test_apply_suggestion_creates_new_version_with_metadata_and_audit` |
+| FR-0215 | An AI suggestion shall be applied only after the user reviews an exact before/after diff, and a stale review shall be rejected. | Implemented | Apply button disabled until the diff preview is expanded (`ArticleReviewPanel`); stale-text apply returns 409 — `test_stale_suggestion_is_rejected_not_applied` |
+| FR-0216 | Any version of a contract shall be comparable, word by word and colour-coded, with any other version. | Partial | `GET /intelligence/diff/{id}/{a}/{b}` and the per-article Advanced diff (red = before AI, green = after) exist; a full version-picker UI across all versions is pending — roadmap item 12.7 |
+| FR-0217 | An operator shall be able to configure and select among one or more named LLM reviewer profiles without committing secrets. | Implemented | `PATCH /config/llm-settings` accepts named `profiles` + `active_llm_profile`; keys write-only (masked hints); persisted in gitignored `var/storage/.llm-settings.json`; `test_llm_persistence.py` + `test_llm_profiles_are_added_switched_and_keys_never_disclosed`. LLM keys are never returned by the API or stored in the repository. — roadmap item 12.8 |
 
 ---
 
@@ -229,10 +235,10 @@ it. Where a requirement has no test, that is stated rather than hidden.
 
 | Status | Count |
 |---|---|
-| Implemented | 71 |
-| Partial | 17 |
+| Implemented | 77 |
+| Partial | 18 |
 | Not implemented | 17 |
-| **Total** | **105** |
+| **Total** | **112** |
 
 The seventeen `Not implemented` entries are the real backlog. Nine of them are
 already release gates in `quality/Release_Readiness.md`; the rest carry a

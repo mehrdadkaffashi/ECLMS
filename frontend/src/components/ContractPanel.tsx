@@ -74,7 +74,9 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const [uploading, setUploading] = useState(false);
   const [docType, setDocType] = useState('attachment');
   const [file, setFile] = useState<File | null>(null);
-  const [reviewProvider, setReviewProvider] = useState('rules');
+  // Let the backend use the active LLM profile selected in Settings by
+  // default. Explicit Rules/LLM choices remain available as overrides.
+  const [reviewProvider, setReviewProvider] = useState('default');
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
   const [mergeContent, setMergeContent] = useState('');
@@ -302,6 +304,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
               <div style={{ marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <button onClick={startEdit} style={btn('primary')}>Edit Metadata / Content</button>
                 <select value={reviewProvider} onChange={e => setReviewProvider(e.target.value)} style={{ ...input(), width: 'auto', background: '#fff' }}>
+                  <option value="default">Configured reviewer</option>
                   <option value="rules">Rules reviewer</option>
                   <option value="llm">LLM reviewer</option>
                 </select>
@@ -316,23 +319,27 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
           ) : (
             <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <div>
-                <label style={label()}>Title</label>
-                <input value={title} onChange={e => setTitle(e.target.value)} required style={input()} />
+                <label style={label()}>Title
+                  <input value={title} onChange={e => setTitle(e.target.value)} required style={{ ...input(), display: 'block', marginTop: '4px' }} />
+                </label>
               </div>
               <div>
-                <label style={label()}>Reference Number</label>
-                <input value={ref} onChange={e => setRef(e.target.value)} required style={input()} />
+                <label style={label()}>Reference Number
+                  <input value={ref} onChange={e => setRef(e.target.value)} required style={{ ...input(), display: 'block', marginTop: '4px' }} />
+                </label>
               </div>
               <div>
-                <label style={label()}>Counterparty</label>
-                <input value={counterparty} onChange={e => setCounterparty(e.target.value)} required style={input()} />
+                <label style={label()}>Counterparty
+                  <input value={counterparty} onChange={e => setCounterparty(e.target.value)} required style={{ ...input(), display: 'block', marginTop: '4px' }} />
+                </label>
               </div>
               <div>
-                <label style={label()}>Tags</label>
-                <input value={tags} onChange={e => setTags(e.target.value)} placeholder="construction, priority, 2026" style={input()} />
+                <label style={label()}>Tags
+                  <input value={tags} onChange={e => setTags(e.target.value)} placeholder="construction, priority, 2026" style={{ ...input(), display: 'block', marginTop: '4px' }} />
+                </label>
                 <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>Separate tags with commas.</div>
               </div>
-              <ContractStructureEditor value={structure} onChange={setStructure} />
+              <ContractStructureEditor value={structure} onChange={setStructure} contractId={contractId} headers={headers} versions={versions} reviewProvider={reviewProvider} onVersionCreated={load} />
               <div style={{ display: 'flex', gap: '8px' }}>
                 <button type="submit" style={btn('primary')}>Save (new version)</button>
                 <button type="button" onClick={() => setEditing(false)} style={btn('ghost')}>Cancel</button>
@@ -429,9 +436,9 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
                 <span style={pill(review.overall_risk_level)}>{review.overall_risk_level}</span>
                 <span style={{ fontSize: '12px', color: '#64748b' }}>provider {review.provider} · v{review.version_number}</span>
               </div>
-              {review.provider === 'llm' && (review.findings || []).length === 0 && (
+              {review.warnings && review.warnings.length > 0 && (
                 <div style={{ fontSize: '11px', color: '#92400e', background: '#fef3c7', padding: '6px 10px', borderRadius: '6px', marginBottom: '10px' }}>
-                  LLM provided no findings — ensure <code>ECLMS_LLM_API_URL</code> / <code>ECLMS_LLM_API_KEY</code> are configured.
+                  The LLM reviewer was unavailable (rate limit or outage). Showing deterministic rules findings instead. Retry shortly or check <code>ECLMS_LLM_API_URL</code> / <code>ECLMS_LLM_API_KEY</code>.
                 </div>
               )}
               {(review.findings || []).length === 0 ? (

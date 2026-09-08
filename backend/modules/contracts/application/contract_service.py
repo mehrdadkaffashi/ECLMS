@@ -133,8 +133,16 @@ class ContractService:
     content: str | None = None,
     structure: list[dict] | None = None,
     tags: list[str] | None = None,
+    ai_metadata: dict | None = None,
+    event_type: str = 'contract.updated',
+    actor_id: str | None = None,
   ) -> Contract:
-    """Update mutable fields and snapshot a new immutable version."""
+    """Update mutable fields and snapshot a new immutable version.
+
+    ``ai_metadata`` records provenance when the version results from
+    applying AI-review suggestions; ``event_type``/``actor_id`` keep the
+    audit event truthful about who did what.
+    """
     contract = await self._require_scoped(contract_id, organization_id)
     if title is not None:
       contract.title = title
@@ -145,15 +153,25 @@ class ContractService:
     if tags is not None:
       contract.tags = self._normalize_tags(tags)
     contract.updated_at = utc_now()
+    if content is None or structure is None:
+      # A metadata-only update (title/reference/counterparty/tags) must not
+      # orphan the active text: carry the active version's content/structure
+      # forward so the new active version keeps analyzing the same document.
+      active = await self._repository.get_active_version(contract.id)
+      if active is not None:
+        if content is None:
+          content = active.get('content')
+        if structure is None:
+          structure = active.get('structure')
     async with unit_of_work():
       await self._repository.save(contract)
-      await self._repository.create_version(contract, content=content, structure=structure)
+      await self._repository.create_version(contract, content=content, structure=structure, ai_metadata=ai_metadata)
       await self._event_bus.publish(
         Event(
-          event_type='contract.updated',
+          event_type=event_type,
           source_module='contracts',
           payload={'contract_id': contract.id, 'version': contract.current_version_id},
-          metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': contract.owner_id, 'organization_id': organization_id},
+          metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': actor_id or contract.owner_id, 'organization_id': organization_id},
         )
       )
     return contract

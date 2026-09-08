@@ -16,6 +16,8 @@ interface Props {
   contracts: Contract[];
   onNavigate: (tab: string) => void;
   onOpenContract: (contractId: string) => void;
+  canImport?: boolean;
+  canIntegrate?: boolean;
 }
 
 const card: React.CSSProperties = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px' };
@@ -29,7 +31,7 @@ const severityStyle = (severity: string) => {
 
 const titleCase = (value: string) => value.toLowerCase().replace(/(^|_)./g, match => match.toUpperCase()).replaceAll('_', ' ');
 
-export default function DashboardTab({ reporting, riskOverview, alerts, notifications, contracts, onNavigate, onOpenContract }: Props) {
+export default function DashboardTab({ reporting, riskOverview, alerts, notifications, contracts, onNavigate, onOpenContract, canImport = false, canIntegrate = false }: Props) {
   const { t } = useTranslation();
   const contractReport = reporting?.contracts ?? { total_contracts: 0, by_state: {}, active: 0, avg_lifecycle_days: 0 };
   const workflowReport = reporting?.workflows ?? { total: 0, total_workflows: 0, by_status: {}, active: 0, avg_step_days: 0, avg_completion_days: 0 };
@@ -119,7 +121,7 @@ export default function DashboardTab({ reporting, riskOverview, alerts, notifica
         <div style={{ display: 'flex', gap: '15px', marginTop: '12px', fontSize: '11px', color: '#64748b' }}><span><i style={{ display: 'inline-block', width: '8px', height: '8px', background: '#6366f1', borderRadius: '2px', marginRight: '5px' }} />{t('dashboard.contractsCreated')}</span><span><i style={{ display: 'inline-block', width: '8px', height: '8px', background: '#f59e0b', borderRadius: '2px', marginRight: '5px' }} />{t('dashboard.obligationsDue')}</span><span><i style={{ display: 'inline-block', width: '8px', height: '8px', background: '#22c55e', borderRadius: '2px', marginRight: '5px' }} />{t('dashboard.paymentValue')}</span></div>
       </section>
 
-      <div style={{ display: 'flex', gap: '9px', flexWrap: 'wrap', marginTop: '18px' }}><button onClick={() => onNavigate('imports')} style={{ ...button, background: '#ede9fe', color: '#6d28d9' }}><Zap size={14} /> {t('system.importData')}</button><button onClick={() => onNavigate('integrations')} style={{ ...button, background: '#cffafe', color: '#155e75' }}><ArrowRight size={14} /> {t('dashboard.runIntegration')}</button></div>
+      {(canImport || canIntegrate) && <div style={{ display: 'flex', gap: '9px', flexWrap: 'wrap', marginTop: '18px' }}>{canImport && <button onClick={() => onNavigate('imports')} style={{ ...button, background: '#ede9fe', color: '#6d28d9' }}><Zap size={14} /> {t('system.importData')}</button>}{canIntegrate && <button onClick={() => onNavigate('integrations')} style={{ ...button, background: '#cffafe', color: '#155e75' }}><ArrowRight size={14} /> {t('dashboard.runIntegration')}</button>}</div>}
     </div>
   );
 }

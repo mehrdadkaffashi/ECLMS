@@ -250,26 +250,30 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
             </h3>
             <form onSubmit={createCommitment} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={label()}>Contract</label>
-                <select value={contractId} onChange={e => setContractId(e.target.value)} style={{ ...input(), background: '#fff' }}>
-                  <option value="">— Select contract —</option>
-                  {contracts.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
-                </select>
+                <label style={label()}>Contract
+                  <select value={contractId} onChange={e => setContractId(e.target.value)} style={{ ...input(), display: 'block', background: '#fff', marginTop: '4px' }}>
+                    <option value="">— Select contract —</option>
+                    {contracts.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}
+                  </select>
+                </label>
               </div>
               <div>
-                <label style={label()}>Description</label>
-                <input type="text" value={description} onChange={e => setDescription(e.target.value)} required placeholder="e.g. Annual license fee" style={input()} />
+                <label style={label()}>Description
+                  <input type="text" value={description} onChange={e => setDescription(e.target.value)} required placeholder="e.g. Annual license fee" style={{ ...input(), display: 'block', marginTop: '4px' }} />
+                </label>
               </div>
               <div style={{ display: 'flex', gap: '8px' }}>
                 <div style={{ flex: 2 }}>
-                  <label style={label()}>Amount</label>
-                  <input type="number" step="0.01" min="0.01" value={amount} onChange={e => setAmount(e.target.value)} required style={input()} />
+                  <label style={label()}>Amount
+                    <input type="number" step="0.01" min="0.01" value={amount} onChange={e => setAmount(e.target.value)} required style={{ ...input(), display: 'block', marginTop: '4px' }} />
+                  </label>
                 </div>
                 <div style={{ flex: 1 }}>
-                  <label style={label()}>Currency</label>
-                  <select value={currency} onChange={e => setCurrency(e.target.value)} style={{ ...input(), background: '#fff' }}>
-                    <option>USD</option><option>EUR</option><option>GBP</option>
-                  </select>
+                  <label style={label()}>Currency
+                    <select value={currency} onChange={e => setCurrency(e.target.value)} style={{ ...input(), display: 'block', background: '#fff', marginTop: '4px' }}>
+                      <option>USD</option><option>EUR</option><option>GBP</option>
+                    </select>
+                  </label>
                 </div>
               </div>
               <button type="submit" style={btn('primary', '10px')}>Create Commitment</button>

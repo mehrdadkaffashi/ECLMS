@@ -207,7 +207,7 @@ async def list_contracts(request: Request, limit: int = 100, offset: int = 0):
 @router.get('/review-queue')
 async def review_queue(request: Request, role: str | None = None):
   """Open review assignments across the organization (role landing pages)."""
-  actor = await require_permission(request, 'contract.read')
+  actor = await require_permission(request, 'contract.review')
   items = await _review_service(request).review_queue(actor.organization_id, role)
   return ok({'items': items}, get_trace_id())
 
@@ -288,7 +288,7 @@ async def create_guarantee(contract_id: str, payload: GuaranteeRequest, request:
 
 @router.post('/{contract_id}/feedback')
 async def add_feedback(contract_id: str, payload: FeedbackRequest, request: Request):
-  actor = await require_permission(request, 'contract.update')
+  actor = await require_permission(request, 'contract.review')
   item = await _review_service(request).add_feedback(
     contract_id=contract_id, reviewer_id=actor.id, organization_id=actor.organization_id,
     **payload.model_dump(),

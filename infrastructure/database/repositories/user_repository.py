@@ -199,3 +199,17 @@ class SqlUserRepository:
           session.add(UserPermissionOverrideModel(user_id=user_id, permission_id=permission, enabled=enabled))
       await session.flush()
       return True
+
+  async def replace_roles(self, user_id: str, role_names: list[str]) -> bool:
+    async with unit_of_work() as session:
+      user = await session.get(UserModel, user_id)
+      if user is None:
+        return False
+      roles = (await session.execute(select(RoleModel).where(RoleModel.name.in_(role_names)))).scalars().all()
+      if len({role.name for role in roles}) != len(set(role_names)):
+        return False
+      await session.execute(UserRoleModel.__table__.delete().where(UserRoleModel.user_id == user_id))
+      for role in roles:
+        session.add(UserRoleModel(user_id=user_id, role_id=role.id))
+      await session.flush()
+      return True

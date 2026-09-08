@@ -819,3 +819,132 @@ Remaining Phase 10 work (deferred, non-blocking):
 
 Phase 11 (i18n/Persian RTL) and Phase 12 (feature gap closure) remain
 per `docs/29_Remediation_Roadmap.md`.
+
+### ✅ Phase 12.7 — Article-level AI review with auditable versioning (2026-09-03)
+
+The approved AI-review workflow: full-contract review is retained, and each
+Article can now be reviewed independently with the whole contract as context.
+
+- **Per-article review.** `POST /api/v1/intelligence/review/{id}/article`
+  (`intelligence.read`) analyzes one article's text with the full contract
+  passed as context, so suggestions respect the governing spirit and content
+  of the entire document. `ReviewService.review_article`.
+- **Applying suggestions never overwrites.**
+  `POST /api/v1/intelligence/apply-suggestion/{id}` (`contract.update`) takes
+  one or more reviewed suggestions plus a reason, verifies each
+  `original_text` still matches the active version (a stale review returns
+  `409 CONFLICT` and nothing is written), and creates exactly **one** new
+  immutable version — previous versions are never modified.
+- **AI provenance is visible.** `contract_versions.ai_metadata_json`
+  (migration `a8b9c0d1e2f3`, single head, working downgrade) records who
+  applied, when, why, the base version, and each finding with its article.
+  Articles touched by AI show an "AI change recorded in vN" badge, and the
+  **Advanced** button opens a color-coded before/after word diff
+  (red = before AI, green = after) with the approving user, timestamp, and
+  reason — so any future reader can see who changed what.
+- **Audit by default.** Application publishes
+  `contract.ai_suggestion_applied` with the acting user (not the owner) and
+  lands in the tenant-scoped audit trail.
+- **Frontend UX.** `Review Article` button per article opens a white side
+  panel (inline-end: right in LTR, left in RTL; bottom sheet ≤720px).
+  Findings show severity, issue, AI explanation, and suggested text.
+  `Apply suggestion` is **disabled until the exact diff preview is expanded**
+  (`Preview changes`); `Reject` and `Apply all safe suggestions`
+  (LOW/MEDIUM/HIGH only, still as one version) round it out.
+  New components: `ArticleReviewPanel`, `DiffView`, `utils/textDiff.ts`
+  (LCS word diff). `ContractStructureEditor` grew the review/Advanced state;
+  App.tsx untouched.
+- **Version diff endpoint.** `GET /api/v1/intelligence/diff/{id}/{a}/{b}`
+  (`contract.read`) returns two versions' content for before/after views.
+
+Suite: 343 → **350** (`ruff` clean, `tsc` clean, `vite build` clean,
+frontend lint 0 errors). Cross-tenant review/apply is NOT_FOUND
+(`tests/test_ai_review.py`).
+
+### ✅ Phase 12.8 — LLM profile selection (2026-09-04)
+
+Operators can now keep **multiple named LLM reviewer profiles**, switch
+which is active, and persist them — with keys never committed to git.
+
+- **Multi-profile store.** `backend/config/llm_persistence.py` manages
+  `{active_profile, profiles:[{name, llm_api_url, llm_api_key, llm_model, llm_timeout_seconds}]}`
+  in gitignored `var/storage/.llm-settings.json` (already excluded in
+  `.gitignore`). Three call shapes: legacy flat save, replace profile set,
+  and switch-active-only. **Keys are write-only** — `get_profiles` returns
+  masked hints, never the secret; `git ls-files` confirms no key file is
+  tracked. Switching to an unknown profile preserves the current active.
+- **Active profile mirrors onto flat settings**, so `LlmReviewProvider`
+  construction and the per-request `_select_provider` keep working unchanged.
+- **Config API.** `PATCH /config/llm-settings` accepts legacy flat fields OR
+  `{profiles:[...], active_llm_profile}`; `GET` now returns
+  `active_llm_profile` + masked `llm_profiles`. Adding a profile forces the
+  review provider to `llm` so the fresh endpoint is used immediately.
+  Legacy flat `.llm-settings.json` files load as a profile named `default`.
+- **Settings modal.** `SettingsModal` rewritten: lists saved profiles with an
+  ACTIVE badge, "Use" to switch, inline-confirm delete (no `alert()`), and an
+  add-profile form (name, model, URL, write-only key field with a note that
+  keys never leave git). `catch (e: any)` converted to `unknown`.
+- **Tests.** `tests/test_llm_persistence.py` (5 unit tests pinning add,
+  switch, replace-by-name, disk round-trip, legacy flat) +
+  `test_llm_profiles_are_added_switched_and_keys_never_disclosed`.
+
+Suite: 350 → **360** (`ruff` clean, `tsc` clean, `vite build` clean,
+frontend lint 0 errors). Live stack verified: add profile → switch →
+switch back → legacy `default` restored, keys never returned.
+
+### ✅ Version-content carry-forward fix + tab-by-tab verification (2026-09-07)
+
+Contract verification found a real bug: a metadata-only `PATCH`
+(title/reference/counterparty/tags) snapshotted a new **active** version with
+`content=None`, silently orphaning the analyzable text (AI review, clauses,
+risk, and search then ran on an empty document).
+
+- **Fix.** `ContractService.update_contract` now carries the active version's
+  `content`/`structure` forward when the request omits them; explicit content
+  still replaces. New `SqlContractRepository.get_active_version`.
+  (`backend/modules/contracts/application/contract_service.py`,
+  `infrastructure/database/repositories/contract_repository.py`)
+- **Tests.** `test_metadata_only_patch_preserves_active_content` and
+  `test_explicit_content_patch_replaces_text` in `tests/test_contract_lifecycle.py`.
+- **Tab-by-tab verification.** All 16 frontend tabs exercised against their
+  backing endpoints (58 checks: contracts incl. feedback add/decide/merge,
+  dashboard, workflows, approvals inbox + review-queue, obligations incl.
+  sweeps, guarantees, finances, notifications incl. webhook/email/SMS
+  deliveries, reporting, intelligence, audit, users, admin, CSV imports,
+  connectors, system health) — **58/58 pass**.
+- **Full suite (sequential, SQLite): 367 passed, branch coverage 82.08%**
+  (gate `fail_under = 74` met). `ruff` clean, `tsc` + `vite build` clean,
+  frontend lint 0 errors, Vitest 4 passed, prod compose overlay refuses
+  without secrets.
+
+Known non-blockers confirmed correct along the way: workflow `start` drives
+`DRAFT → SUBMITTED` itself (starting on a non-DRAFT contract is rejected);
+`review-queue` requires `contract.review` (LEGAL/FINANCE/ADMIN — managers use
+the approvals inbox); feedback `merge` requires `OPEN` (merge itself records
+`ACCEPTED`); feedback must target the current official version (422 otherwise).
+
+### ✅ Features: LLM test-connection + toast UI + label fixes (2026-09-07)
+
+- **Test connection before saving.** `POST /api/v1/config/llm-test-connection`
+  (`user.manage`) pings an OpenAI-compatible `/chat/completions` endpoint with
+  a minimal 8-token probe. Accepts a stored `profile_name` (credentials
+  resolved server-side, never echoed) or explicit draft fields; nothing is
+  persisted, timeout clamped to 1–60s, 401/404/429 mapped to actionable
+  errors. New `probe_llm_connection` (`review_provider.py`) and
+  `get_profile_credentials` (`llm_persistence.py`). SettingsModal gained per-profile
+  **Test** buttons plus **Test connection** on the draft form with an inline
+  reachable/latency-or-error banner. 9 tests in `tests/test_llm_test_connection.py`.
+- **Toast UI replaces all `alert()`/`prompt()` calls.** New `src/toast.ts` store
+  + `Toaster.tsx` (fixed stack, auto-dismiss, `role=status/alert`, RTL-aware
+  `insetInlineEnd`, dismiss buttons), mounted in `App.tsx`; 19 `alert()` in
+  `App.tsx` + 1 in `AdminCenterTab` converted. RichTextEditor table
+  `window.prompt`s replaced with an inline rows/columns picker.
+  4 Vitest tests (`src/__tests__/toast.test.ts`) — suite now 8 passing.
+- **WCAG label associations.** All 36 `label-has-associated-control` warnings
+  fixed by nesting controls inside their labels (App contracts/users/webhooks/
+  workflow forms, Obligations/Finances/ContractPanel forms, admin selects,
+  editor table picker with `htmlFor`/`id`); checkbox inputs gained `aria-label`.
+  Frontend lint: 141 → 83 warnings, 0 errors. `no-alert`: 30 → 0.
+
+Suite: backend **367 passed** (incl. 9 new), coverage 82.08% (gate 74 met);
+`ruff` clean; `tsc` + `vite build` clean; Vitest 8 passed.

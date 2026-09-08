@@ -477,6 +477,37 @@ async def test_llm_provider_calls_endpoint():
   assert findings[0].title == 'Net 60'
 
 
+async def test_llm_provider_expands_openai_compatible_base_url():
+  import httpx
+
+  from backend.modules.intelligence.application.review_provider import LlmReviewProvider
+
+  def handler(request):
+    assert str(request.url) == 'https://opencode.ai/zen/v1/chat/completions'
+    return httpx.Response(200, json={'choices': [{'message': {'content': '[]'}}]})
+
+  client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+  provider = LlmReviewProvider(
+    api_url='https://opencode.ai/zen/v1',
+    api_key='test-key',
+    model='big-pickle',
+    http_client=client,
+  )
+  assert await provider.review('Some text.') == []
+
+
+def test_review_service_uses_runtime_provider_factory():
+  from backend.modules.intelligence.application.review_provider import RuleBasedReviewProvider
+  from backend.modules.intelligence.application.review_service import ReviewService
+
+  first = RuleBasedReviewProvider()
+  second = RuleBasedReviewProvider()
+  calls = []
+  service = ReviewService(object(), first, provider_factory=lambda: calls.append(True) or second)
+  assert service._configured_provider() is second
+  assert calls == [True]
+
+
 async def test_llm_provider_degrades_gracefully_on_error():
   import httpx
 
@@ -493,7 +524,10 @@ async def test_llm_provider_degrades_gracefully_on_error():
     http_client=client,
   )
   findings = await provider.review('Some text.')
-  assert findings == []
+  # Provider degrades gracefully AND transparently: one marker finding so the
+  # service can fall back to the rules engine and show an honest message.
+  assert len(findings) == 1
+  assert findings[0].category == 'AI_REVIEW_DEGRADED'
 
 
 async def test_review_route_requires_auth():

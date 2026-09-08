@@ -25,6 +25,7 @@ PERMISSIONS = {
   'contract.read': 'Read contracts',
   'contract.update': 'Update contracts',
   'contract.transition': 'Change contract lifecycle state',
+  'contract.review': 'Submit legal or financial review feedback',
   'document.upload': 'Upload contract documents',
   'document.read': 'Read contract documents',
   'obligation.create': 'Create contractual obligations',
@@ -60,6 +61,18 @@ ROLES = {
       'intelligence.read',
       'data.import',
     },
+  ),
+  'LEGAL': (
+    'Legal contract reviewer',
+    {'contract.read', 'document.read', 'contract.review', 'intelligence.read'},
+  ),
+  'FINANCE': (
+    'Financial contract reviewer',
+    {'contract.read', 'document.read', 'contract.review', 'finance.read', 'intelligence.read'},
+  ),
+  'CONTRACT_ADVISOR': (
+    'Read-only contract advisor',
+    {'contract.read', 'document.read', 'reporting.read', 'intelligence.read'},
   ),
   'VIEWER': ('Read-only access', {'contract.read', 'document.read', 'obligation.read', 'finance.read', 'reporting.read', 'intelligence.read'}),
 }

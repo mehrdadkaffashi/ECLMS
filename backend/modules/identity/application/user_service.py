@@ -110,6 +110,50 @@ class UserService:
       )
     return changed
 
+  async def _target(self, user_id: str, organization_id: str) -> User:
+    user = await self._repository.get_by_id(user_id)
+    if user is None or user.organization_id != organization_id:
+      raise NotFoundError('User not found')
+    return user
+
+  async def update_user(self, *, user_id: str, organization_id: str, actor_id: str, full_name: str | None = None, email: str | None = None) -> User:
+    user = await self._target(user_id, organization_id)
+    if email is not None and email != user.email:
+      existing = await self._repository.get_by_email(email)
+      if existing is not None and existing.id != user.id:
+        raise ConflictError(f'Email already exists: {email}')
+      user.email = email
+    if full_name is not None:
+      user.full_name = full_name
+    await self._repository.save(user)
+    await self._publish(Event('identity.user_updated', 'identity', payload={'user_id': user_id}, metadata={'entity_type': 'user', 'entity_id': user_id, 'actor_id': actor_id, 'organization_id': organization_id}))
+    return user
+
+  async def set_password(self, *, user_id: str, organization_id: str, actor_id: str, password: str) -> User:
+    user = await self._target(user_id, organization_id)
+    user.password_hash = hash_password(password)
+    await self._repository.save(user)
+    await self._publish(Event('identity.password_reset', 'identity', payload={'user_id': user_id}, metadata={'entity_type': 'user', 'entity_id': user_id, 'actor_id': actor_id, 'organization_id': organization_id}))
+    return user
+
+  async def set_active(self, *, user_id: str, organization_id: str, actor_id: str, is_active: bool) -> User:
+    user = await self._target(user_id, organization_id)
+    if is_active:
+      user.activate()
+    else:
+      user.deactivate()
+    await self._repository.save(user)
+    await self._publish(Event('identity.user_status_changed', 'identity', payload={'user_id': user_id, 'is_active': is_active}, metadata={'entity_type': 'user', 'entity_id': user_id, 'actor_id': actor_id, 'organization_id': organization_id}))
+    return user
+
+  async def replace_roles(self, *, user_id: str, organization_id: str, actor_id: str, roles: list[str]) -> User:
+    user = await self._target(user_id, organization_id)
+    if not await self._repository.replace_roles(user_id, roles):
+      raise NotFoundError('One or more roles not found')
+    user.roles = roles
+    await self._publish(Event('identity.roles_replaced', 'identity', payload={'user_id': user_id, 'roles': roles}, metadata={'entity_type': 'user', 'entity_id': user_id, 'actor_id': actor_id, 'organization_id': organization_id}))
+    return user
+
   async def _publish(self, event: Event) -> None:
     if self._event_bus is not None:
       await self._event_bus.publish(event)
