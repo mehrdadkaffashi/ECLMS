@@ -27,30 +27,56 @@
 param(
     [string]$OutputDir = ".\var\backups",
     [string]$DatabaseUrl = $env:ECLMS_DATABASE_URL,
-    [int]$CompressionLevel = 6
+    [int]$CompressionLevel = 6,
+    [ValidateRange(1, 3650)]
+    [int]$RetentionDays = 30,
+    [switch]$PruneOnly
 )
 
-# Require PostgreSQL URL
-if (-not $DatabaseUrl) {
+if (-not $PruneOnly -and -not $DatabaseUrl) {
     Write-Error "ECLMS_DATABASE_URL environment variable is not set."
     exit 1
 }
 
 # Parse URL: postgresql://user:pass@host:port/dbname
-if ($DatabaseUrl -match '^postgresql(?:\\+asyncpg)?://([^:]+):([^@]+)@([^:]+):(\\d+)/(.+)$') {
-    $User = $matches[1]
-    $Password = $matches[2]
-    $Host = $matches[3]
-    $Port = $matches[4]
-    $DbName = $matches[5]
-} else {
-    Write-Error "Could not parse ECLMS_DATABASE_URL: $DatabaseUrl"
-    exit 1
+if (-not $PruneOnly) {
+    if ($DatabaseUrl -match '^postgresql(?:\\+asyncpg)?://([^:]+):([^@]+)@([^:]+):(\\d+)/(.+)$') {
+        $User = $matches[1]
+        $Password = $matches[2]
+        $Host = $matches[3]
+        $Port = $matches[4]
+        $DbName = $matches[5]
+    } else {
+        Write-Error "Could not parse ECLMS_DATABASE_URL: $DatabaseUrl"
+        exit 1
+    }
 }
 
 # Ensure output directory exists
 if (-not (Test-Path $OutputDir)) {
     New-Item -ItemType Directory -Path $OutputDir -Force | Out-Null
+}
+
+# Retention is applied before the new dump so a failed backup never removes the
+# current artifact. Only this script's custom-format dumps are eligible.
+$RetentionCutoff = (Get-Date).AddDays(-$RetentionDays)
+$ExpiredDumps = Get-ChildItem -Path $OutputDir -Filter "eclms-backup-*.dump" -File |
+    Where-Object { $_.LastWriteTime -lt $RetentionCutoff }
+
+if ($PruneOnly) {
+    foreach ($ExpiredDump in $ExpiredDumps) {
+        Remove-Item -LiteralPath $ExpiredDump.FullName -Force
+    }
+    @{ retention_days = $RetentionDays; pruned_backups = @($ExpiredDumps).Count } | ConvertTo-Json -Compress
+    exit 0
+}
+
+if ($PruneOnly) {
+    foreach ($ExpiredDump in $ExpiredDumps) {
+        Remove-Item -LiteralPath $ExpiredDump.FullName -Force
+    }
+    @{ retention_days = $RetentionDays; pruned_backups = @($ExpiredDumps).Count } | ConvertTo-Json -Compress
+    exit 0
 }
 
 $Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
@@ -81,11 +107,17 @@ if ($LASTEXITCODE -ne 0) {
 $DumpSize = (Get-Item $DumpFile).Length / 1MB
 Write-Host "Backup complete: $DumpFile ($([math]::Round($DumpSize, 2)) MB)"
 
+foreach ($ExpiredDump in $ExpiredDumps) {
+    Remove-Item -LiteralPath $ExpiredDump.FullName -Force
+}
+
 # Emit JSON for CI/CD consumption
 $Result = @{
     dump_file = $DumpFile
     size_bytes = (Get-Item $DumpFile).Length
     timestamp = $Timestamp
     database = $DbName
+    retention_days = $RetentionDays
+    pruned_backups = @($ExpiredDumps).Count
 } | ConvertTo-Json -Compress
 Write-Host $Result

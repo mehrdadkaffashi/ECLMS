@@ -94,6 +94,10 @@ class FakeSettings:
   oidc_scopes: ClassVar[list[str]] = ['openid', 'email', 'profile']
   oidc_default_org = 'org-default'
   oidc_internal_issuer = ''
+  oidc_auto_activate = False
+  oidc_role_claim = 'roles'
+  oidc_role_mapping: ClassVar[dict[str, str]] = {}
+  oidc_default_role = ''
 
 
 def discovery_payload():
@@ -179,13 +183,66 @@ async def test_oidc_exchange_happy_path(monkeypatch):
     lambda *a, **k: shared,
   )
 
-  result = await service.oidc_exchange_code('code', state)
-  assert result['token_type'] == 'bearer'
-  assert result['user']['email'] == 'user@example.com'
-  assert result['user']['username'] == 'oidc_12345678'
-  assert result['user']['organization_id'] == 'org-default'
-  # new user is inactive by default
+  with pytest.raises(UnauthorizedError, match='pending administrator activation'):
+    await service.oidc_exchange_code('code', state)
+  assert fake.users[0].email == 'user@example.com'
+  assert fake.users[0].username == 'oidc_12345678'
+  assert fake.users[0].organization_id == 'org-default'
   assert fake.users[0].is_active is False
+
+
+@pytest.mark.anyio
+async def test_oidc_exchange_auto_activates_only_mapped_roles(monkeypatch):
+  from backend.modules.identity.application import auth_service as mod
+
+  settings = FakeSettings()
+  settings.oidc_auto_activate = True
+  settings.oidc_role_mapping = {'eclms-contract-managers': 'CONTRACT_MANAGER'}
+  monkeypatch.setattr(mod, 'get_settings', lambda: settings)
+
+  fake = FakeUserRepository()
+  service = AuthService(fake)
+  _skip_discovery(service)
+  state = _signed_state(service)
+  shared = FakeClient([
+    FakeResponse(token_payload()),
+    FakeResponse({**userinfo_payload(), 'roles': ['eclms-contract-managers']}),
+  ])
+  monkeypatch.setattr(mod.httpx, 'AsyncClient', lambda *a, **k: shared)
+
+  assigned: list[tuple[str, str]] = []
+
+  async def assign_role(user_id: str, role: str) -> None:
+    assigned.append((user_id, role))
+
+  monkeypatch.setattr('infrastructure.database.seed.assign_role', assign_role)
+  result = await service.oidc_exchange_code('code', state)
+
+  assert result['token_type'] == 'bearer'
+  assert result['refresh_token']
+  assert fake.users[0].is_active is True
+  assert assigned == [(fake.users[0].id, 'CONTRACT_MANAGER')]
+
+
+@pytest.mark.anyio
+async def test_oidc_exchange_rejects_replayed_state(monkeypatch):
+  repository = FakeUserRepository()
+  repository.users.append(FakeUser('oidc_12345678', 'user@example.com', 'Example User', 'hash', 'org-default'))
+  service = AuthService(repository)
+  _skip_discovery(service)
+  state = _signed_state(service)
+  shared = FakeClient([
+    FakeResponse(token_payload()),
+    FakeResponse(userinfo_payload()),
+  ])
+  monkeypatch.setattr(
+    'backend.modules.identity.application.auth_service.httpx.AsyncClient',
+    lambda *a, **k: shared,
+  )
+
+  await service.oidc_exchange_code('code', state)
+  with pytest.raises(UnauthorizedError, match='already used'):
+    await service.oidc_exchange_code('code', state)
 
 
 @pytest.mark.anyio
@@ -285,7 +342,9 @@ async def test_oidc_exchange_uses_internal_issuer(monkeypatch):
   settings.oidc_internal_issuer = 'http://keycloak.internal:8080/realms/eclms'
   monkeypatch.setattr(mod, 'get_settings', lambda: settings)
 
-  service = AuthService(FakeUserRepository())
+  repository = FakeUserRepository()
+  repository.users.append(FakeUser('oidc_12345678', 'user@example.com', 'Example User', 'hash', 'org-default'))
+  service = AuthService(repository)
   state = _signed_state(service)
   service._oidc_endpoints = {  # skip discovery; assert the fallback layout
     'authorization_endpoint': 'https://idp.example.com/protocol/openid-connect/auth',

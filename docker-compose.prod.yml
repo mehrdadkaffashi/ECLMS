@@ -47,6 +47,10 @@ services:
       ECLMS_JWT_SECRET: ${ECLMS_JWT_SECRET:?ECLMS_JWT_SECRET is required in production}
       ECLMS_CORS_ORIGINS: ${ECLMS_CORS_ORIGINS:?ECLMS_CORS_ORIGINS is required in production}
       ECLMS_EVENT_TRANSPORT: redis
+      ECLMS_RATE_LIMIT_ENABLED: 'true'
+      ECLMS_RATE_LIMIT_DISTRIBUTED: 'true'
+      ECLMS_RATE_LIMIT_REDIS_URL: redis://redis:6379/0
+      ECLMS_SCHEDULER_LOCK_REDIS_URL: redis://redis:6379/0
       ECLMS_DATABASE_POOL_PRE_PING: 'true'
       ECLMS_DATABASE_POOL_RECYCLE: '3600'
 
@@ -114,6 +118,47 @@ services:
         -Xms128m
         -Xmx512m
 
+  prometheus:
+    image: prom/prometheus:v3.2.1
+    profiles:
+      - production
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./deploy/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - eclms-prometheus-data:/prometheus
+    depends_on:
+      api:
+        condition: service_healthy
+    expose:
+      - '9090'
+    cpus: 0.5
+    mem_limit: 256m
+
+  alertmanager:
+    image: prom/alertmanager:v0.28.0
+    profiles:
+      - production
+    restart: unless-stopped
+    command:
+      - --config.file=/etc/alertmanager/alertmanager.yml
+      - --storage.path=/alertmanager
+      - --web.listen-address=:9093
+    volumes:
+      - ./deploy/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - eclms-alertmanager-data:/alertmanager
+    depends_on:
+      prometheus:
+        condition: service_started
+    expose:
+      - '9093'
+    cpus: 0.25
+    mem_limit: 128m
+
   proxy:
     profiles:
       - production
@@ -128,3 +173,7 @@ services:
         reservations:
           cpus: '0.1'
           memory: 64M
+
+volumes:
+  eclms-prometheus-data:
+  eclms-alertmanager-data:

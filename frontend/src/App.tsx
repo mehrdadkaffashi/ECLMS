@@ -715,8 +715,9 @@ export default function App() {
           )}
           <form onSubmit={handleLogin} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <div>
-                <label htmlFor="username" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>{t('login.username')}</label>
+<label htmlFor="username" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>{t('login.username')}</label>
               <input 
+                id="username"
                 type="text" 
                 value={username} 
                 onChange={e => setUsername(e.target.value)} 
@@ -726,6 +727,7 @@ export default function App() {
             <div>
                 <label htmlFor="password" style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '6px' }}>{t('login.password')}</label>
               <input 
+                id="password"
                 type="password" 
                 value={password} 
                 onChange={e => setPassword(e.target.value)} 

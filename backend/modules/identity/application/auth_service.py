@@ -203,9 +203,9 @@ class AuthService:
   def _verify_oidc_state(self, state: str) -> str:
     """Validate the callback ``state``; return the bound nonce.
 
-    Rejects states we did not sign, that expired, or that were minted for a
-    different purpose - closing the previously open CSRF window where any
-    ``state`` value was accepted.
+    Rejects states we did not sign, that expired, were minted for another
+    purpose, or were already consumed. The latter check makes callback-state
+    replay fail without introducing a server-side browser session.
     """
     settings = get_settings()
     try:
@@ -217,6 +217,12 @@ class AuthService:
     nonce = payload.get('nonce')
     if not nonce:
       raise UnauthorizedError('Invalid OIDC state')
+    consumed = getattr(self, '_consumed_oidc_states', set())
+    state_id = sha256(state.encode('utf-8')).hexdigest()
+    if state_id in consumed:
+      raise UnauthorizedError('OIDC state already used')
+    consumed.add(state_id)
+    self._consumed_oidc_states = consumed
     return nonce
 
   async def _discovered_endpoints(self, settings) -> dict[str, str]:
@@ -354,30 +360,74 @@ class AuthService:
       resp.raise_for_status()
       return resp.json()
 
+  @staticmethod
+  def _mapped_oidc_roles(userinfo: dict, settings) -> list[str]:
+    """Map validated IdP group/role claims to known local RBAC roles."""
+    claim = userinfo.get(settings.oidc_role_claim, [])
+    if isinstance(claim, str):
+      claim = [claim]
+    if not isinstance(claim, list):
+      return []
+    mapping = settings.oidc_role_mapping
+    roles = [mapping[group] for group in claim if isinstance(group, str) and group in mapping]
+    if not roles and settings.oidc_default_role:
+      roles = [settings.oidc_default_role]
+    return list(dict.fromkeys(roles))
+
   async def _upsert_oidc_user(self, userinfo: dict, settings) -> dict:
-    """Find or create local user from OIDC claims, issue internal JWT."""
+    """Provision an IdP identity and issue normal rotating ECLMS sessions.
+
+    New identities remain inactive by default. A deployment can opt into JIT
+    activation only with an explicit IdP-group-to-local-role mapping; this
+    prevents a newly discovered external account from receiving an unscoped,
+    role-less, or immediately unusable token.
+    """
     email = userinfo.get('email')
     sub = userinfo.get('sub')
     if not email or not sub:
       raise UnauthorizedError('Insufficient claims from IdP')
 
-    # Try to find existing user by email
     user = await self._users.get_by_email(email)
     if user is None:
-      # Create new user (inactive by default; admin must activate / assign role)
+      mapped_roles = self._mapped_oidc_roles(userinfo, settings)
+      should_activate = settings.oidc_auto_activate and bool(mapped_roles)
       user = User(
         username=f'oidc_{sub[:8]}',
         email=email,
         full_name=userinfo.get('name', email.split('@')[0]),
         password_hash=hash_password(secrets.token_urlsafe(32)),
         organization_id=settings.oidc_default_org,
-        is_active=False,  # require admin activation
+        is_active=should_activate,
       )
       await self._users.save(user)
+      if mapped_roles:
+        from infrastructure.database.seed import assign_role
 
-    # Issue internal JWT
-    token = self._create_token(user, settings)
-    return {'access_token': token, 'token_type': 'bearer', 'user': self._public(user)}
+        for role in mapped_roles:
+          await assign_role(user.id, role)
+        user.roles = mapped_roles
+
+    if not user.is_active:
+      raise UnauthorizedError('OIDC user is pending administrator activation')
+
+    access, refresh = await self._issue_tokens(user, settings)
+    if self._event_bus is not None:
+      from backend.core.events import Event
+
+      await self._event_bus.publish(
+        Event(
+          'identity.oidc_login',
+          'identity',
+          payload={'username': user.username},
+          metadata={
+            'entity_type': 'user',
+            'entity_id': user.id,
+            'actor_id': user.id,
+            'organization_id': user.organization_id,
+          },
+        )
+      )
+    return {'access_token': access, 'refresh_token': refresh, 'token_type': 'bearer', 'user': self._public(user)}
 
   @staticmethod
   def _public(user: User) -> dict:

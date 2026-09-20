@@ -122,6 +122,10 @@ class Settings(BaseSettings):
   rate_limit_enabled: bool = False
   rate_limit_requests: int = 100
   rate_limit_window_seconds: int = 60
+  #: Enable Redis-backed distributed rate limiting for multi-replica deployments.
+  #: Requires ``rate_limit_redis_url``. Overrides in-process limiter when set.
+  rate_limit_distributed: bool = False
+  rate_limit_redis_url: str = ''
   #: Maximum request body size in bytes (0 = unlimited). Applied to the
   #: Content-Length header in a shared middleware.
   max_request_bytes: int = 0
@@ -163,6 +167,14 @@ class Settings(BaseSettings):
   #: needs ``http://localhost:8080/realms/eclms`` while the API container must
   #: reach Keycloak via the internal name (``http://keycloak:8080/realms/eclms``).
   oidc_internal_issuer: str = ''
+  #: Automatically activate new JIT-provisioned OIDC users (default False for manual admin approval).
+  oidc_auto_activate: bool = False
+  #: Claim name in IdP userinfo / token containing groups or roles.
+  oidc_role_claim: str = 'roles'
+  #: Mapping from IdP role/group names to ECLMS roles (ADMIN, CONTRACT_MANAGER, VIEWER).
+  oidc_role_mapping: dict[str, str] = Field(default_factory=dict)
+  #: Default role assigned to newly provisioned OIDC users if none mapped.
+  oidc_default_role: str = ''
 
   # AI-assisted contract review
   #: 'rules' uses the deterministic in-process analyzer; 'llm' calls an
@@ -182,6 +194,14 @@ class Settings(BaseSettings):
         raise ValueError('ECLMS_JWT_SECRET must be at least 32 characters in production/staging')
       if '*' in self.cors_origins:
         raise ValueError('ECLMS_CORS_ORIGINS must list explicit origins in production/staging (wildcard is rejected)')
+      if self.rate_limit_distributed and not (self.rate_limit_redis_url or self.redis_url):
+        raise ValueError('ECLMS_RATE_LIMIT_REDIS_URL or ECLMS_REDIS_URL is required for distributed rate limiting')
+      if self.scheduler_enabled and not self.scheduler_lock_redis_url:
+        raise ValueError('ECLMS_SCHEDULER_LOCK_REDIS_URL is required when the scheduler is enabled in production/staging')
+      if self.oidc_enabled and (not self.oidc_issuer or not self.oidc_client_id or not self.oidc_redirect_uri):
+        raise ValueError('OIDC issuer, client ID, and redirect URI are required when OIDC is enabled in production/staging')
+      if self.oidc_auto_activate and not self.oidc_role_mapping:
+        raise ValueError('ECLMS_OIDC_ROLE_MAPPING is required when OIDC auto-activation is enabled in production/staging')
       # A known-password bootstrap account must never exist outside development.
       self.seed_dev_admin = False
     return self

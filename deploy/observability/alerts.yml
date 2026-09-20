@@ -1,0 +1,24 @@
+groups:
+  - name: eclms-api
+    rules:
+      - alert: EclmsApiUnavailable
+        expr: up{job="eclms-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: ECLMS API scrape target is unavailable
+      - alert: EclmsHighServerErrorRate
+        expr: sum(rate(eclms_http_errors_by_route[5m])) / clamp_min(sum(rate(eclms_http_requests_by_route[5m])), 1) > 0.05
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: ECLMS HTTP error rate exceeds 5% for ten minutes
+      - alert: EclmsHighRequestLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(eclms_http_request_duration_seconds_bucket[5m]))) > 2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: ECLMS p95 HTTP latency exceeds two seconds

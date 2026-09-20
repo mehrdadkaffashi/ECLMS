@@ -1,0 +1,44 @@
+# Alertmanager routes firing alerts from the ECLMS Prometheus instance.
+#
+# This is the delivery integration: alerts evaluated in Prometheus reach
+# Alertmanager here and are routed to receivers. Placeholder SMTP/webhook
+# endpoints are valid config so the stack boots; operations MUST edit this
+# file (or mount a replacement) with the real mail server and webhook URLs
+# before production alert delivery is trusted.
+#
+# Alertmanager does not interpolate environment variables itself, so values
+# are set here and committed. Keep this file secret-free: credentials for the
+# real SMTP server belong in a deployment-provided override mounted at
+# /etc/alertmanager/alertmanager.yml.
+
+global:
+  resolve_timeout: 5m
+  smtp_smarthost: 'localhost:25'
+  smtp_from: 'eclms-alerts@localhost'
+  smtp_require_tls: false
+
+route:
+  receiver: 'default'
+  group_by: ['alertname', 'severity']
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity=critical
+      receiver: 'critical'
+      continue: true
+
+receivers:
+  - name: 'default'
+    email_configs:
+      - to: 'ops@example.invalid'
+    webhook_configs:
+      - url: 'http://localhost:9418/eclms-alerts'
+        send_resolved: true
+  - name: 'critical'
+    email_configs:
+      - to: 'ops@example.invalid'
+    webhook_configs:
+      - url: 'http://localhost:9419/eclms-critical'
+        send_resolved: true

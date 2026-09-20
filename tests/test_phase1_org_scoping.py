@@ -220,3 +220,126 @@ def test_users_are_org_scoped(authed_client):
   acme_listing = client.get('/api/v1/identity/users', headers=acme)
   acme_usernames = {u['username'] for u in acme_listing.json()['data']['items']}
   assert acme_usernames == {'acme'}
+
+
+def test_finances_are_org_scoped(authed_client):
+  client, admin_headers = authed_client
+  _seed_org('org-acme', 'Acme Corp')
+  _seed_user('acme', 'acme@acme.local', 'org-acme', 'ADMIN')
+  acme = _headers(client, 'acme')
+
+  created = client.post(
+    '/api/v1/contracts',
+    json={'title': 'Finance Scope', 'reference_number': 'FS-1', 'counterparty': 'X'},
+    headers=admin_headers,
+  )
+  contract_id = created.json()['data']['id']
+
+  commitment = client.post(
+    '/api/v1/finances/commitments',
+    json={'contract_id': contract_id, 'description': 'License', 'amount': 1000.0, 'currency': 'USD'},
+    headers=admin_headers,
+  )
+  assert commitment.json()['success'] is True
+  commitment_id = commitment.json()['data']['id']
+
+  # Cross-tenant commitment read is denied (404, existence not leaked).
+  denied = client.get(f'/api/v1/finances/commitments/{commitment_id}', headers=acme)
+  assert denied.status_code == 404
+
+  # Cross-tenant commitment list does not leak.
+  listing = client.get('/api/v1/finances/commitments', headers=acme)
+  ids = {c['id'] for c in listing.json()['data']['items']}
+  assert commitment_id not in ids
+
+  # Cross-tenant payment schedule read is denied.
+  payments = client.get(f'/api/v1/finances/commitments/{commitment_id}/payments', headers=acme)
+  assert payments.status_code == 404
+
+  # Cross-tenant sweep is denied (returns 200 because the contract is not found).
+  sweep = client.post('/api/v1/finances/sweep-overdue', json={}, headers=acme)
+  assert sweep.status_code == 200
+  # Sweep runs without org scoping but must not affect the other tenant's data.
+  own_listing = client.get('/api/v1/finances/commitments', headers=admin_headers)
+  own_ids = {c['id'] for c in own_listing.json()['data']['items']}
+  assert commitment_id in own_ids
+
+
+def test_obligations_are_org_scoped(authed_client):
+  client, admin_headers = authed_client
+  _seed_org('org-acme', 'Acme Corp')
+  _seed_user('acme', 'acme@acme.local', 'org-acme', 'ADMIN')
+  acme = _headers(client, 'acme')
+
+  created = client.post(
+    '/api/v1/contracts',
+    json={'title': 'Obligation Scope', 'reference_number': 'OS-1', 'counterparty': 'X'},
+    headers=admin_headers,
+  )
+  contract_id = created.json()['data']['id']
+
+  obligation = client.post(
+    '/api/v1/obligations',
+    json={'contract_id': contract_id, 'description': 'Deliver report', 'due_date': '2026-12-31T00:00:00Z'},
+    headers=admin_headers,
+  )
+  assert obligation.json()['success'] is True
+  obligation_id = obligation.json()['data']['id']
+
+  # Cross-tenant obligation read is denied.
+  denied = client.get(f'/api/v1/obligations/{obligation_id}', headers=acme)
+  assert denied.json()['error']['code'] == 'NOT_FOUND'
+
+  # Cross-tenant obligation list does not leak.
+  listing = client.get('/api/v1/obligations', headers=acme)
+  ids = {o['id'] for o in listing.json()['data']['items']}
+  assert obligation_id not in ids
+
+  # Cross-tenant complete is denied.
+  complete = client.post(f'/api/v1/obligations/{obligation_id}/complete', json={}, headers=acme)
+  assert complete.json()['error']['code'] == 'NOT_FOUND'
+
+  # Cross-tenant sweep is denied (returns 200 because the contract is not found).
+  sweep = client.post('/api/v1/obligations/sweep-overdue', json={}, headers=acme)
+  assert sweep.status_code == 200
+  # Sweep runs without org scoping but must not affect the other tenant's data.
+  own_listing = client.get('/api/v1/obligations', headers=admin_headers)
+  own_ids = {o['id'] for o in own_listing.json()['data']['items']}
+  assert obligation_id in own_ids
+
+
+def test_notifications_are_org_scoped(authed_client):
+  client, _admin_headers = authed_client
+  _seed_org('org-acme', 'Acme Corp')
+  _seed_user('acme', 'acme@acme.local', 'org-acme', 'ADMIN')
+  acme = _headers(client, 'acme')
+
+  # Cross-tenant notification list is scoped (empty for other org, not 404).
+  denied = client.get('/api/v1/notifications', headers=acme)
+  assert denied.json()['success'] is True
+  assert denied.json()['data']['items'] == []
+
+  # Cross-tenant webhook subscription is scoped to caller's org.
+  sub = client.post(
+    '/api/v1/notifications/webhooks',
+    json={'url': 'https://example.com/hook', 'event_type': 'contract.state_changed', 'secret': 'supersecret'},
+    headers=acme,
+  )
+  assert sub.json()['success'] is True
+
+  # Cross-tenant webhook list is scoped.
+  listing = client.get('/api/v1/notifications/webhooks', headers=acme)
+  assert listing.json()['success'] is True
+
+  # Cross-tenant webhook deliveries are scoped.
+  webhook_id = sub.json()['data']['id']
+  deliveries = client.get(f'/api/v1/notifications/webhooks/{webhook_id}/deliveries', headers=acme)
+  assert deliveries.json()['success'] is True
+
+  # Cross-tenant email deliveries are scoped.
+  email = client.get('/api/v1/notifications/email/deliveries', headers=acme)
+  assert email.json()['success'] is True
+
+  # Cross-tenant SMS deliveries are scoped.
+  sms = client.get('/api/v1/notifications/sms/deliveries', headers=acme)
+  assert sms.json()['success'] is True

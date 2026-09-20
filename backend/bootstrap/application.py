@@ -23,6 +23,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from backend.api.gateway import APIGateway
+from backend.api.middleware.distributed_rate_limit import DistributedRateLimitMiddleware
 from backend.api.middleware.errors import register_exception_handlers
 from backend.api.middleware.limits import BodySizeLimitMiddleware, RateLimitMiddleware
 from backend.api.middleware.metrics import MetricsMiddleware, render_metrics
@@ -178,7 +179,15 @@ def create_app() -> FastAPI:
   app.add_middleware(MetricsMiddleware)
   app.add_middleware(TraceContextMiddleware)
   app.add_middleware(SecurityHeadersMiddleware, trusted_proxy=settings.trusted_proxy)
-  if settings.rate_limit_enabled:
+  if settings.rate_limit_distributed:
+    app.add_middleware(
+      DistributedRateLimitMiddleware,
+      limit=settings.rate_limit_requests,
+      window_seconds=settings.rate_limit_window_seconds,
+      redis_url=settings.rate_limit_redis_url or settings.redis_url,
+      trusted_proxy=settings.trusted_proxy,
+    )
+  elif settings.rate_limit_enabled:
     app.add_middleware(
       RateLimitMiddleware,
       limit=settings.rate_limit_requests,

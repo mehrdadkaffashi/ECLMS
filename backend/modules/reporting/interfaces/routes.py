@@ -46,19 +46,27 @@ async def get_report_trends(request: Request, months: int = Query(default=6, ge=
 
 
 @router.get('/export.csv')
-async def export_report(request: Request):
-  """Download an org-scoped CSV snapshot of contracts, obligations, and payments."""
+async def export_report(
+  request: Request,
+  limit: int = Query(default=1000, ge=1, le=5000),
+  offset: int = Query(default=0, ge=0),
+):
+  """Download one bounded, org-scoped CSV snapshot page.
+
+  Large tenant-wide exports must be produced by an asynchronous export job;
+  this synchronous endpoint deliberately refuses unbounded result sets.
+  """
   actor = await require_permission(request, 'reporting.read')
   container = request.app.state.container
 
   contracts = await container.get_service('contracts.service').list_contracts(
-    organization_id=actor.organization_id, limit=50000
+    organization_id=actor.organization_id, limit=limit, offset=offset
   )
   obligations = await container.get_service('obligations.service').list_all(
-    organization_id=actor.organization_id, limit=50000
+    organization_id=actor.organization_id, limit=limit, offset=offset
   )
   payments = await container.get_service('finances.service').list_all_payments(
-    organization_id=actor.organization_id, limit=50000
+    organization_id=actor.organization_id, limit=limit, offset=offset
   )
 
   buf = io.StringIO()
@@ -103,5 +111,9 @@ async def export_report(request: Request):
   return Response(
     content=buf.getvalue(),
     media_type='text/csv',
-    headers={'Content-Disposition': 'attachment; filename="eclms-report.csv"'},
+    headers={
+      'Content-Disposition': 'attachment; filename="eclms-report.csv"',
+      'X-ECLMS-Export-Limit': str(limit),
+      'X-ECLMS-Export-Offset': str(offset),
+    },
   )

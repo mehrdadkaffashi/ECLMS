@@ -38,9 +38,13 @@ def _add_page_field(paragraph) -> None:
   from docx.oxml import OxmlElement
   from docx.oxml.ns import qn
   run = paragraph.add_run()
-  begin = OxmlElement('w:fldChar'); begin.set(qn('w:fldCharType'), 'begin')
-  instr = OxmlElement('w:instrText'); instr.set(qn('xml:space'), 'preserve'); instr.text = ' PAGE '
-  end = OxmlElement('w:fldChar'); end.set(qn('w:fldCharType'), 'end')
+  begin = OxmlElement('w:fldChar')
+  begin.set(qn('w:fldCharType'), 'begin')
+  instr = OxmlElement('w:instrText')
+  instr.set(qn('xml:space'), 'preserve')
+  instr.text = ' PAGE '
+  end = OxmlElement('w:fldChar')
+  end.set(qn('w:fldCharType'), 'end')
   run._r.extend([begin, instr, end])
 
 

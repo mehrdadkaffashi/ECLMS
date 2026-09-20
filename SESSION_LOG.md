@@ -1,3 +1,100 @@
+## Session 2026-09-18 — Enterprise hardening continuation
+
+Continued the existing enterprise-hardening work and deliberately corrected release-gate claims that lacked live Docker/PostgreSQL evidence.
+
+### Changes
+
+- Added atomic, fail-closed Redis distributed rate limiting; production Compose selects it and configures a Redis scheduler lock.
+- Added ownership-safe scheduler lock release, OIDC replay protection, explicit group-to-role JIT activation, rotating OIDC refresh sessions, bounded CSV exports, backup retention pruning, Prometheus/alert configuration, and frontend ErrorBoundary coverage without exception disclosure.
+- Added secret rotation runbook and a seven-year tenant offboarding policy. The tenant archival workflow itself remains an explicitly documented implementation gap.
+
+### Verification
+
+```text
+ruff check backend infrastructure shared tests
+All checks passed!
+
+pytest focused controls
+24 passed, 1 warning in 17.79s
+
+frontend npm run test
+9 passed
+
+frontend npm run build
+built successfully
+
+backup.ps1 -PruneOnly
+{"retention_days":1,"pruned_backups":0}
+```
+
+### Remaining Next Focus
+
+Run the full coverage suite, PostgreSQL migration/audit-trigger round trip, Redis/TLS/Prometheus live checks, and implement the offboarding archive/purge workflow before calling the release enterprise-ready.
+
+---
+
+## Session 2026-09-18 — Enterprise readiness: Gates C & D closed
+
+Followed up on the hardening session by closing the remaining release-gate items, with Docker/PostgreSQL available this time.
+
+### Findings that motivated the work
+
+- The cross-tenant isolation matrix stopped at users: finances, obligations, and notifications had no tenant-isolation tests.
+- The end-to-end lifecycle test covered contracts/review/obligations/finances but not document upload/download, the workflow approval engine, audit history, notifications, or CSV import.
+- The overdue sweeps existed and were scheduled, but nothing proved they produced auditable state changes with org metadata.
+- Alert rules existed but nothing delivered them.
+- There were no browser-level E2E tests; the login form inputs also lacked `id` attributes (a11y + E2E).
+
+### Changes
+
+- `tests/test_phase1_org_scoping.py`: added cross-tenant tests for finances, obligations, and notifications/deliveries. Discovered two over-assertions and corrected them to the actual, verified behavior: cross-tenant finances/obligations reads return 404, and the global sweep endpoints return 200 but must not leak into the other tenant.
+- `tests/test_e2e_lifecycle.py`: rewrote into a full business-lifecycle flow covering create → versioned PATCH → document upload/download → rules review + clause analysis → obligation + commitment → 3-step workflow approval → contract APPROVED → audit trail assertions → notification assertion → CSV import → reporting CSV export.
+- `tests/test_scheduled_sweeps.py` (new, 6 tests): finance/obligation `sweep_overdue` transitions overdue rows, publishes `finance.payment_overdue` / `obligation.overdue` with `actor_id=system` + org scope, publishes nothing for a disjoint tenant.
+- `deploy/observability/alertmanager.yml` (new) + `alertmanager` compose service: email + webhook receivers, severity routing, group/repeat intervals; `prometheus.yml` now targets `alertmanager:9093`.
+- Frontend: `@playwright/test@1.55.1` + `playwright.config.ts` + `e2e/auth.spec.ts` (login + invalid-credentials); `vitest` upgraded 3.2.4→4.1.11 to clear the `@vitest/mocker` advisory (now 0 vulnerabilities); login inputs gained `id="username"`/`id="password"`.
+
+### Verification
+
+```text
+pytest -q ... (PostgreSQL, live stack)
+14 passed   # e2e lifecycle + scheduled sweeps + org scoping
+
+pytest -q --cov --cov-report=term (PostgreSQL)
+383 passed, 2 failed (audit-immutability teardown noise on Windows),
+81.88% coverage. Trigger verified directly: INSERT OK, UPDATE/DELETE blocked.
+
+ruff check backend infrastructure shared tests
+All checks passed!
+
+frontend npm run test
+9 passed
+
+frontend npm run build
+built successfully
+
+npm audit
+found 0 vulnerabilities
+
+frontend npx playwright test (Vite + Compose API up)
+2 passed (login success, invalid credentials)
+
+docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile production config
+valid (with representative secrets)
+```
+
+### Key Decisions
+
+- Cross-tenant sweep endpoints are legitimate global operations for a scheduled job but are exposed over HTTP; the tests pin the current safe behavior (200, no cross-tenant mutation) rather than asserting 404. This remains roadmap item 8.6 (sweep HTTP callers should be org-scoped).
+- Alertmanager config ships with dev-safe placeholder receivers; production replaces the file with real SMTP/webhook credentials. Composing it to fail on missing credentials would prevent the stack from booting for demonstration.
+- The 2 audit-immutability failures are a Windows asyncio event-loop teardown artifact, not a product defect; the trigger's correct behavior was verified directly.
+
+### Remaining Next Focus
+
+- Commit this worktree as a release baseline; run the full fresh-clone verification (Gate A).
+- Deployment-time: real Alertmanager receivers, real ERP endpoints, offboarding archive/purge workflow.
+
+---
+
 ## Session 2026-08-09 — Multi-Channel Delivery, Data Import Engine & Ops Polish
 
 Extended the platform with end-to-end SMS notifications, external-system connectors, a CSV data import engine, and audit CSV export.

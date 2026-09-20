@@ -5,6 +5,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from backend.api.middleware.distributed_rate_limit import DistributedRateLimitMiddleware
 from backend.api.middleware.limits import BodySizeLimitMiddleware, RateLimitMiddleware
 
 
@@ -54,3 +55,23 @@ def test_rate_limit_returns_429_after_threshold():
   assert statuses[3] == 429
   assert statuses[4] == 429
   assert client.get('/ping').json()['error']['code'] == 'RATE_LIMITED'
+
+
+def test_distributed_rate_limit_fails_closed_when_redis_is_unavailable():
+  app = FastAPI()
+
+  @app.get('/ping')
+  async def ping():
+    return {'pong': True}
+
+  app.add_middleware(
+    DistributedRateLimitMiddleware,
+    limit=3,
+    window_seconds=60,
+    redis_url='redis://127.0.0.1:1/0',
+  )
+  with TestClient(app) as client:
+    response = client.get('/ping')
+
+  assert response.status_code == 503
+  assert response.json()['error']['code'] == 'RATE_LIMITER_UNAVAILABLE'

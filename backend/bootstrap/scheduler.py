@@ -38,25 +38,40 @@ async def _replica_lock(name: str, redis_url: str, ttl_seconds: int) -> AsyncIte
   Uses ``SET name NX EX ttl`` so the lock is only taken if absent and expires
   automatically if the holder crashes.  With no ``redis_url`` there is no
   distributed claim — yield True unconditionally (single-replica deployment).
+
+  If Redis is configured but unavailable, the lock acquisition fails and the
+  sweep is SKIPPED (fail-closed) rather than running unlocked. This prevents
+  duplicate sweeps when multiple replicas cannot coordinate.
   """
   if not redis_url:
     yield True
     return
 
   acquired = False
+  token = None
+  client = None
   try:
     import redis.asyncio as aioredis
 
     client = aioredis.from_url(redis_url, decode_responses=True)
-    try:
-      acquired = bool(await client.set(name, '1', nx=True, ex=ttl_seconds))
-    finally:
-      await client.aclose()
+    token = f'{name}:{id(client)}'
+    acquired = bool(await client.set(name, token, nx=True, ex=ttl_seconds))
+    yield acquired
   except Exception:
-    logger.exception('Scheduler lock unavailable; running sweep unlocked for %s', name)
-    acquired = True
-
-  yield acquired
+    logger.exception('Scheduler lock unavailable; sweep %s SKIPPED (fail-closed)', name)
+    yield False
+  finally:
+    if client is not None:
+      try:
+        if acquired:
+          await client.eval(
+            "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
+            1,
+            name,
+            token,
+          )
+      finally:
+        await client.aclose()
 
 
 async def _run_locked(name: str, redis_url: str, ttl_seconds: int, fn) -> None:

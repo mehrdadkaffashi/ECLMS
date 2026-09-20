@@ -20,8 +20,9 @@ export default class ErrorBoundary extends Component<Props, State> {
     return { hasError: true, error };
   }
 
-  override componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('[ErrorBoundary]', error.message, info.componentStack);
+  override componentDidCatch(_error: Error, _info: ErrorInfo) {
+    void _error;
+    void _info;
   }
 
   override render() {
@@ -38,7 +39,7 @@ export default class ErrorBoundary extends Component<Props, State> {
         }}>
           <h3 style={{ margin: '0 0 8px', fontSize: '16px' }}>Something went wrong</h3>
           <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#64748b' }}>
-            {this.state.error?.message || 'An unexpected error occurred'}
+            An unexpected error occurred. Please retry or contact your administrator.
           </p>
           <button
             onClick={() => this.setState({ hasError: false, error: null })}

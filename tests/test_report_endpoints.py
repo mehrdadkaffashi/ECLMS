@@ -17,6 +17,18 @@ def test_report_export_requires_auth():
     assert r.json()['error']['code'] == 'UNAUTHORIZED'
 
 
+def test_report_export_rejects_unbounded_limit(authed_client):
+  client, headers = authed_client
+  response = client.get('/api/v1/reporting/export.csv?limit=5001', headers=headers)
+  assert response.status_code == 422
+
+
+def test_audit_export_rejects_unbounded_limit(authed_client):
+  client, headers = authed_client
+  response = client.get('/api/v1/audit/export.csv?limit=5001', headers=headers)
+  assert response.status_code == 422
+
+
 def test_document_download_requires_auth():
   with TestClient(app) as client:
     r = client.get('/api/v1/documents/00000000000000000000000000000000/download')

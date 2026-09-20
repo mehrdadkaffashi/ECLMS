@@ -5,7 +5,7 @@ from __future__ import annotations
 import csv
 from io import StringIO
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from fastapi.responses import Response
 
 from backend.api.security import require_permission
@@ -36,11 +36,15 @@ async def list_audit_events(
 
 
 @router.get('/export.csv')
-async def export_audit_csv(request: Request, limit: int = 500, offset: int = 0):
-  """Return the caller's own organization audit events as a CSV download."""
+async def export_audit_csv(
+  request: Request,
+  limit: int = Query(default=500, ge=1, le=5000),
+  offset: int = Query(default=0, ge=0),
+):
+  """Return one bounded page of the caller's own audit events as a CSV."""
   actor = await require_permission(request, 'user.manage')
   store = request.app.state.container.get_service('audit.store')
-  events = await store.list_all(actor.organization_id, limit=max(1, min(limit, 5000)), offset=max(0, offset))
+  events = await store.list_all(actor.organization_id, limit=limit, offset=offset)
   buffer = StringIO()
   writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS, extrasaction='ignore')
   writer.writeheader()
@@ -49,5 +53,9 @@ async def export_audit_csv(request: Request, limit: int = 500, offset: int = 0):
   return Response(
     content=buffer.getvalue(),
     media_type='text/csv',
-    headers={'Content-Disposition': 'attachment; filename="audit_export.csv"'},
+    headers={
+      'Content-Disposition': 'attachment; filename="audit_export.csv"',
+      'X-ECLMS-Export-Limit': str(limit),
+      'X-ECLMS-Export-Offset': str(offset),
+    },
   )

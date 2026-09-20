@@ -9,6 +9,16 @@ RUN npm run build
 FROM nginx:1.27-alpine
 COPY --from=frontend-build /frontend/dist /usr/share/nginx/html
 COPY nginx.conf /etc/nginx/nginx.conf
-# TLS files are supplied by the compose volume at runtime. Keeping them out
-# of the image build also allows the proxy image to build from the frontend
-# context, where no `tls/` directory is expected.
+
+# Entrypoint script checks for TLS certificates before booting Nginx
+RUN echo $'#!/bin/sh\n\
+if [ ! -s /etc/nginx/tls/eclms.localhost.crt ] || [ ! -s /etc/nginx/tls/eclms.localhost.key ]; then\n\
+  echo "[ECLMS ERROR] TLS certificate or key missing in /etc/nginx/tls/"\n\
+  echo "Run powershell ./scripts/tls/gen-certs.ps1 or mount valid TLS certificates to /etc/nginx/tls/"\n\
+  exit 1\n\
+fi\n\
+if ! openssl x509 -in /etc/nginx/tls/eclms.localhost.crt -noout || ! openssl pkey -in /etc/nginx/tls/eclms.localhost.key -noout; then\n\
+  echo "[ECLMS ERROR] TLS files are not valid PEM certificate/key material."\n\
+  exit 1\n\
+fi\n\
+exec nginx -g "daemon off;"' > /docker-entrypoint.d/99-check-tls.sh && chmod +x /docker-entrypoint.d/99-check-tls.sh

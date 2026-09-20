@@ -2,6 +2,18 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-09-18 - Enterprise hardening controls
+
+- Added a Redis-backed, fail-closed distributed rate limiter and ownership-safe scheduler locking for multi-replica production deployments.
+- Hardened OIDC with single-use callback state, refresh-token issuance, audited logins, and explicit IdP-group-to-local-role JIT activation; new external identities remain inactive unless that mapping is deliberately enabled.
+- Bounded synchronous reporting/audit CSV exports, added backup-retention pruning, restricted public metrics proxy access, and supplied production Prometheus scrape/alert configuration.
+- Hardened TLS bootstrap: local certificate generation fails safely without OpenSSL and the proxy rejects invalid PEM material rather than starting insecurely.
+- Added the secret-rotation runbook and a seven-year tenant archive/offboarding policy. The automated archival/purge workflow remains open.
+- Added database-level PostgreSQL audit immutability migration; verified on PostgreSQL with INSERT allowed and UPDATE/DELETE blocked by the append-only trigger.
+- Closed Gate C: end-to-end business lifecycle E2E test, complete cross-tenant isolation matrix (finances, obligations, notifications added), and auditable scheduled overdue sweeps.
+- Closed Gate D: Alertmanager delivery integration (email/webhook receivers) and a Playwright browser E2E baseline (login + error paths, 2 tests).
+- Security: upgraded `vitest` to 4.1.11 to clear the `@vitest/mocker` path-traversal advisory; `npm audit` reports 0 vulnerabilities. Login inputs gained `id` attributes (a11y + E2E).
+
 ## 2026-08-31 - Phase 11: i18n foundation
 
 - **Installed i18next + react-i18next** for client-side internationalization.
