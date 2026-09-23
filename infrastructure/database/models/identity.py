@@ -24,6 +24,16 @@ class OrganizationModel(Base):
   parent_organization_id: Mapped[str | None] = mapped_column(String(32), ForeignKey('organizations.id'), nullable=True)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
   updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+  # Offboarding fields (7-year retention per governance/Tenant_Offboarding_Policy.md)
+  offboarded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+  offboarded_by: Mapped[str | None] = mapped_column(String(32), nullable=True)
+  offboarding_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+  offboarding_status: Mapped[str | None] = mapped_column(String(30), nullable=True, index=True)
+  archive_export_path: Mapped[str | None] = mapped_column(String(500), nullable=True)
+  archive_completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+  purge_scheduled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+  purge_executed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+  legal_hold: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
   users: Mapped[list[UserModel]] = relationship(back_populates='organization')
 

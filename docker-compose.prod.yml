@@ -53,6 +53,11 @@ services:
       ECLMS_SCHEDULER_LOCK_REDIS_URL: redis://redis:6379/0
       ECLMS_DATABASE_POOL_PRE_PING: 'true'
       ECLMS_DATABASE_POOL_RECYCLE: '3600'
+      # Optional external-platform endpoints (real ERP/accounting connectors are
+      # deferred by ADR-009; when wired, the connector POST path activates
+      # instead of dry-run). Empty by default, so omission keeps dry-run.
+      ECLMS_ERP_ENDPOINT: ${ECLMS_ERP_ENDPOINT:-}
+      ECLMS_ACCOUNTING_ENDPOINT: ${ECLMS_ACCOUNTING_ENDPOINT:-}
 
   db:
     profiles:
@@ -144,12 +149,25 @@ services:
     profiles:
       - production
     restart: unless-stopped
+    # Mock the ALERTMANAGER_REFERENCES block so title comments stay accurate.
     command:
-      - --config.file=/etc/alertmanager/alertmanager.yml
       - --storage.path=/alertmanager
       - --web.listen-address=:9093
+    entrypoint:
+      - /bin/sh
+      - /etc/alertmanager/entrypoint.sh
+    environment:
+      ECLMS_ALERT_SMTP_HOST: ${ECLMS_ALERT_SMTP_HOST:-localhost:25}
+      ECLMS_ALERT_SMTP_FROM: ${ECLMS_ALERT_SMTP_FROM:-eclms-alerts@localhost}
+      ECLMS_ALERT_SMTP_USER: ${ECLMS_ALERT_SMTP_USER:-}
+      ECLMS_ALERT_SMTP_PASSWORD: ${ECLMS_ALERT_SMTP_PASSWORD:-}
+      ECLMS_ALERT_SMTP_TLS: ${ECLMS_ALERT_SMTP_TLS:-false}
+      ECLMS_ALERT_EMAIL_TO: ${ECLMS_ALERT_EMAIL_TO:-ops@example.invalid}
+      ECLMS_ALERT_WEBHOOK_URL: ${ECLMS_ALERT_WEBHOOK_URL:-http://localhost:9418/eclms-alerts}
+      ECLMS_ALERT_CRITICAL_WEBHOOK_URL: ${ECLMS_ALERT_CRITICAL_WEBHOOK_URL:-http://localhost:9419/eclms-critical}
     volumes:
-      - ./deploy/observability/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - ./deploy/observability/alertmanager.yml.tpl:/etc/alertmanager/alertmanager.yml.tpl:ro
+      - ./scripts/docker/alertmanager-entrypoint.sh:/etc/alertmanager/entrypoint.sh:ro
       - eclms-alertmanager-data:/alertmanager
     depends_on:
       prometheus:

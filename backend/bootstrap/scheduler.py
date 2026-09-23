@@ -140,6 +140,13 @@ def start_scheduler(container: ModuleContainer, settings) -> Any:
       'sweep_overdue',
       'sweep:obligations:overdue',
     ),
+    (
+      'offboarding-purge-sweep',
+      settings.overdue_sweep_interval_minutes,
+      'identity.offboarding',
+      'run_scheduled_purges',
+      'sweep:offboarding:purge',
+    ),
   ]
 
   for job_id, interval, service_name, method, lock_name in jobs:
