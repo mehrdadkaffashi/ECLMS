@@ -519,6 +519,14 @@ Release-readiness blockers recorded at the time (superseded by the Phase 6.9 sec
 - Established a `theme` module for design tokens (colors, btn, pill, input helpers), standardizing UI elements across the new pages without pulling in a heavyweight framework.
 - Maintained a completely green pipeline: `npm run build` (276KB index), `npm run lint` (0 errors, 57 warnings), 12/12 Vitest tests, and 3/3 Playwright e2e tests (auth + admin offboarding) against the live compose stack.
 
+### ✅ Phase 11 — Persian i18n (2026-09-28)
+
+- Extended `en.json` + `fa.json` with ~200 new keys under `page.contracts.*`, `page.users.*`, `page.notifications.*`, `page.audit.*`, `page.reporting.*`, `page.intelligence.*`, `page.admin.*`
+- Wired `t()` into all new page components (ContractsPage, WorkflowsPage, UsersPage, NotificationsPage, AuditPage, ReportingPage, IntelligencePage, AdminPage + all admin panels)
+- `setupTests.ts` initializes i18next so Vitest component tests resolve translations
+- FR-0210 marked Implemented in `docs/11_Functional_Requirements.md`
+- Gates green: lint 0 errors / 57 warnings, build 301KB index, 12/12 Vitest tests
+
 A full repository read (backend, frontend, infrastructure, tests, and all 214 markdown
 files) produced `docs/29_Remediation_Roadmap.md`, which is now the authoritative forward
 plan. The historical phase log above is frozen; forward work is numbered from 6.9

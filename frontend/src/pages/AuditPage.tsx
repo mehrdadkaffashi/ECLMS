@@ -11,15 +11,15 @@ export default function AuditPage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
-          <h2 style={{ fontSize: '18px', margin: 0 }}>Immutable Audit Trail (Article VIII)</h2>
-          <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>Append-only record of all system events and domain transitions.</p>
+          <h2 style={{ fontSize: '18px', margin: 0 }}>{t('page.audit.title')}</h2>
+          <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>{t('page.audit.subtitle')}</p>
         </div>
         <div style={{ display: 'flex', gap: '8px' }}>
           <button onClick={refreshAudit} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
             <RefreshCw size={14} /> {t('common.refresh')}
           </button>
           <button onClick={() => downloadAuthenticated('/api/v1/audit/export.csv?limit=500', { Authorization: `Bearer ${token}` }, `audit_export_${Date.now()}.csv`)} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-            <Download size={14} /> Export CSV
+            <Download size={14} /> {t('page.audit.exportCsv')}
           </button>
         </div>
       </div>
@@ -28,17 +28,17 @@ export default function AuditPage() {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>
           <thead>
             <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569' }}>
-              <th scope="col" style={{ padding: '12px 16px' }}>Timestamp</th>
-              <th scope="col" style={{ padding: '12px 16px' }}>Event Type</th>
-              <th scope="col" style={{ padding: '12px 16px' }}>Module</th>
-              <th scope="col" style={{ padding: '12px 16px' }}>Entity</th>
-              <th scope="col" style={{ padding: '12px 16px' }}>Actor ID</th>
+              <th scope="col" style={{ padding: '12px 16px' }}>{t('page.audit.timestamp')}</th>
+              <th scope="col" style={{ padding: '12px 16px' }}>{t('page.audit.eventType')}</th>
+              <th scope="col" style={{ padding: '12px 16px' }}>{t('page.audit.module')}</th>
+              <th scope="col" style={{ padding: '12px 16px' }}>{t('page.audit.entity')}</th>
+              <th scope="col" style={{ padding: '12px 16px' }}>{t('page.audit.actor')}</th>
             </tr>
           </thead>
           <tbody>
             {auditLogs.length === 0 ? (
               <tr>
-                <td colSpan={5} style={{ padding: '32px', textAlign: 'center', color: '#94a3b8' }}>No audit records found.</td>
+                <td colSpan={5} style={{ padding: '32px', textAlign: 'center', color: '#94a3b8' }}>{t('page.audit.noRecords')}</td>
               </tr>
             ) : auditLogs.map(a => (
               <tr key={a.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -46,7 +46,7 @@ export default function AuditPage() {
                 <td style={{ padding: '12px 16px' }}><code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', color: '#7c3aed', fontWeight: 600 }}>{a.event_type}</code></td>
                 <td style={{ padding: '12px 16px', color: '#334155' }}>{a.source_module}</td>
                 <td style={{ padding: '12px 16px', color: '#475569' }}>{a.entity_type ? `${a.entity_type}: ${a.entity_id}` : '-'}</td>
-                <td style={{ padding: '12px 16px', color: '#64748b', fontFamily: 'monospace' }}>{a.actor_id || 'system'}</td>
+                <td style={{ padding: '12px 16px', color: '#64748b', fontFamily: 'monospace' }}>{a.actor_id || t('page.audit.system')}</td>
               </tr>
             ))}
           </tbody>

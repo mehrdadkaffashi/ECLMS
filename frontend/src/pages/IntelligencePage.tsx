@@ -29,7 +29,7 @@ export default function IntelligencePage() {
       const data = await api<ContractRiskAssessment>(`/api/v1/intelligence/risk/contracts/${contractId}`, {}, headers);
       setContractRisk(data);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Risk assessment failed');
+      toast.error(e instanceof Error ? e.message : t('intelligence.riskAssessmentFailed'));
     }
   };
 
@@ -38,7 +38,7 @@ export default function IntelligencePage() {
       const data = await api<ClauseAnalysisResult>(`/api/v1/intelligence/clauses/${contractId}`, {}, headers);
       setClauseAnalysis(data);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Clause analysis failed');
+      toast.error(e instanceof Error ? e.message : t('intelligence.clauseAnalysisFailed'));
     }
   };
 
@@ -49,7 +49,7 @@ export default function IntelligencePage() {
       const data = await api<{ results: SearchHit[]; query: string }>(`/api/v1/intelligence/search?q=${encodeURIComponent(searchQuery)}&limit=10`, {}, headers);
       setSearchResults(data.results || []);
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Search failed');
+      toast.error(e instanceof Error ? e.message : t('intelligence.searchFailed'));
     }
   };
 
@@ -57,22 +57,22 @@ export default function IntelligencePage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
         <div>
-          <h2 style={{ fontSize: '18px', margin: 0 }}>Intelligence & Optimization</h2>
-          <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>Risk detection, clause analysis, semantic search, and predictive alerts.</p>
+          <h2 style={{ fontSize: '18px', margin: 0 }}>{t('page.intelligence.title')}</h2>
+          <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>{t('page.intelligence.subtitle')}</p>
         </div>
         <button onClick={refreshIntelligence} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-          <RefreshCw size={14} /> {t('common.refresh')} Intelligence
+          <RefreshCw size={14} /> {t('page.intelligence.refreshIntelligence')}
         </button>
       </div>
 
-      <RiskOverviewCard riskOverview={riskOverview} onAssess={handleAssessContractRisk} onAnalyze={handleAnalyzeClauses} />
+      <RiskOverviewCard riskOverview={riskOverview} onAssess={handleAssessContractRisk} onAnalyze={handleAnalyzeClauses} t={t} />
 
-      {contractRisk && <ContractRiskCard assessment={contractRisk} onDismiss={() => setContractRisk(null)} />}
+      {contractRisk && <ContractRiskCard assessment={contractRisk} onDismiss={() => setContractRisk(null)} t={t} />}
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '24px', marginBottom: '24px' }}>
         <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
           <h3 style={{ fontSize: '16px', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-            <FileSearch size={18} color="#7c3aed" /> Clause Analysis
+            <FileSearch size={18} color="#7c3aed" /> {t('intelligence.clauseAnalysis')}
           </h3>
           {!clauseAnalysis ? (
             <div style={{ color: '#94a3b8', fontSize: '13px', textAlign: 'center', padding: '24px' }}>
@@ -112,11 +112,11 @@ export default function IntelligencePage() {
 
         <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
           <h3 style={{ fontSize: '16px', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-            <Bell size={18} color="#7c3aed" /> Predictive Alerts ({alerts.length})
+            <Bell size={18} color="#7c3aed" /> {t('page.intelligence.predictiveAlerts', { count: alerts.length })}
           </h3>
           {alerts.length === 0 ? (
             <div style={{ color: '#94a3b8', fontSize: '13px', textAlign: 'center', padding: '24px' }}>
-              No predictive alerts. Expiring contracts, due obligations, and high-risk contracts appear here.
+              {t('page.intelligence.noAlerts')}
             </div>
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '360px', overflowY: 'auto' }}>
@@ -138,23 +138,23 @@ export default function IntelligencePage() {
 
       <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
         <h3 style={{ fontSize: '16px', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-          <Search size={18} color="#7c3aed" /> Semantic Contract Search
+          <Search size={18} color="#7c3aed" /> {t('intelligence.semanticSearch')}
         </h3>
         <form onSubmit={handleSemanticSearch} style={{ display: 'flex', gap: '10px', marginBottom: '16px' }}>
           <input
             type="text"
             value={searchQuery}
             onChange={e => setSearchQuery(e.target.value)}
-            placeholder="e.g. indemnification liability cap payment terms"
+            placeholder={t('intelligence.searchPlaceholder')}
             style={{ flex: 1, padding: '10px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '14px' }}
           />
           <button type="submit" style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '6px', fontWeight: 600, cursor: 'pointer' }}>
-            Search
+            {t('page.intelligence.search')}
           </button>
         </form>
         {searchResults.length === 0 ? (
           <div style={{ color: '#94a3b8', fontSize: '13px', textAlign: 'center', padding: '16px' }}>
-            Search results appear here. Contracts must have version text content to be indexable.
+            {t('page.intelligence.noSearchResults')}
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -168,7 +168,7 @@ export default function IntelligencePage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
                   <span style={{ fontWeight: 600, fontSize: '14px', color: '#0f172a' }}>{r.title}</span>
                   <span style={{ background: '#e0e7ff', color: '#3730a3', fontSize: '11px', padding: '2px 8px', borderRadius: '10px', fontWeight: 700 }}>
-                    {(r.similarity_score * 100).toFixed(1)}% match
+                    {t('page.intelligence.matchPercent', { score: (r.similarity_score * 100).toFixed(1) })}
                   </span>
                 </div>
                 <div style={{ fontSize: '12px', color: '#64748b' }}>{r.snippet}</div>
@@ -194,10 +194,12 @@ function RiskOverviewCard({
   riskOverview,
   onAssess,
   onAnalyze,
+  t,
 }: {
   riskOverview: OrganizationRiskSummary | null;
   onAssess: (contractId: string) => void;
   onAnalyze: (contractId: string) => void;
+  t: (key: string) => string;
 }) {
   const rows: RiskRow[] = (riskOverview?.contracts || []).map(c => ({
     contract_id: c.contract_id,
@@ -211,12 +213,12 @@ function RiskOverviewCard({
     <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #f1f5f9', paddingBottom: '12px' }}>
         <h3 style={{ fontSize: '16px', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-          <AlertTriangle size={18} color="#d97706" /> Portfolio Risk Overview
+          <AlertTriangle size={18} color="#d97706" /> {t('page.intelligence.portfolioRisk')}
         </h3>
         <div style={{ display: 'flex', gap: '20px', fontSize: '14px' }}>
-          <span>Contracts Assessed: <strong>{riskOverview?.total_contracts_assessed ?? 0}</strong></span>
-          <span>High/Critical: <strong style={{ color: (riskOverview?.high_or_critical_risk_contracts || 0) > 0 ? '#dc2626' : '#166534' }}>{riskOverview?.high_or_critical_risk_contracts ?? 0}</strong></span>
-          <span>Avg Score: <strong style={{ color: '#3b82f6' }}>{riskOverview?.average_portfolio_risk_score ?? 0}</strong></span>
+          <span>{t('page.intelligence.contractsAssessed')}: <strong>{riskOverview?.total_contracts_assessed ?? 0}</strong></span>
+          <span>{t('page.intelligence.highCritical')}: <strong style={{ color: (riskOverview?.high_or_critical_risk_contracts || 0) > 0 ? '#dc2626' : '#166534' }}>{riskOverview?.high_or_critical_risk_contracts ?? 0}</strong></span>
+          <span>{t('page.intelligence.avgScore')}: <strong style={{ color: '#3b82f6' }}>{riskOverview?.average_portfolio_risk_score ?? 0}</strong></span>
         </div>
       </div>
 
@@ -225,15 +227,15 @@ function RiskOverviewCard({
           <thead>
             <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '11px', textTransform: 'uppercase' }}>
               <th scope="col" style={{ padding: '10px 12px' }}>Contract</th>
-              <th scope="col" style={{ padding: '10px 12px' }}>Score</th>
-              <th scope="col" style={{ padding: '10px 12px' }}>Risk Level</th>
-              <th scope="col" style={{ padding: '10px 12px', textAlign: 'right' }}>Actions</th>
+              <th scope="col" style={{ padding: '10px 12px' }}>{t('page.intelligence.score')}</th>
+              <th scope="col" style={{ padding: '10px 12px' }}>{t('page.intelligence.riskLevel')}</th>
+              <th scope="col" style={{ padding: '10px 12px', textAlign: 'right' }}>{t('page.intelligence.actions')}</th>
             </tr>
           </thead>
           <tbody>
             {rows.length === 0 ? (
               <tr><td colSpan={4} style={{ padding: '24px', textAlign: 'center', color: '#94a3b8' }}>
-                No contracts to assess. Create contracts in the Contracts tab.
+                {t('page.intelligence.noContractsToAssess')}
               </td></tr>
             ) : rows.map(c => (
               <tr key={c.contract_id} style={{ borderBottom: '1px solid #f1f5f9' }}>
@@ -249,13 +251,13 @@ function RiskOverviewCard({
                     onClick={() => onAssess(c.contract_id)}
                     style={{ background: '#f1f5f9', color: '#7c3aed', border: '1px solid #e9d5ff', padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 600, cursor: 'pointer', marginRight: '6px' }}
                   >
-                    Assess
+                    {t('intelligence.assessRisk')}
                   </button>
                   <button
                     onClick={() => onAnalyze(c.contract_id)}
                     style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '4px 10px', borderRadius: '6px', fontSize: '11px', fontWeight: 600, cursor: 'pointer' }}
                   >
-                    Analyze Clauses
+                    {t('intelligence.analyzeClauses')}
                   </button>
                 </td>
               </tr>
@@ -267,12 +269,12 @@ function RiskOverviewCard({
   );
 }
 
-function ContractRiskCard({ assessment, onDismiss }: { assessment: ContractRiskAssessment; onDismiss: () => void }) {
+function ContractRiskCard({ assessment, onDismiss, t }: { assessment: ContractRiskAssessment; onDismiss: () => void; t: (key: string) => string }) {
   return (
     <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', marginBottom: '24px', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #f1f5f9', paddingBottom: '12px' }}>
         <h3 style={{ fontSize: '16px', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-          <AlertTriangle size={18} color="#d97706" /> Risk Assessment — Contract {assessment.entity_id?.slice(0, 8)}
+          <AlertTriangle size={18} color="#d97706" /> {t('intelligence.riskAssessment')} — Contract {assessment.entity_id?.slice(0, 8)}
           <span style={{ padding: '3px 10px', borderRadius: '12px', fontSize: '11px', fontWeight: 700, background: riskStyle(assessment.risk_level).bg, color: riskStyle(assessment.risk_level).color }}>
             {assessment.risk_level} · {assessment.overall_score}/100
           </span>

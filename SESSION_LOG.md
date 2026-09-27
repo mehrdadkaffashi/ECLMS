@@ -1529,3 +1529,9 @@ pm run test (Vitest) — 12 tests passed (4 files)
 - 
 px playwright test — 3 passed (auth login, invalid credentials, admin offboarding navigation) against live compose stack
 - Stack note: migrate service image was stale (missing h5i6j7k8l9m0); ran lembic upgrade head manually via clms-open-api image. DB at single head h5i6j7k8l9m0.
+
+### Session 2026-09-28 - Persian i18n (FR-0210)
+
+Wired the existing en/fa locale files into all new pages. Locale files extended with ~200 new keys under page.contracts.*, page.users.*, page.notifications.*, page.audit.*, page.reporting.*, page.intelligence.*, page.admin.*. All new page components now use 	() instead of hardcoded English strings. setupTests.ts initializes i18next so Vitest component tests resolve translations.
+
+**Verification:** lint 0 errors / 57 warnings, build passes (301KB index chunk), 12/12 Vitest tests pass.

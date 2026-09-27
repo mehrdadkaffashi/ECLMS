@@ -2,26 +2,15 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
-## 2026-09-26 - Frontend overhaul: routing, lazy pages, and Admin workspace
+## 2026-09-28 - Persian i18n (FR-0210)
 
-### Frontend
+- **FR-0210 closed**: All new page components now use `t()` with full en/fa locale coverage
+- **Locale files**: ~200 new keys added under `page.contracts.*`, `page.users.*`, `page.notifications.*`, `page.audit.*`, `page.reporting.*`, `page.intelligence.*`, `page.admin.*`
+- **Test setup**: `setupTests.ts` initializes i18next so Vitest component tests resolve translations
+- **Pages wired**: ContractsPage, WorkflowsPage, UsersPage, NotificationsPage, AuditPage, ReportingPage, IntelligencePage, LoginPage, AdminPage + all admin panels (Roles, Users, Offboarding, WordTemplates, Intelligence)
+- **Verification**: lint 0 errors / 57 warnings, build 301KB index chunk, 12/12 Vitest tests pass
 
-- **Bundle size**: Main chunk dropped from 503KB to 276KB (well under the 500KB Vite budget) through `react-router-dom` + `React.lazy()` code-splitting; each of the 16 tabs is now a separate async chunk.
-- **App.tsx**: Reduced from 127KB / 2,027 lines to a routed layout shell. Extracts all inline tab content into `src/pages/*.tsx`.
-- **Hash-based routing**: HashRouter with URL patterns matching `/#/contracts`, `/#/admin`, etc. for maximum compatibility with static hosting.
-- **AppContext**: New React context (`src/context/AppContext.tsx`) holds auth, shared domain state, and cross-page action handlers (avoiding per-page duplicate fetch logic).
-- **Admin workspace** (`src/pages/admin/`): Complete rewrite of AdminCenterTab into an administrative console with six sub-panels:
-  - _Roles_: Full 6-role catalog with permission toggles, calls `PUT /identity/roles/{role}/permissions` (was missing LEGAL/FINANCE/CONTRACT_ADVISOR roles).
-  - _Users_: Complete user lifecycle (provision, edit, password reset, status, RBAC roles).
-  - _Tenant Offboarding_: New console — initiate offboard, complete archive, apply/lift legal hold, purge, view status, export CSV. Guards clearly; purge requires two-step confirmation.
-  - _Word Templates_: Upload and list Word document templates (now using `api()` client, no more raw `fetch`).
-  - _Intelligence_: LLM profile management shortcut.
-  - _System Health_: Readiness, pool gauges, and Prometheus metrics drill-down.
-- **Types**: Extended `src/types/api.ts` with User, RoleDefinition, PermissionDefinition, OffboardingStatus, WorkflowStep, WorkflowHistoryItem, AuditItem, WordTemplate.
-- **Design language**: Added `src/theme.ts` with shared tokens (colors, helpers for `btn`, `pill`, `card`, `banner`, etc.).
-- **Tests**: Added 3 new Vitest component tests for `OffboardingPanel` (status loading, initiation flow, legal hold guard). Added `e2e/admin.spec.ts` Playwright test for the admin/offboarding navigation flow. Fixed Vitest config to exclude `e2e/` specs from the Vitest run (pre-existing silent failure). Playwright `webServer` config added for self-managed dev server lifecycle.
-- **E2E verified**: 3/3 Playwright tests pass against live compose stack (login, invalid credentials, admin offboarding navigation).
-- **Lint**: 0 errors retained; warnings reduced from 83 to 52.
+
 
 
 

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Lock, Shield } from 'lucide-react';
 import { api } from '../../api';
 import { toast } from '../../toast';
@@ -13,6 +14,7 @@ interface Props {
 }
 
 export default function RolesPanel({ headers }: Props) {
+  const { t } = useTranslation();
   const [roles, setRoles] = useState<RoleDefinition[]>([]);
   const [role, setRole] = useState('CONTRACT_MANAGER');
   const [permissions, setPermissions] = useState<Array<PermissionDefinition & { enabled: boolean }>>([]);
@@ -75,7 +77,7 @@ export default function RolesPanel({ headers }: Props) {
     <div style={{ display: 'grid', gridTemplateColumns: '260px 1fr', gap: '24px' }}>
       <div>
         <h3 style={{ fontSize: '15px', margin: '0 0 12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <Shield size={16} color="#7c3aed" /> Role catalog
+          <Shield size={16} color="#7c3aed" /> {t('page.admin.roles.roleCatalog')}
         </h3>
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
           {roles.map(r => (
@@ -102,21 +104,21 @@ export default function RolesPanel({ headers }: Props) {
       </div>
 
       <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '20px' }}>
-        <h3 style={{ margin: '0 0 4px', fontSize: '16px' }}>{role} permissions</h3>
+        <h3 style={{ margin: '0 0 4px', fontSize: '16px' }}>{t('page.admin.roles.rolePermissions', { role })}</h3>
         <p style={{ color: '#64748b', fontSize: '12px', margin: '0 0 16px' }}>
-          Enable or disable each capability. Changes apply to every user holding this role.
+          {t('page.admin.roles.roleDesc')}
         </p>
 
         {isAdmin && (
           <div style={{ background: '#fef3c7', color: '#92400e', padding: '10px 12px', borderRadius: '8px', marginBottom: '14px', fontSize: '12px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Lock size={15} /> The ADMIN role is protected and cannot be reduced through this screen.
+            <Lock size={15} /> {t('page.admin.roles.adminProtected')}
           </div>
         )}
 
         {loading ? (
-          <div style={{ color: '#64748b', fontSize: '13px' }}>Loading permissions…</div>
+          <div style={{ color: '#64748b', fontSize: '13px' }}>{t('page.admin.roles.loadingPermissions')}</div>
         ) : permissions.length === 0 ? (
-          <div style={{ color: '#94a3b8', fontSize: '13px' }}>No permissions registered.</div>
+          <div style={{ color: '#94a3b8', fontSize: '13px' }}>{t('page.admin.roles.noPermissions')}</div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '8px' }}>
             {permissions.map(permission => (
@@ -146,7 +148,7 @@ export default function RolesPanel({ headers }: Props) {
           disabled={saving || isAdmin}
           style={{ marginTop: '14px', background: isAdmin ? '#cbd5e1' : '#4338ca', color: '#fff', border: 'none', borderRadius: '7px', padding: '9px 14px', fontWeight: 700, fontSize: '12px', cursor: isAdmin ? 'not-allowed' : 'pointer' }}
         >
-          {saving ? 'Saving…' : 'Save permissions'}
+          {saving ? 'Saving…' : t('page.admin.roles.savePermissions')}
         </button>
       </div>
     </div>

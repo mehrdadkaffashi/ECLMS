@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   ArrowRight,
   Bell,
@@ -22,23 +23,24 @@ import SystemHealthPanel from './SystemHealthPanel';
 
 type Section = 'overview' | 'roles' | 'users' | 'offboarding' | 'templates' | 'intelligence' | 'system';
 
-const sections: Array<{ id: Section; label: string; icon: typeof Shield }> = [
-  { id: 'overview', label: 'Overview', icon: Shield },
-  { id: 'roles', label: 'Roles & permissions', icon: Shield },
-  { id: 'users', label: 'User lifecycle', icon: Users },
-  { id: 'offboarding', label: 'Tenant offboarding', icon: Cpu },
-  { id: 'templates', label: 'Word templates', icon: FileText },
-  { id: 'intelligence', label: 'Intelligence', icon: Brain },
-  { id: 'system', label: 'System health', icon: Cpu },
-];
-
 const card: React.CSSProperties = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px' };
 const button: React.CSSProperties = { border: 'none', borderRadius: '7px', padding: '9px 12px', fontWeight: 700, fontSize: '12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '7px' };
 
 export default function AdminPage() {
   const { user, users, can, headers } = useApp();
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const [section, setSection] = useState<Section>('overview');
+
+  const sections: Array<{ id: Section; label: string; icon: typeof Shield }> = [
+    { id: 'overview', label: t('page.admin.workspace.adminOverview'), icon: Shield },
+    { id: 'roles', label: t('page.admin.workspace.rolesPermissions'), icon: Shield },
+    { id: 'users', label: t('page.admin.workspace.userLifecycle'), icon: Users },
+    { id: 'offboarding', label: t('page.admin.workspace.tenantOffboarding'), icon: Cpu },
+    { id: 'templates', label: t('page.admin.workspace.wordTemplates'), icon: FileText },
+    { id: 'intelligence', label: t('page.admin.workspace.intelligence'), icon: Brain },
+    { id: 'system', label: t('page.admin.workspace.systemHealth'), icon: Cpu },
+  ];
 
   const roles = user?.roles || [];
 
@@ -46,9 +48,9 @@ export default function AdminPage() {
     <div>
       <section style={{ background: 'linear-gradient(135deg, #0f172a, #334155)', color: '#fff', borderRadius: '16px', padding: '26px 28px', marginBottom: '18px' }}>
         <div style={{ fontSize: '11px', letterSpacing: '.08em', textTransform: 'uppercase', opacity: .7, fontWeight: 700 }}>Administration</div>
-        <h2 style={{ margin: '8px 0 6px', fontSize: '24px' }}>Keep the workspace governed and ready.</h2>
+        <h2 style={{ margin: '8px 0 6px', fontSize: '24px' }}>{t('page.admin.workspace.title')}</h2>
         <p style={{ margin: 0, color: '#cbd5e1', fontSize: '13px', maxWidth: '650px' }}>
-          Manage access, intelligence settings, tenant lifecycle, and connected systems from one operational control surface.
+          {t('page.admin.workspace.subtitle')}
         </p>
       </section>
 
@@ -88,13 +90,13 @@ export default function AdminPage() {
               <Users size={20} color="#4f46e5" />
               <div style={{ color: '#64748b', fontSize: '12px', marginTop: '14px' }}>Organization users</div>
               <strong style={{ display: 'block', fontSize: '25px', marginTop: '3px' }}>{users.length}</strong>
-              <button onClick={() => setSection('users')} style={{ ...button, marginTop: '13px', background: '#eef2ff', color: '#4338ca' }}>Manage access <ArrowRight size={13} /></button>
+              <button onClick={() => setSection('users')} style={{ ...button, marginTop: '13px', background: '#eef2ff', color: '#4338ca' }}>{t('page.admin.workspace.manageAccess')} <ArrowRight size={13} /></button>
             </section>
             <section style={card}>
               <Brain size={20} color="#7c3aed" />
               <div style={{ color: '#64748b', fontSize: '12px', marginTop: '14px' }}>AI review configuration</div>
               <strong style={{ display: 'block', fontSize: '16px', marginTop: '7px' }}>Workspace intelligence</strong>
-              <button onClick={() => setSection('intelligence')} style={{ ...button, marginTop: '13px', background: '#f5f3ff', color: '#6d28d9' }}>Open settings <ArrowRight size={13} /></button>
+              <button onClick={() => setSection('intelligence')} style={{ ...button, marginTop: '13px', background: '#f5f3ff', color: '#6d28d9' }}>{t('page.admin.workspace.openSettings')} <ArrowRight size={13} /></button>
             </section>
             <section style={card}>
               <Plug size={20} color="#0891b2" />
@@ -122,12 +124,12 @@ export default function AdminPage() {
           </section>
 
           <section style={{ ...card, marginTop: '18px' }}>
-            <h3 style={{ margin: '0 0 12px', fontSize: '15px' }}>Workspace quick links</h3>
+            <h3 style={{ margin: '0 0 12px', fontSize: '15px' }}>{t('page.admin.workspace.quickLinks')}</h3>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px' }}>
-              {can('user.manage') && <QuickLink icon={ScrollText} label="Audit trail" hint="Immutable event log" onClick={() => navigate('/audit')} />}
-              {can('user.manage') && <QuickLink icon={Bell} label="Notifications" hint="In-app, webhooks, deliveries" onClick={() => navigate('/notifications')} />}
-              {can('data.import') && <QuickLink icon={FileText} label="Data import" hint="Bulk CSV loads" onClick={() => navigate('/imports')} />}
-              {can('user.manage') && <QuickLink icon={UserCog} label="System health" hint="Readiness and metrics" onClick={() => setSection('system')} />}
+              {can('user.manage') && <QuickLink icon={ScrollText} label="Audit trail" hint={t('page.admin.workspace.auditTrail')} onClick={() => navigate('/audit')} />}
+              {can('user.manage') && <QuickLink icon={Bell} label="Notifications" hint={t('page.admin.workspace.notifications')} onClick={() => navigate('/notifications')} />}
+              {can('data.import') && <QuickLink icon={FileText} label="Data import" hint={t('page.admin.workspace.dataImport')} onClick={() => navigate('/imports')} />}
+              {can('user.manage') && <QuickLink icon={UserCog} label={t('page.admin.workspace.systemHealth')} hint="Readiness and metrics" onClick={() => setSection('system')} />}
             </div>
           </section>
         </>

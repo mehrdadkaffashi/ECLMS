@@ -12,51 +12,51 @@ export default function ReportingPage() {
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '12px', flexWrap: 'wrap' }}>
         <div>
-          <h2 style={{ fontSize: '18px', margin: 0 }}>Executive Intelligence &amp; Analytics (RPT-022)</h2>
-          <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>Read-optimized overview of operational, workflow, obligation, and financial metrics.</p>
+          <h2 style={{ fontSize: '18px', margin: 0 }}>{t('page.reporting.title')}</h2>
+          <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>{t('page.reporting.subtitle')}</p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           <button onClick={refreshReporting} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
-            <RefreshCw size={14} /> {t('common.refresh')} Analytics
+            <RefreshCw size={14} /> {t('page.reporting.refreshAnalytics')}
           </button>
           <button onClick={() => downloadAuthenticated('/api/v1/reporting/export.csv', headers, 'eclms-report.csv')} style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
-            <Download size={14} /> Download CSV
+            <Download size={14} /> {t('page.reporting.downloadCsv')}
           </button>
         </div>
       </div>
 
       {!reporting ? (
         <div style={{ background: '#fff', padding: '48px', textAlign: 'center', borderRadius: '10px', border: '1px solid #e2e8f0', color: '#64748b' }}>
-          Loading analytics report...
+          {t('page.reporting.loadingReport')}
         </div>
       ) : (
-        <ReportingCards reporting={reporting} />
+        <ReportingCards reporting={reporting} t={t} />
       )}
     </div>
   );
 }
 
-function ReportingCards({ reporting }: { reporting: ReportingOverview }) {
+function ReportingCards({ reporting, t }: { reporting: ReportingOverview; t: (key: string) => string }) {
   return (
     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '24px' }}>
       <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #f1f5f9', paddingBottom: '12px' }}>
           <h3 style={{ fontSize: '16px', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-            <FileText size={18} color="#7c3aed" /> Contract Analytics
+            <FileText size={18} color="#7c3aed" /> {t('page.reporting.contractAnalytics')}
           </h3>
           <span style={{ fontSize: '20px', fontWeight: 700, color: '#7c3aed' }}>{reporting.contracts?.total_contracts || 0} Total</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '16px' }}>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Active Contracts</div>
+            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.activeContracts')}</div>
             <div style={{ fontSize: '22px', fontWeight: 700, color: '#166534', marginTop: '4px' }}>{reporting.contracts?.active || 0}</div>
           </div>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Avg Lifecycle (Days)</div>
+            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.avgLifecycle')}</div>
             <div style={{ fontSize: '22px', fontWeight: 700, color: '#3b82f6', marginTop: '4px' }}>{reporting.contracts?.avg_lifecycle_days ?? 'N/A'}</div>
           </div>
         </div>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '8px' }}>Distribution by State:</div>
+        <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '8px' }}>{t('page.reporting.distributionByState')}</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {Object.entries(reporting.contracts?.by_state || {}).map(([state, count]) => (
             <span key={state} style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', color: '#334155' }}>
@@ -69,23 +69,23 @@ function ReportingCards({ reporting }: { reporting: ReportingOverview }) {
       <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #f1f5f9', paddingBottom: '12px' }}>
           <h3 style={{ fontSize: '16px', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-            <GitBranch size={18} color="#7c3aed" /> Workflow Engine
+            <GitBranch size={18} color="#7c3aed" /> {t('page.reporting.workflowEngine')}
           </h3>
           <span style={{ fontSize: '20px', fontWeight: 700, color: '#7c3aed' }}>{reporting.workflows?.total_workflows || 0} Total</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '16px' }}>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Avg Step Duration</div>
+            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.avgStepDuration')}</div>
             <div style={{ fontSize: '22px', fontWeight: 700, color: '#3b82f6', marginTop: '4px' }}>{reporting.workflows?.avg_step_days ?? 0} days</div>
           </div>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Approved Ratio</div>
+            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.approvedRatio')}</div>
             <div style={{ fontSize: '22px', fontWeight: 700, color: '#166534', marginTop: '4px' }}>
               {reporting.workflows?.total_workflows ? Math.round(((reporting.workflows?.by_status?.APPROVED || 0) / reporting.workflows.total_workflows) * 100) : 0}%
             </div>
           </div>
         </div>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '8px' }}>Status Breakdown:</div>
+        <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '8px' }}>{t('page.reporting.statusBreakdown')}</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {Object.entries(reporting.workflows?.by_status || {}).map(([status, count]) => (
             <span key={status} style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', color: '#334155' }}>
@@ -98,25 +98,25 @@ function ReportingCards({ reporting }: { reporting: ReportingOverview }) {
       <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #f1f5f9', paddingBottom: '12px' }}>
           <h3 style={{ fontSize: '16px', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-            <CheckCircle2 size={18} color="#7c3aed" /> Obligation Tracking
+            <CheckCircle2 size={18} color="#7c3aed" /> {t('page.reporting.obligationTracking')}
           </h3>
           <span style={{ fontSize: '20px', fontWeight: 700, color: '#7c3aed' }}>{reporting.obligations?.total_obligations || 0} Total</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '16px' }}>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>Overdue Obligations</div>
+            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.overdueObligations')}</div>
             <div style={{ fontSize: '22px', fontWeight: 700, color: reporting.obligations?.overdue ? '#dc2626' : '#166534', marginTop: '4px' }}>
               {reporting.obligations?.overdue || 0}
             </div>
           </div>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>SLA Compliance Rate</div>
+            <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.slaCompliance')}</div>
             <div style={{ fontSize: '22px', fontWeight: 700, color: '#3b82f6', marginTop: '4px' }}>
               {reporting.obligations?.sla_compliance_rate !== null && reporting.obligations?.sla_compliance_rate !== undefined ? `${Math.round(reporting.obligations.sla_compliance_rate * 100)}%` : 'N/A'}
             </div>
           </div>
         </div>
-        <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '8px' }}>Obligation Statuses:</div>
+        <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569', marginBottom: '8px' }}>{t('page.reporting.obligationStatuses')}</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
           {Object.entries(reporting.obligations?.by_status || {}).map(([st, cnt]) => (
             <span key={st} style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', color: '#334155' }}>
@@ -129,29 +129,29 @@ function ReportingCards({ reporting }: { reporting: ReportingOverview }) {
       <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', borderBottom: '1px solid #f1f5f9', paddingBottom: '12px' }}>
           <h3 style={{ fontSize: '16px', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
-            <Activity size={18} color="#7c3aed" /> Financial Exposure &amp; Payments
+            <Activity size={18} color="#7c3aed" /> {t('page.reporting.financialExposure')}
           </h3>
           <span style={{ fontSize: '20px', fontWeight: 700, color: '#7c3aed' }}>${(reporting.finances?.total_value || 0).toLocaleString()} Value</span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '16px' }}>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Total Paid</div>
+            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.totalPaid')}</div>
             <div style={{ fontSize: '18px', fontWeight: 700, color: '#166534', marginTop: '4px' }}>${(reporting.finances?.paid || 0).toLocaleString()}</div>
           </div>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Active Exposure</div>
+            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.activeExposure')}</div>
             <div style={{ fontSize: '18px', fontWeight: 700, color: '#d97706', marginTop: '4px' }}>${(reporting.finances?.active_exposure || 0).toLocaleString()}</div>
           </div>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>Completion Rate</div>
+            <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.completionRate')}</div>
             <div style={{ fontSize: '18px', fontWeight: 700, color: '#3b82f6', marginTop: '4px' }}>
               {reporting.finances?.payment_completion_rate !== null && reporting.finances?.payment_completion_rate !== undefined ? `${Math.round(reporting.finances.payment_completion_rate * 100)}%` : '0%'}
             </div>
           </div>
         </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#64748b', background: '#f8fafc', padding: '8px 12px', borderRadius: '6px' }}>
-          <span>Total Scheduled Installments: <strong>{reporting.finances?.total_payments || 0}</strong></span>
-          <span>Overdue Payments: <strong style={{ color: reporting.finances?.overdue_payments ? '#dc2626' : '#166534' }}>{reporting.finances?.overdue_payments || 0}</strong></span>
+          <span>{t('page.reporting.scheduledInstallments')}: <strong>{reporting.finances?.total_payments || 0}</strong></span>
+          <span>{t('page.reporting.overduePayments')}: <strong style={{ color: reporting.finances?.overdue_payments ? '#dc2626' : '#166534' }}>{reporting.finances?.overdue_payments || 0}</strong></span>
         </div>
       </div>
     </div>

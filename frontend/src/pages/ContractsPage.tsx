@@ -121,10 +121,10 @@ export default function ContractsPage() {
       <section style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '18px', marginBottom: '20px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <h2 style={{ margin: 0, fontSize: '18px' }}>Contract Template Library</h2>
-            <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '13px' }}>Reusable structures for fields, clauses, reviewers, SLAs, and required guarantees.</p>
+            <h2 style={{ margin: 0, fontSize: '18px' }}>{t('contracts.templateLibrary')}</h2>
+            <p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '13px' }}>{t('page.contracts.templateLibraryDesc')}</p>
           </div>
-          <button onClick={refreshTemplates} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '7px 11px', borderRadius: '6px', cursor: 'pointer' }}>Refresh templates</button>
+          <button onClick={refreshTemplates} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '7px 11px', borderRadius: '6px', cursor: 'pointer' }}>{t('page.contracts.refreshTemplates')}</button>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: '12px', marginTop: '14px' }}>
           {templates.map(template => (
@@ -136,11 +136,11 @@ export default function ContractsPage() {
                 <strong>Fields:</strong> {(template.fields || []).map(f => f.label).join(', ')}
               </div>
               <div style={{ fontSize: '11px', color: '#475569', marginTop: '4px' }}>
-                <strong>Guarantees:</strong> {(template.required_guarantees || []).join(', ') || 'None'}
-              </div>
-              <button type="button" onClick={() => applyContractTemplate(template)} style={{ marginTop: '10px', background: '#7c3aed', color: '#fff', border: 'none', borderRadius: '6px', padding: '7px 10px', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}>
-                Use this template
-              </button>
+                  <strong>Guarantees:</strong> {(template.required_guarantees || []).join(', ') || t('contracts.noGuarantees')}
+                </div>
+                <button type="button" onClick={() => applyContractTemplate(template)} style={{ marginTop: '10px', background: '#7c3aed', color: '#fff', border: 'none', borderRadius: '6px', padding: '7px 10px', cursor: 'pointer', fontSize: '12px', fontWeight: 600 }}>
+                  {t('contracts.useTemplate')}
+                </button>
             </div>
           ))}
         </div>
@@ -149,17 +149,17 @@ export default function ContractsPage() {
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '32px' }}>
         <div>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '12px', flexWrap: 'wrap' }}>
-            <h2 style={{ fontSize: '18px', margin: 0 }}>Active Contracts ({filteredContracts.length})</h2>
+            <h2 style={{ fontSize: '18px', margin: 0 }}>{t('page.contracts.activeContracts', { count: filteredContracts.length })}</h2>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <input
                 type="text"
-                placeholder="Search title / ref / counterparty / tag..."
+                placeholder={t('page.contracts.searchPlaceholder')}
                 value={contractSearch}
                 onChange={e => setContractSearch(e.target.value)}
                 style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', width: '240px' }}
               />
               <select value={contractStateFilter} onChange={e => setContractStateFilter(e.target.value)} style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#fff' }}>
-                <option value="">All states</option>
+                <option value="">{t('page.contracts.allStates')}</option>
                 {Array.from(new Set(contracts.map(c => c.state))).map(s => <option key={s}>{s}</option>)}
               </select>
               <button onClick={refreshContracts} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
@@ -173,14 +173,14 @@ export default function ContractsPage() {
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                   <th style={{ padding: '12px 16px' }}>Title / Ref</th>
-                  <th style={{ padding: '12px 16px' }}>Counterparty</th>
-                  <th style={{ padding: '12px 16px' }}>State</th>
+                  <th style={{ padding: '12px 16px' }}>{t('contracts.counterparty')}</th>
+                  <th style={{ padding: '12px 16px' }}>{t('contracts.state')}</th>
                   <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
                 {filteredContracts.length === 0 ? (
-                  <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#94a3b8' }}>No contracts found. Adjust the filters or create one using the form.</td></tr>
+                  <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#94a3b8' }}>{t('page.contracts.noContracts')}</td></tr>
                 ) : filteredContracts.map(c => (
                   <tr key={c.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                     <td style={{ padding: '14px 16px' }}>
@@ -203,14 +203,14 @@ export default function ContractsPage() {
                         onClick={() => setSelectedContractId(c.id)}
                         style={{ background: '#f1f5f9', color: '#7c3aed', border: '1px solid #e9d5ff', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', marginRight: '6px' }}
                       >
-                        Manage
+                        {t('page.contracts.manage')}
                       </button>
                       {c.state === 'DRAFT' && (
                         <button
                           onClick={() => startWorkflow(c.id, newDefId)}
                           style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
                         >
-                          Start Workflow
+                          {t('workflows.startWorkflow')}
                         </button>
                       )}
                       {c.state !== 'DRAFT' && (
@@ -218,7 +218,7 @@ export default function ContractsPage() {
                           onClick={() => navigate('/workflows')}
                           style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
                         >
-                          View Workflow
+                          {t('page.contracts.viewWorkflow')}
                         </button>
                       )}
                     </td>
@@ -234,35 +234,35 @@ export default function ContractsPage() {
             <div style={{ background: '#faf5ff', padding: '24px', borderRadius: '10px', border: '1px solid #ddd6fe', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', marginBottom: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
                 <h3 style={{ fontSize: '16px', margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <FileText size={18} color="#7c3aed" /> Prepare from Template: {prepTemplate.name}
+                  <FileText size={18} color="#7c3aed" /> {t('page.contracts.prepareFromTemplate', { name: prepTemplate.name })}
                 </h3>
-                <button type="button" onClick={() => setPrepTemplate(null)} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}>Cancel</button>
+                <button type="button" onClick={() => setPrepTemplate(null)} style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', cursor: 'pointer' }}>{t('page.contracts.cancel')}</button>
               </div>
               <form onSubmit={handleCreateFromTemplate} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Title
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.title')}
                       <input type="text" value={prepTitle} onChange={e => setPrepTitle(e.target.value)} required style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
                     </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Reference Number
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.referenceNumber')}
                       <input type="text" value={prepRef} onChange={e => setPrepRef(e.target.value)} required style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
                     </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Counterparty
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.counterparty')}
                       <input type="text" value={prepCounterparty} onChange={e => setPrepCounterparty(e.target.value)} required placeholder="e.g. Acme Corp" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
                     </label>
                   </div>
                   <div>
-                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tags
+                    <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.tags')}
                       <input type="text" value={prepTags} onChange={e => setPrepTags(e.target.value)} placeholder="e.g. procurement, 2026" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
                     </label>
                   </div>
                 </div>
                 <div style={{ borderTop: '1px solid #e9d5ff', paddingTop: '14px' }}>
-                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#4c1d95', marginBottom: '10px' }}>Commercial fields (required fields are validated by the template)</div>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#4c1d95', marginBottom: '10px' }}>{t('page.contracts.commercialFields')}</div>
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
                     {(prepTemplate.fields || []).map(field => (
                       <div key={field.key}>
@@ -281,57 +281,57 @@ export default function ContractsPage() {
                 </div>
                 {(prepTemplate.required_guarantees || []).length > 0 && (
                   <div style={{ fontSize: '12px', color: '#6d28d9', background: '#f5f3ff', border: '1px dashed #ddd6fe', borderRadius: '6px', padding: '8px 10px' }}>
-                    After creation, register the required guarantees: <strong>{(prepTemplate.required_guarantees || []).join(', ')}</strong>
+                    {t('page.contracts.requiredGuarantees', { guarantees: (prepTemplate.required_guarantees || []).join(', ') })}<strong>{(prepTemplate.required_guarantees || []).join(', ')}</strong>
                   </div>
                 )}
-                <button type="submit" style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '9px 16px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', alignSelf: 'flex-start' }}>Create contract from template</button>
+                <button type="submit" style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '9px 16px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', alignSelf: 'flex-start' }}>{t('page.contracts.createFromTemplate')}</button>
               </form>
             </div>
           )}
 
           <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
             <h3 style={{ fontSize: '16px', margin: '0 0 16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <Plus size={18} color="#7c3aed" /> New Contract
+              <Plus size={18} color="#7c3aed" /> {t('contracts.newContract')}
             </h3>
             <form onSubmit={handleCreateContract} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Title
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.title')}
                   <input type="text" value={newTitle} onChange={e => setNewTitle(e.target.value)} required placeholder="e.g. Master Services Agreement" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
                 </label>
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Reference Number
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.referenceNumber')}
                   <input type="text" value={newRef} onChange={e => setNewRef(e.target.value)} required placeholder="e.g. MSA-2026-001" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
                 </label>
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Counterparty
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.counterparty')}
                   <input type="text" value={newCounterparty} onChange={e => setNewCounterparty(e.target.value)} required placeholder="e.g. Acme Corp" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
                 </label>
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Tags
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.tags')}
                   <input type="text" value={newTags} onChange={e => setNewTags(e.target.value)} placeholder="e.g. construction, priority, 2026" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
                 </label>
-                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>Separate tags with commas.</div>
+                <div style={{ fontSize: '11px', color: '#94a3b8', marginTop: '4px' }}>{t('page.contracts.newContractDesc')}</div>
               </div>
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Contract content
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.content')}
                   <textarea value={newContent} onChange={e => setNewContent(e.target.value)} rows={8} placeholder="Use a template above or enter the initial contract structure..." style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', boxSizing: 'border-box', resize: 'vertical', fontFamily: 'inherit', marginTop: '4px' }} />
                 </label>
               </div>
               {newStructure.length > 0 && <ContractStructureEditor value={newStructure} onChange={value => { setNewStructure(value); setNewContent(''); }} />}
               <div>
-                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>Initial Workflow Blueprint
+                <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('page.contracts.initialWorkflow')}
                   <select value={newDefId} onChange={e => setNewDefId(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', background: '#fff', marginTop: '4px' }}>
-                    <option value="contract-approval">Standard Approval (Sequential)</option>
-                    <option value="contract-approval-parallel">Parallel Review (Legal + Compliance)</option>
-                    <option value="contract-approval-conditional">Conditional (CFO if Acme)</option>
+                    <option value="contract-approval">{t('page.contracts.standardApproval')}</option>
+                    <option value="contract-approval-parallel">{t('page.contracts.parallelReview')}</option>
+                    <option value="contract-approval-conditional">{t('page.contracts.conditionalApproval')}</option>
                   </select>
                 </label>
               </div>
               <button type="submit" style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 600, fontSize: '14px', cursor: 'pointer', marginTop: '6px' }}>
-                Create Contract
+                {t('page.contracts.createContract')}
               </button>
             </form>
           </div>
