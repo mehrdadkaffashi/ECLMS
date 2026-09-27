@@ -63,8 +63,10 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0020 | Every endpoint except a defined public set shall require authentication. | Implemented | `test_phase69_hardening.py::test_every_route_is_authenticated_or_explicitly_public` |
 | FR-0021 | Capabilities shall be expressed as named permissions and granted through roles. | Implemented | 16 permissions, 3 roles, `infrastructure/database/seed.py` |
 | FR-0022 | A request lacking the required permission shall be refused. | Implemented | `require_permission`; 8 FORBIDDEN assertions across the suite |
-| FR-0023 | An administrator shall adjust the permissions attached to a role. | Implemented | `PUT /identity/roles/{role}/permissions` |
-| FR-0024 | An administrator shall grant or deny a permission to an individual user, overriding their role. | Partial | `user_permission_overrides` + `PUT /identity/users/{id}/permissions`. **Untested**, and it contradicts `docs/07_Roles.md:97` — see FR-0026. |
+| FR-0023 | An administrator shall adjust the permissions attached to a role. | Implemented | `PUT /identity/roles/{role}/permissions`; `frontend/src/pages/admin/RolesPanel.tsx` (all 6 roles). UI verified by `e2e/admin.spec.ts`. |
+| FR-0024 | An administrator shall grant or deny a permission to an individual user, overriding their role. | Partial | `user_permission_overrides` + `PUT /identity/users/{id}/permissions`. Backend implemented; **the individual-override editor is not yet wired into the Admin workspace UI** (see FR-0026). |
+| FR-0027 | An administrator shall manage the full user lifecycle: provision, edit details, reset password, toggle status, assign roles. | Implemented | `frontend/src/pages/admin/UsersPanel.tsx`; `e2e/admin.spec.ts`. |
+| FR-0028 | An administrator shall initiate tenant offboarding, complete the archive, toggle legal hold, trigger purge, view status, and export data as CSV. | Implemented | `frontend/src/pages/admin/OffboardingPanel.tsx`; `e2e/admin.spec.ts`. |
 | FR-0025 | Attribute-based policies shall be evaluable in addition to role checks. | Partial | `api/abac.py` engine exists; one policy is registered and one route consults it. Effectively a demonstration. |
 | FR-0026 | The role model shall cover the organization's business roles. | Not implemented | `docs/07_Roles.md` defines 12 business roles; 3 are seeded. `LEGAL`/`FINANCE` exist as reviewer roles but not as RBAC roles — roadmap item 12.4 |
 

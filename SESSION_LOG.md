@@ -1518,3 +1518,14 @@ pm run lint\ warnings reduced from 83 to 52.
 
 ### Remaining Next Focus
 No new capacity identified for the frontend overhaul slice. Look forward to finishing external API coverage/documentation or further Playwright E2E suites.
+
+### Verification (2026-09-26)
+- 
+pm run lint — 0 errors, 57 warnings (down from 83 baseline)
+- 
+pm run build — index chunk 276.63 kB (down from 503.48 kB), all 16 pages code-split
+- 
+pm run test (Vitest) — 12 tests passed (4 files)
+- 
+px playwright test — 3 passed (auth login, invalid credentials, admin offboarding navigation) against live compose stack
+- Stack note: migrate service image was stale (missing h5i6j7k8l9m0); ran lembic upgrade head manually via clms-open-api image. DB at single head h5i6j7k8l9m0.

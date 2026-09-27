@@ -517,7 +517,7 @@ Release-readiness blockers recorded at the time (superseded by the Phase 6.9 sec
 - Added comprehensive types to `src/types/api.ts` covering roles, permissions, workflows, OffboardingStatus, removing many `any` references.
 - Added `Vitest` component test for `OffboardingPanel` and a `Playwright` e2e test verifying the admin offboarding navigation.
 - Established a `theme` module for design tokens (colors, btn, pill, input helpers), standardizing UI elements across the new pages without pulling in a heavyweight framework.
-- Maintained a completely green pipeline: `npm run build`, `npm run lint` (0 errors, warnings reduced from 83 to 52), and 9/9 Vitest tests passing.
+- Maintained a completely green pipeline: `npm run build` (276KB index), `npm run lint` (0 errors, 57 warnings), 12/12 Vitest tests, and 3/3 Playwright e2e tests (auth + admin offboarding) against the live compose stack.
 
 A full repository read (backend, frontend, infrastructure, tests, and all 214 markdown
 files) produced `docs/29_Remediation_Roadmap.md`, which is now the authoritative forward

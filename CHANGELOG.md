@@ -19,7 +19,8 @@ All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
   - _System Health_: Readiness, pool gauges, and Prometheus metrics drill-down.
 - **Types**: Extended `src/types/api.ts` with User, RoleDefinition, PermissionDefinition, OffboardingStatus, WorkflowStep, WorkflowHistoryItem, AuditItem, WordTemplate.
 - **Design language**: Added `src/theme.ts` with shared tokens (colors, helpers for `btn`, `pill`, `card`, `banner`, etc.).
-- **Tests**: Added 3 new Vitest component tests for `OffboardingPanel` (status loading, initiation flow, legal hold guard). Added `e2e/admin.spec.ts` Playwright test for the admin/offboarding navigation flow. Fixed Vitest config to exclude `e2e/` specs from the Vitest run (pre-existing silent failure).
+- **Tests**: Added 3 new Vitest component tests for `OffboardingPanel` (status loading, initiation flow, legal hold guard). Added `e2e/admin.spec.ts` Playwright test for the admin/offboarding navigation flow. Fixed Vitest config to exclude `e2e/` specs from the Vitest run (pre-existing silent failure). Playwright `webServer` config added for self-managed dev server lifecycle.
+- **E2E verified**: 3/3 Playwright tests pass against live compose stack (login, invalid credentials, admin offboarding navigation).
 - **Lint**: 0 errors retained; warnings reduced from 83 to 52.
 
 
