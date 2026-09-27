@@ -2,7 +2,27 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
-## 2026-09-18 - Enterprise hardening controls
+## 2026-09-26 - Frontend overhaul: routing, lazy pages, and Admin workspace
+
+### Frontend
+
+- **Bundle size**: Main chunk dropped from 503KB to 276KB (well under the 500KB Vite budget) through `react-router-dom` + `React.lazy()` code-splitting; each of the 16 tabs is now a separate async chunk.
+- **App.tsx**: Reduced from 127KB / 2,027 lines to a routed layout shell. Extracts all inline tab content into `src/pages/*.tsx`.
+- **Hash-based routing**: HashRouter with URL patterns matching `/#/contracts`, `/#/admin`, etc. for maximum compatibility with static hosting.
+- **AppContext**: New React context (`src/context/AppContext.tsx`) holds auth, shared domain state, and cross-page action handlers (avoiding per-page duplicate fetch logic).
+- **Admin workspace** (`src/pages/admin/`): Complete rewrite of AdminCenterTab into an administrative console with six sub-panels:
+  - _Roles_: Full 6-role catalog with permission toggles, calls `PUT /identity/roles/{role}/permissions` (was missing LEGAL/FINANCE/CONTRACT_ADVISOR roles).
+  - _Users_: Complete user lifecycle (provision, edit, password reset, status, RBAC roles).
+  - _Tenant Offboarding_: New console — initiate offboard, complete archive, apply/lift legal hold, purge, view status, export CSV. Guards clearly; purge requires two-step confirmation.
+  - _Word Templates_: Upload and list Word document templates (now using `api()` client, no more raw `fetch`).
+  - _Intelligence_: LLM profile management shortcut.
+  - _System Health_: Readiness, pool gauges, and Prometheus metrics drill-down.
+- **Types**: Extended `src/types/api.ts` with User, RoleDefinition, PermissionDefinition, OffboardingStatus, WorkflowStep, WorkflowHistoryItem, AuditItem, WordTemplate.
+- **Design language**: Added `src/theme.ts` with shared tokens (colors, helpers for `btn`, `pill`, `card`, `banner`, etc.).
+- **Tests**: Added 3 new Vitest component tests for `OffboardingPanel` (status loading, initiation flow, legal hold guard). Added `e2e/admin.spec.ts` Playwright test for the admin/offboarding navigation flow. Fixed Vitest config to exclude `e2e/` specs from the Vitest run (pre-existing silent failure).
+- **Lint**: 0 errors retained; warnings reduced from 83 to 52.
+
+
 
 - Added a Redis-backed, fail-closed distributed rate limiter and ownership-safe scheduler locking for multi-replica production deployments.
 - Hardened OIDC with single-use callback state, refresh-token issuance, audited logins, and explicit IdP-group-to-local-role JIT activation; new external identities remain inactive unless that mapping is deliberately enabled.

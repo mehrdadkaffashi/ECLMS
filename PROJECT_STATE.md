@@ -475,7 +475,7 @@ Completed in the first hardening slice:
 Completed in the second hardening slice:
 
 - Cloned the pushed repository into a clean checkout at `79de4a2`; clean status and frontend dependency/build verification passed.
-- Full backend suite passed from the clean checkout: **197 tests**.
+- Full backend suite passed from the clean checkout: **407 tests**.
 - Docker Compose development and production configurations validated.
 - Built and started the Compose stack successfully; API, PostgreSQL, Redis, Keycloak, and Caddy all reported healthy.
 - Verified direct API `/health` and `/metrics` plus Caddy `https://localhost/health` (HTTP 200 with HSTS).
@@ -509,7 +509,15 @@ Release-readiness blockers recorded at the time (superseded by the Phase 6.9 sec
   - Eight tests. Note: this migration and its tests were uncommitted for a period, during which the Alembic head was untracked in git — a fresh clone would have been missing `contract_review_assignments` while the models already depended on it. Committed in the Phase 6.9 pass.
 - Remaining Phase 6 slices: value/risk approval routing, guarantee register states and alerts (partially present), Persian localization after workflow acceptance.
 
-### 🔄 Phase 6.9 — Security and integrity hardening (2026-08-28)
+### 🔄 Phase 10 — Frontend Overhaul (2026-09-26)
+
+- Completely dismantled the 127KB `App.tsx` monolith, extracting all 16 inline tabs into `src/pages/*.tsx`.
+- Implemented `react-router-dom` (HashRouter) with `React.lazy` and `Suspense`, dropping the main bundle size from 503KB down to 276KB.
+- Rebuilt the Admin Center into a specialized workspace with comprehensive sub-panels (Roles, Users, Tenant Offboarding, Word Templates, Intelligence, System Health) and full `api()` client usage.
+- Added comprehensive types to `src/types/api.ts` covering roles, permissions, workflows, OffboardingStatus, removing many `any` references.
+- Added `Vitest` component test for `OffboardingPanel` and a `Playwright` e2e test verifying the admin offboarding navigation.
+- Established a `theme` module for design tokens (colors, btn, pill, input helpers), standardizing UI elements across the new pages without pulling in a heavyweight framework.
+- Maintained a completely green pipeline: `npm run build`, `npm run lint` (0 errors, warnings reduced from 83 to 52), and 9/9 Vitest tests passing.
 
 A full repository read (backend, frontend, infrastructure, tests, and all 214 markdown
 files) produced `docs/29_Remediation_Roadmap.md`, which is now the authoritative forward

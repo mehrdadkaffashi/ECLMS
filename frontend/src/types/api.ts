@@ -194,6 +194,8 @@ export interface EmailDelivery {
   status: string;
   delivered_at?: string;
   error?: string;
+  recipient_email?: string;
+  event_type?: string;
 }
 
 export interface EmailDeliverySummary {
@@ -210,6 +212,9 @@ export interface SmsDelivery {
   status: string;
   delivered_at?: string;
   error?: string;
+  recipient_phone?: string;
+  body?: string;
+  event_type?: string;
 }
 
 export interface SmsDeliverySummary {
@@ -234,6 +239,20 @@ export interface GuaranteeWarning {
 
 // Workflow
 
+export interface WorkflowStep {
+  name: string;
+  assigned_role: string;
+  status: string;
+  parallel_group_id?: string;
+  delegated_to?: string;
+  escalated_at?: string;
+  decided_by?: string;
+  comment?: string;
+  started_at?: string;
+  timeout_hours?: number;
+  escalation_role?: string;
+}
+
 export interface Workflow {
   id: string;
   contract_id: string;
@@ -241,11 +260,8 @@ export interface Workflow {
   status: string;
   current_step?: string;
   current_step_role?: string;
-  steps: Array<{
-    name: string;
-    status: string;
-    assigned_role: string;
-  }>;
+  current_step_number?: number;
+  steps: WorkflowStep[];
 }
 
 // Contract (used by DashboardTab)
@@ -256,6 +272,11 @@ export interface Contract {
   reference_number: string;
   counterparty: string;
   state: string;
+  owner_id?: string;
+  organization_id?: string;
+  current_version_id?: string;
+  created_at?: string;
+  tags?: string[];
 }
 
 // Template
@@ -263,6 +284,7 @@ export interface Contract {
 export interface TemplateField {
   key: string;
   label: string;
+  required?: boolean;
 }
 
 export interface ContractTemplate {
@@ -273,3 +295,91 @@ export interface ContractTemplate {
   fields: TemplateField[];
   required_guarantees: string[];
 }
+
+export interface WorkflowHistoryItem {
+  from_state: string;
+  to_state: string;
+  reason?: string;
+  actor_id?: string;
+}
+
+// Audit
+
+export interface AuditItem {
+  id: string;
+  event_type: string;
+  source_module: string;
+  actor_id?: string;
+  entity_type?: string;
+  entity_id?: string;
+  created_at: string;
+}
+
+// Identity — users, roles, permissions
+
+export interface User {
+  id: string;
+  username: string;
+  email: string;
+  full_name: string;
+  organization_id: string;
+  roles?: string[];
+  is_active?: boolean;
+}
+
+export interface RoleDefinition {
+  id: string;
+  name: string;
+  description?: string;
+}
+
+export interface PermissionDefinition {
+  id: string;
+  code: string;
+  description?: string;
+}
+
+export interface RolesResponse {
+  roles: RoleDefinition[];
+  permissions: PermissionDefinition[];
+}
+
+export interface RolePermissionsResponse {
+  role: string;
+  permissions: string[];
+  all_permissions: PermissionDefinition[];
+}
+
+export interface UserPermissionsResponse {
+  user_id: string;
+  overrides: string[];
+  effective: string[];
+  all_permissions: PermissionDefinition[];
+}
+
+// Word template (custom DOCX used during export)
+
+export interface WordTemplate {
+  id: string;
+  name: string;
+  contract_type: string;
+  file_name: string;
+  description?: string;
+}
+
+// Tenant offboarding
+
+export interface OffboardingStatus {
+  organization_id: string;
+  offboarding_status: string;
+  offboarded_at: string | null;
+  offboarded_by: string | null;
+  offboarding_reason: string | null;
+  archive_export_path: string | null;
+  archive_completed_at: string | null;
+  purge_scheduled_at: string | null;
+  purge_executed_at: string | null;
+  legal_hold: boolean;
+}
+
+export type OffboardingAction = 'offboard' | 'archive-complete' | 'legal-hold' | 'purge';

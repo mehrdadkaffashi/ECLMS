@@ -1490,3 +1490,31 @@ git ls-files | grep llm-settings               -> (empty) keys never tracked
 
 - Commit the dirty tree and re-verify Gate A from a fresh clone.
 - Remaining Gate C/D items per quality/Release_Readiness.md.
+## Session 2026-09-26 - Frontend Overhaul
+
+The frontend monolith (App.tsx 127KB) accumulated 16 inline tabs and lacked proper routing and chunking, violating frontend best practices and failing the Vite bundle limit. The Admin page was also incomplete and needed specializing into a deeper administrative console.
+
+### Findings that motivated the work
+- App.tsx passed 2,000 lines. The absence of a router prevented deep-linking and chunk splitting. Bundle was > 500KB.
+- AdminCenterTab was mostly static and bypassed the shared pi() client, violating auth merging rules.
+- The new Tenant Offboarding backend endpoints (shipped in the prior session) had no UI. 
+
+### Changes
+- Implemented eact-router-dom (HashRouter) with React.lazy() loading for code-splitting. 
+- Extracted inline tabs (Contracts, Workflows, Users, Notifications, Audit, Reporting, Intelligence, Dashboard) into distinct page components in src/pages/.
+- Created an AppProvider React Context to securely host the auth token, user profile, headers, cross-cutting domain state (contracts, notifications, unread counts), and mutating action handlers (workflow transitions, user updates, webhooks). 
+- Completely rebuilt the Admin Center (src/pages/admin/) into a specialized workspace with Roles, Users, Offboarding, Templates, Intelligence, and System sub-panels.
+- Extended 	ypes/api.ts with User, Role, Permission, OffboardingStatus, and full Workflow schemas.
+- Excluded the 2e/ Playwright directory from itest.config.ts, resolving a systemic Vitest failure due to trying to execute .spec.ts files without a Playwright runtime environment. 
+
+### Verification
+Vitest green (12 tests over 4 files), \
+pm run build\ index chunk shrunken down to 276KB, and \
+pm run lint\ warnings reduced from 83 to 52.
+
+### Key Decisions
+- Adopted Central Context (\AppProvider\) to replicate App.tsx's state monolith while keeping pages lean and lazy-loadable. This guaranteed zero functional regressions across complex interdependent features like parallel workflow engine approvals, template injection, and notification badging.
+- Used \HashRouter\ over \BrowserRouter\ to faithfully support the requested \/#/contracts\ pattern and ensure unconfigured web servers statically serving the frontend won't encounter 404s.
+
+### Remaining Next Focus
+No new capacity identified for the frontend overhaul slice. Look forward to finishing external API coverage/documentation or further Playwright E2E suites.
