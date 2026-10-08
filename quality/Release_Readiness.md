@@ -91,4 +91,31 @@ Closed in Phase 10: TypeScript strict mode enabled (10.0), shared `api()` client
 
 Implemented in the enterprise-hardening worktree (2026-09-18): Ruff regression fix; TLS fail-fast certificate validation; DB-level audit immutability migration (PostgreSQL round-trip verified); atomic Redis distributed rate limiter; fail-closed/releasing scheduler lock; OIDC replay defense and explicit group-to-role JIT activation; bounded CSV exports; backup retention pruning; Prometheus scrape + Alertmanager delivery config; frontend Playwright E2E baseline; Vitest upgrade with 0 vulnerabilities; ADR-009 records ERP deferral.
 
-**Gate C and Gate D are closed** (2026-09-18). Final residual, deployment-time items: real SMTP/receiver delivery on the production Alertmanager, real ERP endpoints, and a committed baseline (these changes are currently uncommitted working-tree state awaiting your review).
+**Gate C and Gate D are closed** (2026-09-18). Final residual, deployment-time items: real SMTP/receiver delivery on the production Alertmanager, and real ERP endpoints.
+
+## Triage revision (2026-10-08)
+
+- **Reverted a resurrected Caddy proxy.** The post-baseline working tree re-added a
+  `caddy` service to `docker-compose.yml` plus an untracked `Caddyfile`. These were
+  reverted: nginx (`deploy/proxy/nginx.conf`) is the recorded TLS proxy, and the
+  baseline `a763b67` deleted the `Caddyfile` as dead configuration. A future Caddy
+  reintroduction needs an ADR.
+- **Dirty-tree changes kept and verified:** FR-0142 audit-immutability claim
+  confirmed against migration `g4h5i6j7k8l9`; `ContractsPage.tsx` a11y (labels +
+  `scope="col"`).
+- **Re-verified at commit `d6fbeb8` (SQLite):**
+  `ruff check backend infrastructure shared tests` → clean;
+  `pytest -q --cov --cov-report=term` → **403 passed, 4 skipped, 81.99% branch**
+  (gate 74% met); frontend `npm run lint` → 0 errors / 57 warnings;
+  `npm run build` → exit 0 (index 301.49 kB); Vitest → **12 passed**;
+  `alembic heads` → single head `h5i6j7k8l9m0`; dev compose config → valid;
+  prod compose config without secrets → **correctly refuses** (exit 1).
+- **Not re-run at this head:** Docker daemon was unavailable, so live PostgreSQL,
+  Playwright E2E, and the migration round-trip could not be refreshed here. The
+  PostgreSQL/migration/Playwright evidence above (2026-09-18/09-20) stands as
+  recorded until the stack is next available.
+- **New push baseline:** the 2026-10-08 triage commit ("chore: triage post-i18n
+  tree") plus the previously unpushed commits (`a763b67` baseline, offboarding,
+  frontend overhaul, i18n) are now on `origin/main`. Gate A fresh-clone
+  verification at the new head remains explicit follow-up work per the open Gate A
+  item.

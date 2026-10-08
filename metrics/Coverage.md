@@ -1,17 +1,17 @@
 # Coverage
 
-**Last measured:** 2026-08-28
-**Gate:** `[tool.coverage.report] fail_under` in `pyproject.toml`, enforced by CI
+**Last measured:** 2026-10-08
+**Gate:** `[tool.coverage.report] fail_under` in `pyproject.toml` (74%), enforced by CI
 
 ## Current
 
 | Metric | Value |
 |---|---|
-| Statements | 6,413 |
-| Branches | 1,018 |
-| **Branch coverage** | **84%** |
-| Gate | 83% (ratchet) |
-| Tests | 311 |
+| Statements | 7,678 |
+| Branch parts | 1,402 |
+| **Branch coverage** | **81.99%** |
+| Gate | 74% |
+| Tests | 403 passed, 4 skipped |
 
 Command:
 
@@ -23,6 +23,7 @@ pytest -q --cov --cov-report=term
 
 | Date | Tests | Branch coverage | Note |
 |---|---|---|---|
+| 2026-10-08 | 403 | 81.99% | Triage session: full suite at `d6fbeb8` (SQLite), ref quoted `403 passed, 4 skipped`, `81.99% total`. Gate is 74%. |
 | 2026-08-28 | 311 | 84% | Phase 7: added `test_contract_rich_text.py` (47) and `test_contract_export.py` (33) |
 | 2026-08-28 | 231 | 78% | First measurement ever taken. `pytest-cov` was not installed before this date. |
 | earlier | 217 | unmeasured | `standards/Testing_Standards.md` had demanded 80% since the project began |
@@ -52,6 +53,6 @@ rather than covered.
 - The suite runs against SQLite. Coverage of the PostgreSQL-specific paths in
   `session.py` (pool configuration) and `reporting_repository.py`
   (`func.extract('epoch', ...)`) is therefore overstated.
-- **The frontend has no coverage at all** — no test framework is installed.
-  ~4,200 lines of TS/TSX, including a 1,894-line `App.tsx`, are untested.
-  Roadmap item 10.8.
+- **The frontend has no coverage threshold.** 12 Vitest tests exist
+  (api/toast/ErrorBoundary/OffboardingPanel) but `vitest` coverage is not
+  configured or measured. Roadmap item 10.8.

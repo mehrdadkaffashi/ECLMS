@@ -983,3 +983,28 @@ Suite: backend **367 passed** (incl. 9 new), coverage 82.08% (gate 74 met);
 - **Frontend browser E2E.** Added Playwright (`@playwright/test@1.55.1`), `frontend/playwright.config.ts`, `frontend/e2e/auth.spec.ts` (login with seeded admin reaches dashboard; invalid credentials shows error). `npm run test:e2e` runs chromium; **2 tests pass** against the live dev server + Compose API. Login inputs also gained `id="username"`/`id="password"` (fixes label association + E2E + a11y).
 - **Frontend dependency security.** `vitest` upgraded from ≤4.1.10 to 4.1.11 to clear the `@vitest/mocker` path-traversal advisory; `npm audit` now reports **0 vulnerabilities**. Vitest suite: 9 tests pass; `npm run build` exit 0.
 - **PostgreSQL verification result.** Full suite `pytest -q --cov` on PostgreSQL: **383 passed, 2 failed** (81.88% coverage) — the 2 failures are `test_audit_immutability.py` teardown noise from Windows asyncio event-loop closure, not trigger failures. The trigger was verified directly: INSERT works, UPDATE and DELETE both raise the append-only `RaiseError`. Migration round-trip `upgrade head → downgrade -1 → upgrade head` and `alembic heads` = single head `g4h5i6j7k8l9` confirmed.
+
+## ✅ Triage & re-baseline (2026-10-08)
+
+Resumed at commit `d6fbeb8` (Persian i18n). Local `main` was 5 commits ahead of
+`origin/main` — including the never-pushed release baseline `a763b67` — with a
+dirty tree that no session log explained.
+
+- **Reverted a resurrected Caddy proxy.** The dirty tree had re-added a `caddy`
+  service to `docker-compose.yml` plus an untracked `Caddyfile`. `a763b67` had
+  deliberately deleted the `Caddyfile` as dead configuration after nginx
+  (`deploy/proxy/nginx.conf`) became the recorded TLS proxy. Reverted to restore
+  the recorded decision; a future Caddy reintroduction requires an ADR.
+- **Kept the two legitimate dirty-tree changes.** FR-0142 (audit immutability)
+  moved `Partial` → `Implemented` — verified correct against migration
+  `g4h5i6j7k8l9`. `ContractsPage.tsx` gained `id`/`aria-label` on search + state
+  filter and `scope="col"` on table headers (a11y).
+- **Coverage metric updated.** Full SQLite suite: **403 passed, 4 skipped,
+  81.99% branch coverage** (gate 74% met); `metrics/Coverage.md` refreshed with
+  the new measurement and a corrected frontend-testing note (12 Vitest tests
+  exist; no Vitest coverage threshold is set).
+- **Environment limitation.** Docker daemon was unavailable, so live PostgreSQL,
+  Playwright, and migration round-trip were not re-run at this head; prior gate
+  evidence in `quality/Release_Readiness.md` stands as recorded.
+- **Head (alembic):** single head `h5i6j7k8l9m0`. Dev compose config validates;
+  prod overlay correctly refuses without secrets.

@@ -1535,3 +1535,69 @@ px playwright test — 3 passed (auth login, invalid credentials, admin offboard
 Wired the existing en/fa locale files into all new pages. Locale files extended with ~200 new keys under page.contracts.*, page.users.*, page.notifications.*, page.audit.*, page.reporting.*, page.intelligence.*, page.admin.*. All new page components now use 	() instead of hardcoded English strings. setupTests.ts initializes i18next so Vitest component tests resolve translations.
 
 **Verification:** lint 0 errors / 57 warnings, build passes (301KB index chunk), 12/12 Vitest tests pass.
+
+## Session 2026-10-08 - Triage and re-baseline after i18n
+
+Resumed from the Persian i18n commit `d6fbeb8`. Local `main` was 5 commits ahead
+of `origin/main` (including the never-pushed release baseline `a763b67`), with a
+dirty tree that had not been explained in any session log.
+
+### Findings that motivated the work
+
+1. **A Caddy service had been resurrected without a decision.** The dirty tree
+   added a `caddy` service to `docker-compose.yml` plus an untracked `Caddyfile`,
+   but `a763b67` had deliberately deleted the `Caddyfile` as dead configuration
+   after nginx (`deploy/proxy/nginx.conf`) became the recorded TLS proxy. No log
+   entry explained the return, so it was reverted to restore the recorded decision.
+2. **Two dirty-tree changes were legitimate and kept:**
+   - `docs/11_Functional_Requirements.md` FR-0142 moved `Partial` → `Implemented`
+     for the audit-immutability trigger. Verified against migration
+     `g4h5i6j7k8l9` (`enforce_audit_immutability()` + `audit_events_immutability`
+     BEFORE UPDATE OR DELETE trigger) — the claim is correct.
+   - `frontend/src/pages/ContractsPage.tsx` gained `id`/`aria-label` on the
+     search box and state filter, plus `scope="col"` on table headers (a11y).
+3. **Docker daemon was down** (no `dockerDesktopLinuxEngine` pipe), so live
+   PostgreSQL, Playwright, and migration round-trip could not be re-run; those
+   are still bootstrapped on the earlier evidence in `Release_Readiness.md`.
+
+### Changes
+
+- Reverted the `caddy` compose service and deleted the untracked `Caddyfile`,
+  restoring nginx as the single deployable proxy.
+- `metrics/Coverage.md`: current measurement updated (403 passed, 81.99% branch,
+  gate 74%) with a history row; corrected the stale "frontend has no coverage"
+   note - 12 Vitest tests now exist but no Vitest coverage threshold is set.
+- Retained the FR-0142 and ContractsPage a11y changes.
+
+### Verification
+
+```
+ruff check backend infrastructure shared tests   -> All checks passed!
+pytest -q --cov --cov-report=term                 -> 403 passed, 4 skipped, 81.99% (SQLite, gate 74%)
+frontend: npm run lint                            -> 0 errors, 57 warnings
+frontend: npm run build                           -> built in 2.21s (index 301.49 kB)
+frontend: npm run test (Vitest)                   -> 4 files, 12 passed
+alembic heads                                     -> h5i6j7k8l9m0 (head)
+docker compose config (dev)                       -> exit 0
+docker compose config (prod, no secrets)          -> exit 1, correctly refuses
+git status --short                                -> only the two kept changes
+```
+
+### Key Decisions
+
+- **Revert-in-place over re-litigating the proxy choice.** nginx is the recorded,
+  tested proxy; the Caddy resurrection had no evidence trail. If Caddy is wanted
+  again it must come with an ADR, not a silent compose edit.
+- **Kept the FR-0142 and a11y changes** because both state true facts the code
+  demonstrates.
+- **Honest evidence for what could not run.** Docker was unavailable, so no new
+  Postgres/Playwright claim was written; prior gate evidence stands as recorded.
+
+### Remaining Next Focus
+
+- Push `main` to `origin` (baseline `a763b67` plus the frontend overhaul, i18n,
+  and offboarding commits have never been pushed).
+- When Docker is available: re-run the PostgreSQL suite, migration round-trip,
+  and Playwright E2E to refresh Gate A evidence at the new head.
+- Warnings cleanup: 57 oxlint warnings (mostly `no-explicit-any`), roadmap Phase
+  10 items (TanStack Query, localStorage JWT, WCAG label pass).

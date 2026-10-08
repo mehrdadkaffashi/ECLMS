@@ -153,12 +153,14 @@ export default function ContractsPage() {
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
               <input
                 type="text"
+                id="contractSearch"
+                aria-label={t('page.contracts.searchPlaceholder')}
                 placeholder={t('page.contracts.searchPlaceholder')}
                 value={contractSearch}
                 onChange={e => setContractSearch(e.target.value)}
                 style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', width: '240px' }}
               />
-              <select value={contractStateFilter} onChange={e => setContractStateFilter(e.target.value)} style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#fff' }}>
+              <select id="contractStateFilter" aria-label={t('page.contracts.allStates')} value={contractStateFilter} onChange={e => setContractStateFilter(e.target.value)} style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#fff' }}>
                 <option value="">{t('page.contracts.allStates')}</option>
                 {Array.from(new Set(contracts.map(c => c.state))).map(s => <option key={s}>{s}</option>)}
               </select>
@@ -172,10 +174,10 @@ export default function ContractsPage() {
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px', textAlign: 'left' }}>
               <thead>
                 <tr style={{ background: '#f8fafc', borderBottom: '1px solid #e2e8f0', color: '#475569', fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  <th style={{ padding: '12px 16px' }}>Title / Ref</th>
-                  <th style={{ padding: '12px 16px' }}>{t('contracts.counterparty')}</th>
-                  <th style={{ padding: '12px 16px' }}>{t('contracts.state')}</th>
-                  <th style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>Title / Ref</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>{t('contracts.counterparty')}</th>
+                  <th scope="col" style={{ padding: '12px 16px' }}>{t('contracts.state')}</th>
+                  <th scope="col" style={{ padding: '12px 16px', textAlign: 'right' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>

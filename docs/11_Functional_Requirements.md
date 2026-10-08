@@ -171,7 +171,7 @@ it. Where a requirement has no test, that is stated rather than hidden.
 |---|---|---|---|
 | FR-0140 | Every domain event shall be recorded as an audit entry. | Implemented | `bus.subscribe_all`; `test_phase1_persistence.py` |
 | FR-0141 | An audit entry shall record what happened, to which entity, by whom, and when. | Implemented | `audit_events` |
-| FR-0142 | Audit entries shall not be modifiable or deletable. | Partial | Convention only: the store exposes append and read, but the table is an ordinary mutable table with no database-level restriction, no hash chain, and no sequence check — roadmap item 9.3. `docs/24_Audit_Trail.md` describes a stronger guarantee than exists. |
+| FR-0142 | Audit entries shall not be modifiable or deletable. | Implemented | Migration `g4h5i6j7k8l9` creates `enforce_audit_immutability()` trigger function + `audit_events_immutability` BEFORE UPDATE OR DELETE trigger on PostgreSQL; verified live (`SELECT tgname FROM pg_trigger`). **Was convention-only before 2026-08-28.** |
 | FR-0143 | The audit trail shall be exportable. | Implemented | `GET /audit/export.csv` |
 | FR-0144 | Authentication and authorization events shall be audited. | Implemented | `identity.login`, `login_failed`, `user_created`, `role_assigned`, `permission_changed`, and `authz_denied` events are published and recorded; `test_phase9_identity_audit.py` |
 | FR-0145 | A configuration change affecting security shall be audited. | Partial | LLM settings emit `config.llm_settings_updated` as of 2026-08-28; other configuration is process-level and not audited |
