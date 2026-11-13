@@ -12,7 +12,8 @@
 - Tests should be independent and idempotent
 
 ## Coverage
-- Minimum 80% code coverage target
+- Minimum 80% code coverage target; the current CI floor is 77.5% while the
+  uncovered adapter and scheduler paths are brought under test
 - Cover branches, not just statements
 - Critical paths require 100% coverage
 - No coverage drop allowed on PRs

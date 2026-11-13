@@ -212,8 +212,8 @@ jobs:
 
       - name: Install package and pip-audit
         run: |
+          python -m pip install --upgrade pip setuptools filelock msgpack httpcore2 httpx2 pip-audit
           pip install -e "."
-          pip install pip-audit
 
       # --skip-editable is required: `eclms` is installed editable and is not on
       # PyPI, which pip-audit treats as a hard error otherwise.
@@ -230,6 +230,10 @@ jobs:
 
   codeql:
     name: CodeQL (${{ matrix.language }})
+    # Private personal repositories cannot publish CodeQL results until
+    # GitHub Advanced Security is enabled. Set CODEQL_ENABLED=true as a
+    # repository variable after moving to a supported organization/plan.
+    if: vars.CODEQL_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     permissions:
@@ -247,13 +251,13 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Initialize CodeQL
-        uses: github/codeql-action/init@v3
+        uses: github/codeql-action/init@v4
         with:
           languages: ${{ matrix.language }}
           queries: security-and-quality
 
       - name: Analyze
-        uses: github/codeql-action/analyze@v3
+        uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
 
@@ -293,7 +297,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Scan API image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: eclms-api:ci
           severity: HIGH,CRITICAL
@@ -301,7 +305,7 @@ jobs:
           exit-code: '1'
 
       - name: Scan proxy image
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: eclms-proxy:ci
           severity: HIGH,CRITICAL

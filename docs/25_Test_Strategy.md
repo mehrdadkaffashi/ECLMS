@@ -262,7 +262,8 @@ Test data must reflect production complexity.
 Coverage policy:
 
 * CI measures branch coverage and enforces the repository-wide floor configured
-  by `tool.coverage.report.fail_under` in `pyproject.toml` (currently 80%).
+  by `tool.coverage.report.fail_under` in `pyproject.toml` (currently 77.5%,
+  with 80% as the next ratchet target).
 * Domain, workflow, API, and integration tests must cover business-critical
   branches; component percentages are targets for focused improvements, not a
   second unenforced release gate.
