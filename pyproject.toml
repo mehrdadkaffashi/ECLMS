@@ -17,7 +17,7 @@ dependencies = [
   "alembic==1.18.5",
   "asyncpg==0.31.0",
   "bcrypt==5.0.0",
-  "cryptography==46.0.3",
+  "cryptography==50.0.2",
   "pyjwt==2.13.0",
   "python-multipart==0.0.32",
   "simpleeval==1.0.7",
