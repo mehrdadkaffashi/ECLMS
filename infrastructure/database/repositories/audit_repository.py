@@ -108,7 +108,7 @@ class SqlAuditStore:
           'actor_id': m.actor_id,
           'entity_type': m.entity_type,
           'entity_id': m.entity_id,
-          'created_at': m.created_at,
+          'created_at': m.created_at.isoformat() if m.created_at else None,
         }
         for m in models
       ]

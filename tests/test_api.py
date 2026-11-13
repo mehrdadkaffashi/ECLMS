@@ -215,3 +215,10 @@ def test_audit_csv_export(authed_client):
   body = res.text
   assert 'event_type' in body
   assert 'source_module' in body
+
+
+def test_audit_list_returns_json_serializable_timestamps(authed_client):
+  client, headers = authed_client
+  res = client.get('/api/v1/audit', headers=headers)
+  assert res.status_code == 200
+  assert res.json()['success'] is True
