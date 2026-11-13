@@ -17,6 +17,7 @@ from datetime import datetime
 from io import StringIO
 from typing import Any
 
+from backend.core.exceptions import ApplicationError, DomainError
 from backend.core.logging import get_logger
 from backend.modules.contracts.application.contract_service import ContractService
 from backend.modules.finances.application.finance_service import FinanceService
@@ -48,6 +49,7 @@ class ImportService:
     csv_text: str,
     organization_id: str,
     actor_id: str,
+    max_rows: int = 50_000,
   ) -> dict[str, Any]:
     return await self._import_csv(
       csv_text=csv_text,
@@ -56,6 +58,7 @@ class ImportService:
       actor_id=actor_id,
       kind='contract',
       row_handler=self._create_contract,
+      max_rows=max_rows,
     )
 
   async def import_obligations(
@@ -64,6 +67,7 @@ class ImportService:
     csv_text: str,
     organization_id: str,
     actor_id: str,
+    max_rows: int = 50_000,
   ) -> dict[str, Any]:
     return await self._import_csv(
       csv_text=csv_text,
@@ -72,6 +76,7 @@ class ImportService:
       actor_id=actor_id,
       kind='obligation',
       row_handler=self._create_obligation,
+      max_rows=max_rows,
     )
 
   async def import_commitments(
@@ -80,6 +85,7 @@ class ImportService:
     csv_text: str,
     organization_id: str,
     actor_id: str,
+    max_rows: int = 50_000,
   ) -> dict[str, Any]:
     return await self._import_csv(
       csv_text=csv_text,
@@ -88,6 +94,7 @@ class ImportService:
       actor_id=actor_id,
       kind='commitment',
       row_handler=self._create_commitment,
+      max_rows=max_rows,
     )
 
   async def _import_csv(
@@ -99,12 +106,17 @@ class ImportService:
     actor_id: str,
     kind: str,
     row_handler,
+    max_rows: int,
   ) -> dict[str, Any]:
     reader = csv.DictReader(StringIO(csv_text))
     created: list[dict[str, Any]] = []
     failed: list[dict[str, Any]] = []
     total = 0
+    truncated = False
     for row_number, row in enumerate(reader, start=2):
+      if total >= max_rows:
+        truncated = True
+        break
       total += 1
       try:
         entity = await row_handler(
@@ -114,9 +126,14 @@ class ImportService:
           actor_id=actor_id,
         )
         created.append({'row': row_number, 'id': entity.id})
-      except Exception as exc:  # noqa: BLE001 - surface row-level failure in report
-        failed.append({'row': row_number, 'reason': str(exc), 'data': dict(row)})
-        logger.warning('Import row %d (%s) failed: %s', row_number, kind, exc)
+      except (ApplicationError, DomainError, ValueError, TypeError) as exc:
+        # Do not echo imported values or exception text into the API response:
+        # CSV rows commonly contain contract terms, financial values, and
+        # personal data. Detailed diagnostics remain available in controlled
+        # server logs without returning tenant data to the caller.
+        failed.append({'row': row_number, 'reason': 'ROW_VALIDATION_FAILED'})
+        logger.warning('Import row %d (%s) failed validation', row_number, kind)
+        logger.debug('Import row %d failure detail (%s)', row_number, type(exc).__name__)
     return {
       'kind': kind,
       'total': total,
@@ -124,6 +141,8 @@ class ImportService:
       'failed': len(failed),
       'created_items': created,
       'failed_items': failed,
+      'truncated': truncated,
+      'max_rows': max_rows,
     }
 
   @staticmethod

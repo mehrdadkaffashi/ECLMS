@@ -69,13 +69,14 @@ class EventBus:
         return
     await self._dispatch(event)
 
-  async def _dispatch(self, event: Event) -> None:
+  async def _dispatch(self, event: Event) -> bool:
     handlers = list(self._handlers.get(event.event_type, [])) + list(self._wildcard)
     if not handlers:
       logger.debug('No subscribers for event %s', event.event_type)
-      return
+      return True
     logger.info('Publishing event %s (%d handler(s))', event.event_type, len(handlers))
     results = await asyncio.gather(*(h(event) for h in handlers), return_exceptions=True)
     for result in results:
       if isinstance(result, BaseException):
         logger.exception('Event handler failed for %s', event.event_type, exc_info=result)
+    return not any(isinstance(result, BaseException) for result in results)

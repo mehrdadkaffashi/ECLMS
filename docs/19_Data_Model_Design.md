@@ -35,7 +35,7 @@ The system follows these principles:
 - No silent data mutation in critical entities
 
 Aligned with:
-Data as a Strategic Asset :contentReference[oaicite:0]{index=0}
+Data as a Strategic Asset
 
 ---
 

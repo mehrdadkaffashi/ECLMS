@@ -35,7 +35,7 @@ class MockSmsProvider(SmsProvider):
   """Development provider that logs instead of sending."""
 
   async def send(self, *, to: str, body: str) -> None:
-    logger.info('Mock SMS sent to %s: %s', to, body)
+    logger.info('Mock SMS delivery completed')
 
 
 class HttpSmsProvider(SmsProvider):
@@ -47,7 +47,12 @@ class HttpSmsProvider(SmsProvider):
 
   def __init__(self, settings, client: httpx.AsyncClient | None = None) -> None:
     self._settings = settings
+    self._owns_client = client is None
     self._client = client or httpx.AsyncClient(timeout=10.0)
+
+  async def aclose(self) -> None:
+    if self._owns_client:
+      await self._client.aclose()
 
   async def send(self, *, to: str, body: str) -> None:
     if not self._settings.sms_http_url:
@@ -59,6 +64,7 @@ class HttpSmsProvider(SmsProvider):
       self._settings.sms_http_url,
       json={'to': to, 'body': body},
       auth=auth,
+      follow_redirects=False,
     )
     response.raise_for_status()
 
@@ -78,6 +84,11 @@ class SmsDeliveryService:
   def __init__(self, settings, provider: SmsProvider | None = None) -> None:
     self._settings = settings
     self._provider = provider or build_sms_provider(settings)
+
+  async def aclose(self) -> None:
+    close = getattr(self._provider, 'aclose', None)
+    if close is not None:
+      await close()
 
   async def handle_event(self, event: Event) -> None:
     if not self._settings.sms_enabled:
@@ -127,10 +138,10 @@ class SmsDeliveryService:
     error: str | None = None
     try:
       await self._provider.send(to=to, body=body)
-    except Exception as exc:
+    except Exception:
       success = False
-      error = str(exc)
-      logger.exception('Failed to send SMS to %s', to)
+      error = 'SMS_DELIVERY_FAILED'
+      logger.exception('SMS delivery failed')
     if organization_id:
       await self._record(
         organization_id=organization_id,

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, RefreshCw, X, CheckCircle2, AlertCircle, Download, Search } from 'lucide-react';
 import { api } from '../api';
 import { downloadAuthenticated } from '../download';
@@ -42,24 +42,20 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
 
 
 
-  const load = async (silent = false) => {
+  const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
       const q = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
       const data = await api<{ items: Obligation[] }>(`/api/v1/obligations${q}`, {}, headers);
       setObligations(data.items || []);
-    } catch (e: any) {
-      setError(e.message || 'Failed to load obligations');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to load obligations');
     } finally {
       setLoading(false);
     }
-  };
+  }, [headers, statusFilter]);
 
-  // `load` is recreated on every render, so listing it would loop. The real fix
-  // is a data-fetching layer with stable callbacks (roadmap item 10.4); until
-  // then the dependency is intentionally narrowed to the filter.
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [statusFilter]);
+  useEffect(() => { void load(); }, [load]);
 
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +70,7 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
       setDescription(''); setDueDate(''); setContractId('');
       setMsg('Obligation created');
       load(true);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to create obligation'); }
   };
 
   const act = async (action: string, id: string, msgText: string) => {
@@ -83,7 +79,7 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
       await api<unknown>(`/api/v1/obligations/${id}/${action}`, { method: 'POST' }, headers);
       setMsg(msgText);
       load(true);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to update obligation'); }
   };
 
   const sweep = async () => {
@@ -92,7 +88,7 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
       const d = await api<{ overdue: number }>('/api/v1/obligations/sweep-overdue', { method: 'POST' }, headers);
       setMsg(`Marked ${d.overdue} overdue obligation(s)`);
       load(true);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to sweep overdue obligations'); }
   };
 
   const contractTitle = (id: string) => contracts.find(c => c.id === id)?.title || id.slice(0, 8);

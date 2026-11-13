@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from 'react';
 import { ArrowLeft, Save, History, Upload, FileText, AlertTriangle, FileSearch, CheckCircle2, AlertCircle, ShieldAlert, Download, Eye, X } from 'lucide-react';
-import { api } from '../api';
+import { api, ApiError, raw } from '../api';
 import { downloadAuthenticated } from '../download';
 import ContractStructureEditor from './ContractStructureEditor';
 import type { ContractNode } from './ContractStructureEditor';
 import { sanitizeRichHtml } from './richTextUtils';
+import ContractAccessPanel from './ContractAccessPanel';
 
 interface Props {
   contractId: string;
@@ -22,12 +23,21 @@ interface ContractDetail {
   owner_id: string;
   organization_id: string;
   tags?: string[];
+  current_version_id?: string;
+  effective_date?: string | null;
+  expiry_date?: string | null;
 }
 
 interface Version { id: string; version_number: number; title: string; counterparty: string; content: string | null; structure?: ContractNode[] | null; is_active: boolean; created_at: string; }
 interface DocumentItem { id: string; contract_id: string; doc_type: string; title: string; created_at: string; version_count?: number; }
 interface WorkflowSummary { id: string; contract_id: string; status: string; current_step?: string; current_step_role?: string; steps: { name: string; status: string; assigned_role: string }[]; }
 interface Feedback { id: string; version_id: string; reviewer_id: string; reviewer_role: string; kind: string; body: string; proposed_text?: string; assignment_id?: string; status: string; created_at: string; }
+interface Obligation { id: string; description: string; due_date: string; status: string; }
+interface SignatureRecipient { name: string; email: string; role: string; recipient_type: 'SIGNER' | 'APPROVER' | 'WITNESS' | 'CC'; organization_role: string; order: number; }
+interface ReviewFinding { severity: string; title: string; message: string; suggestion?: string; }
+interface ReviewResult { overall_risk_level: string; provider: string; version_number: number; warnings?: string[]; findings?: ReviewFinding[]; }
+interface ClauseFinding { title: string; risk_level: string; analysis_notes: string; }
+interface ClauseResult { missing_recommended_types?: string[]; clauses?: ClauseFinding[]; }
 
 const stateSt = (s: string) => {
   switch (s) {
@@ -47,8 +57,16 @@ const riskSt = (s: string) => {
   }
 };
 
-const NEW_STATES = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'REJECTED', 'EXECUTED', 'ACTIVE', 'TERMINATED', 'ARCHIVED'];
 const LIFECYCLE_STATES = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'EXECUTED', 'ACTIVE'];
+const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
+const ALLOWED_DOCUMENT_TYPES = new Set(['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword', 'image/png', 'image/jpeg', 'text/plain']);
+
+const expiryStatus = (date?: string | null) => {
+  if (!date) return null;
+  const days = Math.ceil((new Date(date).getTime() - Date.now()) / 86400000);
+  return days < 0 ? { label: `Expired ${Math.abs(days)} day(s) ago`, color: '#991b1b', background: '#fee2e2' } : { label: `Expires in ${days} day(s)`, color: days <= 30 ? '#9a3412' : '#166534', background: days <= 30 ? '#ffedd5' : '#dcfce7' };
+};
+const errorMessage = (error: unknown, fallback: string) => error instanceof Error ? error.message : fallback;
 
 export default function ContractPanel({ contractId, headers, onClose, onUpdated }: Props) {
   const [detail, setDetail] = useState<ContractDetail | null>(null);
@@ -58,6 +76,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const [editing, setEditing] = useState(false);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  const [conflictOpen, setConflictOpen] = useState(false);
 
   const [title, setTitle] = useState('');
   const [ref, setRef] = useState('');
@@ -66,12 +85,12 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const [content, setContent] = useState('');
   const [structure, setStructure] = useState<ContractNode[]>([]);
 
-  const [newState, setNewState] = useState('APPROVED');
-  const [review, setReview] = useState<any>(null);
-  const [clauses, setClauses] = useState<any>(null);
+  const [review, setReview] = useState<ReviewResult | null>(null);
+  const [clauses, setClauses] = useState<ClauseResult | null>(null);
   const [reviewing, setReviewing] = useState(false);
   const [analyzing, setAnalyzing] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [maxDocumentBytes, setMaxDocumentBytes] = useState(MAX_DOCUMENT_BYTES);
   const [docType, setDocType] = useState('attachment');
   const [file, setFile] = useState<File | null>(null);
   // Let the backend use the active LLM profile selected in Settings by
@@ -79,35 +98,48 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const [reviewProvider, setReviewProvider] = useState('default');
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<Feedback[]>([]);
+  const [obligations, setObligations] = useState<Obligation[]>([]);
   const [mergeContent, setMergeContent] = useState('');
   const [mergeTarget, setMergeTarget] = useState<Feedback | null>(null);
   const [exporting, setExporting] = useState('');
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
+  const [signaturePackage, setSignaturePackage] = useState<{ package_id: string; version_number: number; status: string; signers: SignatureRecipient[] } | null>(null);
+  const [signatureRecipients, setSignatureRecipients] = useState<SignatureRecipient[]>([{ name: '', email: '', role: 'Signer', recipient_type: 'SIGNER', organization_role: 'AUTHORIZED_REPRESENTATIVE', order: 1 }]);
+  const [sendingReview, setSendingReview] = useState(false);
 
 
 
-  const load = async () => {
+  const load = async (signal?: AbortSignal) => {
     setLoading(true);
     setError('');
     try {
-      const d = await api<ContractDetail>(`/api/v1/contracts/${contractId}`, {}, headers);
+      const options = { signal };
+      const d = await api<ContractDetail>(`/api/v1/contracts/${contractId}`, options, headers);
       setDetail(d);
-      const v = await api<{ items: Version[] }>(`/api/v1/contracts/${contractId}/versions`, {}, headers);
+      const v = await api<{ items: Version[] }>(`/api/v1/contracts/${contractId}/versions`, options, headers);
       setVersions(v.items || []);
       try {
-        const docs = await api<{ items: DocumentItem[] }>(`/api/v1/documents/contract/${contractId}`, {}, headers);
+        const docs = await api<{ items: DocumentItem[] }>(`/api/v1/documents/contract/${contractId}`, options, headers);
         setDocuments(docs.items || []);
       } catch { setDocuments([]); }
       try {
-        const running = await api<{ items: WorkflowSummary[] }>(`/api/v1/workflows?status=RUNNING&limit=200`, {}, headers);
+        const running = await api<{ items: WorkflowSummary[] }>(`/api/v1/workflows?status=RUNNING&limit=200`, options, headers);
         setWorkflow((running.items || []).find((item: WorkflowSummary) => item.contract_id === contractId) || null);
       } catch { setWorkflow(null); }
       try {
-        const reviewItems = await api<{ items: Feedback[] }>(`/api/v1/contracts/${contractId}/feedback`, {}, headers);
+        const reviewItems = await api<{ items: Feedback[] }>(`/api/v1/contracts/${contractId}/feedback`, options, headers);
         setFeedback(reviewItems.items || []);
       } catch { setFeedback([]); }
-    } catch (e: any) { setError(e.message || 'Unable to load contract'); }
-    finally { setLoading(false); }
+      try {
+        const obligationItems = await api<{ items: Obligation[] }>(`/api/v1/obligations?contract_id=${encodeURIComponent(contractId)}&limit=200`, options, headers);
+        setObligations(obligationItems.items || []);
+      } catch { setObligations([]); }
+      try {
+        const packageInfo = await api<{ package_id: string; version_number: number; status: string; signers: SignatureRecipient[] }>(`/api/v1/contracts/${contractId}/signature-package`, options, headers);
+        setSignaturePackage(packageInfo);
+      } catch { setSignaturePackage(null); }
+    } catch (e: unknown) { if (!signal?.aborted) setError(errorMessage(e, 'Unable to load contract')); }
+    finally { if (!signal?.aborted) setLoading(false); }
   };
 
   const decideFeedback = async (item: Feedback, status: 'ACCEPTED' | 'REJECTED') => {
@@ -118,7 +150,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
       }, headers);
       setMsg(`Feedback ${status.toLowerCase()}`);
       await load();
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { if (e instanceof ApiError && e.status === 409) { setConflictOpen(true); await load(); } setError(errorMessage(e, 'Save failed')); }
   };
 
   const mergeFeedback = async (e: React.FormEvent) => {
@@ -132,11 +164,12 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
       setMergeTarget(null); setMergeContent(''); setMsg('Accepted feedback merged into a new official version');
       await load();
       if (onUpdated) onUpdated();
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to merge feedback')); }
   };
 
   // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, [contractId]);
+  useEffect(() => { const controller = new AbortController(); void load(controller.signal); return () => controller.abort(); }, [contractId]);
+  useEffect(() => { void api<{ max_mb: number }>('/api/v1/documents/upload-policy', {}, headers).then(policy => setMaxDocumentBytes(policy.max_mb * 1024 * 1024)).catch(() => undefined); }, [headers]);
 
   const startEdit = () => {
     if (!detail) return;
@@ -154,7 +187,8 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
     e.preventDefault();
     setError(''); setMsg('');
     try {
-      const payload: any = { title, reference_number: ref, counterparty, tags: tags.split(',').map(tag => tag.trim()).filter(Boolean), structure };
+      const activeVersionId = versions.find(version => version.is_active)?.id || detail?.current_version_id;
+      const payload: { title: string; reference_number: string; counterparty: string; tags: string[]; structure: ContractNode[]; expected_version_id?: string; content?: string } = { title, reference_number: ref, counterparty, tags: tags.split(',').map(tag => tag.trim()).filter(Boolean), structure, expected_version_id: activeVersionId };
       if (!structure.length && content) payload.content = content;
       await api(`/api/v1/contracts/${contractId}`, {
         method: 'PATCH',
@@ -165,21 +199,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
       setEditing(false);
       await load();
       if (onUpdated) onUpdated();
-    } catch (e: any) { setError(e.message); }
-  };
-
-  const transition = async () => {
-    setError(''); setMsg('');
-    try {
-      await api(`/api/v1/contracts/${contractId}/transition`, {
-        method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ new_state: newState }),
-      });
-      setMsg(`State changed to ${newState}`);
-      await load();
-      if (onUpdated) onUpdated();
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to save contract')); }
   };
 
   const exportContract = async (format: 'docx' | 'pdf') => {
@@ -187,20 +207,68 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
     try {
       await downloadAuthenticated(`/api/v1/contracts/${contractId}/export?format=${format}`, headers, `${detail?.reference_number || 'contract'}.${format}`);
       setMsg(`${format.toUpperCase()} export downloaded`);
-    } catch (e: any) { setError(e.message || 'Export failed'); }
+    } catch (e: unknown) { setError(errorMessage(e, 'Export failed')); }
     finally { setExporting(''); }
+  };
+
+  const createRenewal = async () => {
+    setError(''); setMsg('');
+    try {
+      await api(`/api/v1/contracts/${contractId}/renewal`, { method: 'POST' }, headers);
+      setMsg('Renewal draft created and linked to this contract');
+      if (onUpdated) await onUpdated();
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to create renewal draft')); }
+  };
+
+  const prepareSignaturePackage = async () => {
+    setError(''); setMsg('');
+    try {
+      const recipients = signatureRecipients.map(item => ({ ...item, name: item.name.trim(), email: item.email.trim(), role: item.role.trim() }));
+      if (!recipients.some(item => item.recipient_type === 'SIGNER' && item.name && item.email)) { setError('Add at least one Signer with a name and email before preparing the packet'); return; }
+      if (recipients.some(item => !item.name || !item.email)) { setError('Complete or remove every recipient row before preparing the packet'); return; }
+      const packageInfo = await api<{ package_id: string; version_number: number; status: string; signers: SignatureRecipient[] }>(`/api/v1/contracts/${contractId}/signature-package`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ signers: recipients }) }, headers);
+      setSignaturePackage(packageInfo);
+      setMsg(`Signature package v${packageInfo.version_number} is ready for handoff`);
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to prepare signature package')); }
+  };
+
+  const updateSignatureStatus = async (status: string) => {
+    try {
+      const updated = await api<typeof signaturePackage>(`/api/v1/contracts/${contractId}/signature-package`, { method: 'PATCH', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) }, headers);
+      if (updated) setSignaturePackage(updated);
+      setMsg(`Signature status updated to ${status.replaceAll('_', ' ').toLowerCase()}`);
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to update signature status')); }
+  };
+
+  const sendSignaturePackage = async () => {
+    setError(''); setMsg('');
+    try {
+      const sent = await api<{ status: string; provider?: string; provider_envelope_id?: string }>(`/api/v1/contracts/${contractId}/signature-package/send`, { method: 'POST' }, headers);
+      setSignaturePackage(current => current ? { ...current, ...sent } : current);
+      setMsg('Signature packet sent to the assigned participants');
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to send signature packet')); }
   };
 
   const previewPdf = async () => {
     setExporting('preview'); setError('');
     try {
-      const response = await fetch(`/api/v1/contracts/${contractId}/export?format=pdf`, { headers });
+      const response = await raw(`/api/v1/contracts/${contractId}/export?format=pdf&preview=true`, { headers });
       if (!response.ok) throw new Error('PDF preview failed');
       const nextUrl = URL.createObjectURL(await response.blob());
       if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl);
       setPdfPreviewUrl(nextUrl);
-    } catch (e: any) { setError(e.message || 'PDF preview failed'); }
+    } catch (e: unknown) { setError(errorMessage(e, 'PDF preview failed')); }
     finally { setExporting(''); }
+  };
+
+  const sendForReview = async () => {
+    setSendingReview(true); setError('');
+    try {
+      await api(`/api/v1/contracts/${contractId}/review-assignments`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({}) }, headers);
+      setMsg('Legal and Finance review assignments created');
+      await load();
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to send contract for review')); }
+    finally { setSendingReview(false); }
   };
 
   useEffect(() => () => { if (pdfPreviewUrl) URL.revokeObjectURL(pdfPreviewUrl); }, [pdfPreviewUrl]);
@@ -208,44 +276,44 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   const runReview = async () => {
     setReviewing(true); setError('');
     try {
-      const r = await api(`/api/v1/intelligence/review/${contractId}?provider=${encodeURIComponent(reviewProvider)}`, {}, headers);
+      const r = await api<ReviewResult>(`/api/v1/intelligence/review/${contractId}?provider=${encodeURIComponent(reviewProvider)}`, {}, headers);
       setReview(r);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to run AI review')); }
     finally { setReviewing(false); }
   };
 
   const runClauses = async () => {
     setAnalyzing(true); setError('');
     try {
-      const c = await api(`/api/v1/intelligence/clauses/${contractId}`, {}, headers);
+      const c = await api<ClauseResult>(`/api/v1/intelligence/clauses/${contractId}`, {}, headers);
       setClauses(c);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to analyze clauses')); }
     finally { setAnalyzing(false); }
   };
 
   const uploadDoc = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!file) return setError('Choose a file');
+    if (!ALLOWED_DOCUMENT_TYPES.has(file.type)) return setError('Unsupported file type. Upload PDF, Word, PNG, JPEG, or text files.');
+    if (file.size > maxDocumentBytes) return setError(`File is larger than the ${Math.round(maxDocumentBytes / 1024 / 1024)} MB upload limit.`);
     setUploading(true); setError(''); setMsg('');
     const fd = new FormData();
     fd.append('contract_id', contractId);
     fd.append('file', file);
     fd.append('doc_type', docType);
     try {
-      const res = await fetch('/api/v1/documents/upload', { method: 'POST', headers: { ...headers }, body: fd });
-      const data = await res.json();
-      if (!data.success) throw new Error(data.error?.message || 'Upload failed');
+      await api('/api/v1/documents/upload', { method: 'POST', body: fd }, headers);
       setMsg(`Uploaded ${file.name}`);
       setFile(null);
       const docs = await api<{ items: DocumentItem[] }>(`/api/v1/documents/contract/${contractId}`, {}, headers);
       setDocuments(docs.items || []);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(errorMessage(e, 'Upload failed')); }
     finally { setUploading(false); }
   };
 
   if (!detail) {
     return <div className="contract-workspace__state" style={emptyBox()}>
-      {loading ? <><div className="contract-workspace__spinner" /> <strong>Loading contract workspace…</strong><span>Gathering versions, documents, and analysis tools.</span></> : <><AlertCircle size={28} color="#dc2626" /><strong>We couldn’t open this contract</strong><span>{error || 'The contract may have been removed or you may not have access.'}</span><button onClick={load} style={btn('primary')}>Try again</button></>}
+      {loading ? <><div className="contract-workspace__spinner" /> <strong>Loading contract workspace…</strong><span>Gathering versions, documents, and analysis tools.</span></> : <><AlertCircle size={28} color="#dc2626" /><strong>We couldn’t open this contract</strong><span>{error || 'The contract may have been removed or you may not have access.'}</span><button onClick={() => void load()} style={btn('primary')}>Try again</button></>}
     </div>;
   }
 
@@ -269,6 +337,8 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
       {error && <div style={banner('#fee2e2', '#991b1b')}><AlertCircle size={16} /> {error}</div>}
       {msg && <div style={banner('#dcfce7', '#166534')}><CheckCircle2 size={16} /> {msg}</div>}
 
+      <ContractAccessPanel contractId={contractId} />
+
       <div className="contract-workspace__lifecycle" aria-label={`Contract lifecycle: ${detail.state}`}>
         <div className="contract-workspace__lifecycle-line"><span style={{ width: `${lifecycleProgress}%` }} /></div>
         {LIFECYCLE_STATES.map((state, index) => <div key={state} className={`contract-workspace__lifecycle-step ${index <= lifecycleIndex ? 'is-complete' : ''} ${state === detail.state ? 'is-current' : ''}`}><span>{index <= lifecycleIndex ? '✓' : index + 1}</span><small>{state.replace('_', ' ')}</small></div>)}
@@ -279,6 +349,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
           <div><h3 style={{ margin: 0, fontSize: '16px', color: '#4c1d95' }}>Official contract content</h3><span style={{ fontSize: '12px', color: '#6b21a8' }}>{activeVersion ? `Version ${activeVersion.version_number} · immutable official version` : 'No content yet'}</span></div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
             <button onClick={startEdit} style={btn('primary')}><Save size={14} /> Edit / add content</button>
+            <button onClick={sendForReview} disabled={sendingReview || !!workflow} style={btn('outline')}>{sendingReview ? 'Sending…' : workflow ? 'Review in progress' : 'Send for Legal & Finance review'}</button>
             <button onClick={() => exportContract('docx')} disabled={!!exporting} style={btn('outline')}>{exporting === 'docx' ? 'Exporting…' : 'Export Word'}</button>
             <button onClick={previewPdf} disabled={!!exporting} style={btn('outline')}><Eye size={14} /> {exporting === 'preview' ? 'Preparing…' : 'Preview PDF'}</button>
             <button onClick={() => exportContract('pdf')} disabled={!!exporting} style={btn('outline')}>{exporting === 'pdf' ? 'Exporting…' : 'Export PDF'}</button>
@@ -301,6 +372,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
               <div style={kv()}><span>Counterparty</span><strong>{detail.counterparty}</strong></div>
               <div style={kv()}><span>Tags</span><div style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>{(detail.tags || []).length ? detail.tags!.map(tag => <span key={tag} style={{ background: '#ede9fe', color: '#5b21b6', borderRadius: '999px', padding: '3px 8px', fontSize: '11px' }}>{tag}</span>) : <strong>None</strong>}</div></div>
               <div style={kv()}><span>State</span><strong>{detail.state}</strong></div>
+              {detail.expiry_date && <div style={kv()}><span>Contract term</span><strong>{detail.effective_date ? new Date(detail.effective_date).toLocaleDateString() : '—'} → {new Date(detail.expiry_date).toLocaleDateString()} <span style={{ marginLeft: '6px', background: expiryStatus(detail.expiry_date)?.background, color: expiryStatus(detail.expiry_date)?.color, borderRadius: '999px', padding: '3px 7px', fontSize: '10px' }}>{expiryStatus(detail.expiry_date)?.label}</span>{expiryStatus(detail.expiry_date) && <button type="button" onClick={() => void createRenewal()} style={{ marginLeft: '8px', border: '1px solid #c4b5fd', background: '#faf5ff', color: '#6d28d9', borderRadius: '5px', padding: '4px 7px', cursor: 'pointer', fontSize: '10px' }}>Create renewal draft</button>}</strong></div>}
               <div style={{ marginTop: '12px', display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <button onClick={startEdit} style={btn('primary')}>Edit Metadata / Content</button>
                 <select value={reviewProvider} onChange={e => setReviewProvider(e.target.value)} style={{ ...input(), width: 'auto', background: '#fff' }}>
@@ -314,10 +386,31 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
                 <button onClick={runClauses} disabled={analyzing} style={btn('outline')}>
                   <FileSearch size={14} /> {analyzing ? 'Analyzing…' : 'Analyze Clauses'}
                 </button>
+                <div style={{ width: '100%', borderTop: '1px solid #e2e8f0', paddingTop: '10px' }}>
+                  <strong style={{ fontSize: '12px' }}>Signature packet participants</strong>
+                  <div style={{ color: '#64748b', fontSize: '11px', margin: '4px 0 8px' }}>Use Signer for people who apply a signature. Legal and finance may be Approvers unless your authority matrix makes them signers.</div>
+                  {signatureRecipients.map((recipient, index) => <div key={index} style={{ display: 'flex', gap: '5px', flexWrap: 'wrap', marginBottom: '6px', alignItems: 'center' }}>
+                    <span style={{ width: '18px', fontSize: '11px', color: '#64748b' }}>{index + 1}</span>
+                    <input value={recipient.name} onChange={e => setSignatureRecipients(items => items.map((item, i) => i === index ? { ...item, name: e.target.value } : item))} placeholder="Full name" style={{ ...input(), width: '135px' }} />
+                    <input value={recipient.email} onChange={e => setSignatureRecipients(items => items.map((item, i) => i === index ? { ...item, email: e.target.value } : item))} placeholder="Email" type="email" style={{ ...input(), width: '165px' }} />
+                    <select value={recipient.recipient_type} onChange={e => setSignatureRecipients(items => items.map((item, i) => i === index ? { ...item, recipient_type: e.target.value as SignatureRecipient['recipient_type'], role: e.target.value === 'SIGNER' ? 'Signer' : e.target.value === 'APPROVER' ? 'Approver' : e.target.value === 'WITNESS' ? 'Witness' : 'Copy recipient' } : item))} style={{ ...input(), width: '125px' }}><option value="SIGNER">Signer</option><option value="APPROVER">Approver</option><option value="WITNESS">Witness</option><option value="CC">Copy recipient</option></select>
+                    <select value={recipient.organization_role} onChange={e => setSignatureRecipients(items => items.map((item, i) => i === index ? { ...item, organization_role: e.target.value } : item))} style={{ ...input(), width: '190px' }}><option value="LEGAL_COUNSEL">Legal Counsel / Legal Advisor</option><option value="FINANCE_CONTROLLER">Finance Controller / ذیحساب</option><option value="DEPUTY_DEVELOPMENT">Deputy for Development / معاون توسعه</option><option value="MINISTRY_HEAD">Ministry Head / Head of Ministry</option><option value="CEO">Chief Executive Officer / Company Chief</option><option value="AUTHORIZED_REPRESENTATIVE">Authorized Representative</option><option value="EXTERNAL_COUNTERPARTY">External Counterparty Representative</option></select>
+                    <button type="button" onClick={() => setSignatureRecipients(items => items.length > 1 ? items.filter((_, i) => i !== index).map((item, i) => ({ ...item, order: i + 1 })) : items)} style={{ ...btn('outline'), padding: '6px 8px' }}>Remove</button>
+                  </div>)}
+                  <button type="button" onClick={() => setSignatureRecipients(items => [...items, { name: '', email: '', role: 'Signer', recipient_type: 'SIGNER', organization_role: 'AUTHORIZED_REPRESENTATIVE', order: items.length + 1 }])} style={{ ...btn('outline'), padding: '6px 9px' }}>+ Add participant</button>
+                </div>
+                <button onClick={() => void prepareSignaturePackage()} style={btn('outline')}>
+                  <CheckCircle2 size={14} /> Prepare signature package
+                </button>
+                {signaturePackage?.status === 'READY_FOR_SIGNATURE' && <button onClick={() => void sendSignaturePackage()} style={btn('primary')}>
+                  <CheckCircle2 size={14} /> Send for e-signature
+                </button>}
               </div>
+              {signaturePackage && <div style={{ marginTop: '10px', background: '#ecfdf5', color: '#166534', border: '1px solid #86efac', borderRadius: '7px', padding: '9px', fontSize: '11px' }}><div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>E-signature packet · {signaturePackage.package_id} · Version {signaturePackage.version_number}<select value={signaturePackage.status} onChange={e => void updateSignatureStatus(e.target.value)} style={{ marginLeft: 'auto', fontSize: '11px', border: '1px solid #86efac', borderRadius: '5px', padding: '3px', color: '#166534' }}>{['READY_FOR_SIGNATURE', 'SENT', 'VIEWED', 'SIGNED', 'DECLINED', 'VOIDED'].map(status => <option key={status} value={status}>{status.replaceAll('_', ' ')}</option>)}</select></div><div style={{ marginTop: '5px' }}>{signaturePackage.signers.map((item, index) => <div key={`${item.email}-${index}`}>{index + 1}. {item.name} · {item.role} · {item.organization_role.replaceAll('_', ' ')}</div>)}</div></div>}
             </div>
           ) : (
             <form onSubmit={save} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+              {conflictOpen && activeVersion && <div style={{ border: '1px solid #fca5a5', background: '#fff7ed', borderRadius: '8px', padding: '12px' }}><strong style={{ color: '#9a3412', fontSize: '13px' }}>This contract changed while you were editing.</strong><div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginTop: '10px', fontSize: '11px' }}><div><strong>Latest official version</strong><div style={{ background: '#fff', border: '1px solid #fed7aa', padding: '8px', marginTop: '4px', maxHeight: '130px', overflow: 'auto' }} dangerouslySetInnerHTML={{ __html: sanitizeRichHtml(activeVersion.content || '') }} /></div><div><strong>Your current draft</strong><div style={{ background: '#fff', border: '1px solid #fed7aa', padding: '8px', marginTop: '4px', maxHeight: '130px', overflow: 'auto' }}>{content || 'Metadata-only changes'}</div></div></div><button type="button" onClick={() => { setConflictOpen(false); startEdit(); }} style={{ marginTop: '10px', border: 0, borderRadius: '6px', padding: '7px 10px', background: '#9a3412', color: '#fff', cursor: 'pointer', fontWeight: 700 }}>Reload latest version</button></div>}
               <div>
                 <label style={label()}>Title
                   <input value={title} onChange={e => setTitle(e.target.value)} required style={{ ...input(), display: 'block', marginTop: '4px' }} />
@@ -347,17 +440,15 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
             </form>
           )}
 
-          {/* State transition */}
-          <div style={{ marginTop: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <select value={newState} onChange={e => setNewState(e.target.value)} style={{ ...input(), width: 'auto', background: '#fff' }}>
-              {NEW_STATES.map(s => <option key={s}>{s}</option>)}
-            </select>
-            <button onClick={transition} style={btn('outline')}>Set State</button>
-          </div>
+          <div style={{ marginTop: '16px', color: '#64748b', fontSize: '12px' }}>Contract state changes are managed through the approval workflow.</div>
 
           <div className="contract-workspace__approval-summary">
             <div><div className="contract-workspace__eyebrow">Approval workflow</div><strong>{workflow ? workflow.current_step || 'In progress' : 'No active workflow'}</strong></div>
             {workflow ? <><span style={pill(workflow.status)}>{workflow.status}</span><span className="contract-workspace__approval-role">{workflow.current_step_role || 'Awaiting review'}</span></> : <span className="contract-workspace__approval-role">Start a workflow from the Contracts or Approval Inbox view.</span>}
+          </div>
+          <div style={{ marginTop: '14px', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px', background: '#f8fafc' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}><strong style={{ fontSize: '13px' }}>Post-signature obligations</strong><span style={{ fontSize: '11px', color: '#64748b' }}>{obligations.length} tracked</span></div>
+            {obligations.length === 0 ? <div style={{ color: '#64748b', fontSize: '11px', marginTop: '6px' }}>No obligations have been recorded for this contract yet.</div> : <div style={{ display: 'grid', gap: '5px', marginTop: '8px' }}>{obligations.slice(0, 4).map(item => <div key={item.id} style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', fontSize: '11px' }}><span>{item.description}</span><span style={{ color: item.status === 'OVERDUE' ? '#b91c1c' : '#64748b', whiteSpace: 'nowrap' }}>{item.status} · {new Date(item.due_date).toLocaleDateString()}</span></div>)}</div>}
           </div>
         </div>
 
@@ -372,11 +463,13 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
                 <option value="attachment">Attachment</option>
                 <option value="contract">Contract</option>
                 <option value="amendment">Amendment</option>
+                {signaturePackage?.status === 'SIGNED' && <option value="signed_contract">Executed signed contract</option>}
               </select>
               <input type="file" onChange={e => setFile(e.target.files?.[0] || null)} style={{ flex: 1, fontSize: '12px' }} />
               <button type="submit" disabled={uploading || !file} style={btn('primary')}>{uploading ? 'Uploading…' : 'Upload'}</button>
             </div>
           </form>
+          {signaturePackage?.status === 'SIGNED' && <div style={{ marginBottom: '12px', background: '#ecfdf5', color: '#166534', border: '1px solid #86efac', borderRadius: '7px', padding: '9px', fontSize: '11px' }}>Signature recorded. Upload the executed signed contract above to complete the repository record.</div>}
           {documents.length === 0 ? (
             <div style={{ fontSize: '12px', color: '#94a3b8' }}>No documents uploaded for this contract.</div>
           ) : (
@@ -445,7 +538,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
                 <div style={{ fontSize: '12px', color: '#94a3b8' }}>No findings.</div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
-                  {review.findings.map((f: any, i: number) => (
+                  {(review.findings || []).map((f: ReviewFinding, i: number) => (
                     <div key={i} style={{ padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0', borderLeft: '4px solid ' + riskSt(f.severity).color, background: '#f8fafc' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
                         <span style={{ fontWeight: 600, fontSize: '12px', color: '#0f172a' }}>{f.title}</span>
@@ -472,13 +565,13 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
               {(clauses.missing_recommended_types || []).length > 0 && (
                 <div style={{ marginBottom: '10px', fontSize: '12px' }}>
                   <span style={{ fontWeight: 600, color: '#92400e' }}>Missing:</span>{' '}
-                  {clauses.missing_recommended_types.map((m: string) => (
+                  {(clauses.missing_recommended_types || []).map((m: string) => (
                     <span key={m} style={{ background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: '10px', fontWeight: 600, marginRight: '4px', fontSize: '11px' }}>{m}</span>
                   ))}
                 </div>
               )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
-                {(clauses.clauses || []).map((cl: any, i: number) => (
+                {(clauses.clauses || []).map((cl: ClauseFinding, i: number) => (
                   <div key={i} style={{ padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
                       <span style={{ fontWeight: 600, fontSize: '12px', color: '#0f172a' }}>{cl.title}</span>

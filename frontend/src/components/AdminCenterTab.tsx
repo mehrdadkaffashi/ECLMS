@@ -1,6 +1,7 @@
 import React from 'react';
 import { ArrowRight, Brain, CheckCircle2, Plug, Settings2, Shield, Users } from 'lucide-react';
 import { toast } from '../toast';
+import { api } from '../api';
 
 interface Props {
   headers: Record<string, string>;
@@ -9,6 +10,8 @@ interface Props {
   onNavigate: (tab: string) => void;
   onOpenSettings: () => void;
 }
+interface Permission { code: string; description: string; enabled: boolean; }
+interface WordTemplate { id: string; name: string; contract_type: string; file_name: string; description?: string | null; }
 
 const card: React.CSSProperties = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px' };
 const button: React.CSSProperties = { border: 'none', borderRadius: '7px', padding: '9px 12px', fontWeight: 700, fontSize: '12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '7px' };
@@ -16,22 +19,22 @@ const button: React.CSSProperties = { border: 'none', borderRadius: '7px', paddi
 export default function AdminCenterTab({ user, users, headers, onNavigate, onOpenSettings }: Props) {
   const roles = user?.roles || [];
   const [role, setRole] = React.useState('CONTRACT_MANAGER');
-  const [permissions, setPermissions] = React.useState<{ code: string; description: string; enabled: boolean }[]>([]);
+  const [permissions, setPermissions] = React.useState<Permission[]>([]);
   const [saving, setSaving] = React.useState(false);
   const [selectedUser, setSelectedUser] = React.useState('');
-  const [userPermissions, setUserPermissions] = React.useState<{ code: string; description: string; enabled: boolean }[]>([]);
-  const [wordTemplates, setWordTemplates] = React.useState<any[]>([]);
+  const [userPermissions, setUserPermissions] = React.useState<Permission[]>([]);
+  const [wordTemplates, setWordTemplates] = React.useState<WordTemplate[]>([]);
   const [templateName, setTemplateName] = React.useState('');
   const [templateType, setTemplateType] = React.useState('GENERAL');
   const [templateDescription, setTemplateDescription] = React.useState('');
   const [templateFile, setTemplateFile] = React.useState<File | null>(null);
   const [templateSaving, setTemplateSaving] = React.useState(false);
-  React.useEffect(() => { fetch(`/api/v1/identity/roles/${role}/permissions`, { headers }).then(r => r.json()).then(d => { if (d.success) { const enabled = new Set(d.data.permissions); setPermissions((d.data.all_permissions || []).map((p: any) => ({ ...p, enabled: enabled.has(p.code) }))); } }); }, [role, headers]);
-  React.useEffect(() => { fetch('/api/v1/contracts/templates', { headers }).then(r => r.json()).then(d => { if (d.success) setWordTemplates(d.data.word_templates || []); }); }, [headers]);
-  const savePermissions = async () => { setSaving(true); await fetch(`/api/v1/identity/roles/${role}/permissions`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ permissions: permissions.filter(p => p.enabled).map(p => p.code) }) }); setSaving(false); };
-  const loadUserPermissions = async (userId: string) => { setSelectedUser(userId); const response = await fetch(`/api/v1/identity/users/${userId}/permissions`, { headers }); const data = await response.json(); if (data.success) { const enabled = new Set(data.data.effective); setUserPermissions((data.data.all_permissions || []).map((p: any) => ({ ...p, enabled: enabled.has(p.code) }))); } };
-  const saveUserPermissions = async () => { if (!selectedUser) return; setSaving(true); await fetch(`/api/v1/identity/users/${selectedUser}/permissions`, { method: 'PUT', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ permissions: Object.fromEntries(userPermissions.map(p => [p.code, p.enabled])) }) }); setSaving(false); };
-  const uploadWordTemplate = async (event: React.FormEvent) => { event.preventDefault(); if (!templateFile || !templateName) return; setTemplateSaving(true); const form = new FormData(); form.append('file', templateFile); form.append('name', templateName); form.append('contract_type', templateType); form.append('description', templateDescription); const response = await fetch('/api/v1/contracts/templates/upload', { method: 'POST', headers: { Authorization: headers.Authorization ?? '' }, body: form }); const data = await response.json(); if (data.success) { setWordTemplates([data.data, ...wordTemplates]); setTemplateName(''); setTemplateDescription(''); setTemplateFile(null); toast.success('Word template uploaded'); } else { toast.error(data.error?.message || 'Template upload failed'); } setTemplateSaving(false); };
+  React.useEffect(() => { void api<{ permissions: string[]; all_permissions: Omit<Permission, 'enabled'>[] }>(`/api/v1/identity/roles/${role}/permissions`, {}, headers).then(data => { const enabled = new Set(data.permissions); setPermissions((data.all_permissions || []).map((p) => ({ ...p, enabled: enabled.has(p.code) }))); }).catch(error => toast.error(error instanceof Error ? error.message : 'Could not load permissions')); }, [role, headers]);
+  React.useEffect(() => { void api<{ word_templates: WordTemplate[] }>('/api/v1/contracts/templates', {}, headers).then(data => setWordTemplates(data.word_templates || [])).catch(error => toast.error(error instanceof Error ? error.message : 'Could not load templates')); }, [headers]);
+  const savePermissions = async () => { setSaving(true); try { await api(`/api/v1/identity/roles/${role}/permissions`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permissions: permissions.filter(p => p.enabled).map(p => p.code) }) }, headers); toast.success('Permissions saved'); } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not save permissions'); } finally { setSaving(false); } };
+  const loadUserPermissions = async (userId: string) => { setSelectedUser(userId); if (!userId) return; try { const data = await api<{ effective: string[]; all_permissions: Omit<Permission, 'enabled'>[] }>(`/api/v1/identity/users/${userId}/permissions`, {}, headers); const enabled = new Set(data.effective); setUserPermissions((data.all_permissions || []).map((p) => ({ ...p, enabled: enabled.has(p.code) }))); } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not load user permissions'); } };
+  const saveUserPermissions = async () => { if (!selectedUser) return; setSaving(true); try { await api(`/api/v1/identity/users/${selectedUser}/permissions`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ permissions: Object.fromEntries(userPermissions.map(p => [p.code, p.enabled])) }) }, headers); toast.success('User permissions saved'); } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not save user permissions'); } finally { setSaving(false); } };
+  const uploadWordTemplate = async (event: React.FormEvent) => { event.preventDefault(); if (!templateFile || !templateName) return; setTemplateSaving(true); const form = new FormData(); form.append('file', templateFile); form.append('name', templateName); form.append('contract_type', templateType); form.append('description', templateDescription); try { const data = await api<WordTemplate>('/api/v1/contracts/templates/upload', { method: 'POST', body: form }, headers); setWordTemplates([data, ...wordTemplates]); setTemplateName(''); setTemplateDescription(''); setTemplateFile(null); toast.success('Word template uploaded'); } catch (error) { toast.error(error instanceof Error ? error.message : 'Template upload failed'); } finally { setTemplateSaving(false); } };
   return (
     <div>
       <section style={{ background: 'linear-gradient(135deg, #0f172a, #334155)', color: '#fff', borderRadius: '16px', padding: '26px 28px', marginBottom: '18px' }}>

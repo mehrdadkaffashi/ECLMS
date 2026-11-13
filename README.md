@@ -64,9 +64,13 @@ docker compose -f docker-compose.yml -f docker-compose.prod.yml --profile produc
 
 The production overlay declares `ECLMS_ENVIRONMENT=production`, which activates the
 settings validator. It requires `ECLMS_JWT_SECRET`, `ECLMS_CORS_ORIGINS`,
-`ECLMS_DB_PASSWORD`, `ECLMS_OIDC_CLIENT_SECRET`, and
+`ECLMS_DB_PASSWORD`, `ECLMS_OIDC_ISSUER`, `ECLMS_OIDC_REDIRECT_URI`,
+`ECLMS_OIDC_CLIENT_SECRET`, and
 `ECLMS_KEYCLOAK_ADMIN_PASSWORD` with no defaults, and the bootstrap admin account is
-not created. See `DEPLOYMENT.md`.
+not created. When OIDC is enabled, its issuer, redirect URI, client ID, and client
+secret must be configured as a complete set. Production Keycloak uses the shared
+PostgreSQL service; fresh database volumes create its `keycloak` database through
+`deploy/db/init`. See `DEPLOYMENT.md`.
 
 ## Reliable local Docker access
 
@@ -132,13 +136,14 @@ See `.env.example` for every key and `DEPLOYMENT.md` for the full reference.
 ## Tests & Lint
 
 ```bash
-pytest --cov        # 311 tests, 84% branch coverage (gated at 83%)
+pytest --cov        # branch coverage; the enforced floor is in pyproject.toml
 ruff check .        # Python lint
 cd frontend && npm run lint && npm run build   # frontend lint + typecheck + build
 ```
 
 The coverage gate in `pyproject.toml` is a ratchet — raise it as coverage
-improves, never lower it. History in `metrics/Coverage.md`. The frontend has no
+improves, never lower it. History in `metrics/Coverage.md`; do not treat old
+test counts or historical percentages as current evidence. The frontend has no
 tests yet (`docs/29_Remediation_Roadmap.md` item 10.8).
 
 CI runs six jobs on every push (`.github/workflows/ci.yml`): backend

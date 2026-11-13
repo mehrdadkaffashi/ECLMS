@@ -5,6 +5,9 @@ import { api } from '../api';
 import { useApp } from '../context/AppContext';
 import type { Workflow, WorkflowHistoryItem } from '../types/api';
 
+const roleLabel: Record<string, string> = { ADMIN: 'Administrator', EXECUTIVE_AUTHORITY: 'Executive authority / authorized signatory', CONTRACT_MANAGER: 'Contract Manager', LEGAL: 'Legal Counsel / Legal Advisor', FINANCE: 'Finance Controller / ذیحساب', CONTRACT_ADVISOR: 'Contract Advisor', VIEWER: 'Viewer' };
+const stepAction = (name: string) => name.toLowerCase().includes('authorization') || name.toLowerCase().includes('sign') ? 'Authorize / sign' : 'Review and approve';
+
 export default function WorkflowsPage() {
   const { t } = useTranslation();
   const { headers, workflowContractId, setWorkflowContractId, refreshContracts } = useApp();
@@ -178,7 +181,8 @@ export default function WorkflowsPage() {
                     </span>
                   </div>
                   <div style={{ fontSize: '13px', color: '#64748b', display: 'flex', gap: '16px' }}>
-                    <span>{t('page.contracts.role', { role: s.assigned_role })}<strong>{s.assigned_role}</strong></span>
+                    <span>{t('page.contracts.role', { role: s.assigned_role })}<strong>{roleLabel[s.assigned_role] || s.assigned_role}</strong></span>
+                    <span><strong>{stepAction(s.name)}</strong></span>
                     {s.delegated_to && <span>{t('page.contracts.delegatedTo', { user: s.delegated_to })}<code>{s.delegated_to}</code></span>}
                     {s.decided_by && <span>{t('page.contracts.decidedBy', { user: s.decided_by })}<code>{s.decided_by}</code></span>}
                   </div>
@@ -257,8 +261,11 @@ export default function WorkflowsPage() {
                   <label htmlFor="escalateRole" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('page.contracts.escalateTo')}
                     <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
                       <select id="escalateRole" value={escalateRole} onChange={e => setEscalateRole(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', background: '#fff' }}>
-                        <option value="ADMIN">ADMIN</option>
-                        <option value="CONTRACT_MANAGER">CONTRACT_MANAGER</option>
+                        <option value="ADMIN">Administrator</option>
+                        <option value="EXECUTIVE_AUTHORITY">Executive authority / authorized signatory</option>
+                        <option value="CONTRACT_MANAGER">Contract Manager</option>
+                        <option value="LEGAL">Legal Counsel</option>
+                        <option value="FINANCE">Finance Controller / ذیحساب</option>
                       </select>
                       <button onClick={() => handleWorkflowEscalate(current.id)} style={{ background: '#475569', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>{t('page.contracts.escalate')}</button>
                     </span>

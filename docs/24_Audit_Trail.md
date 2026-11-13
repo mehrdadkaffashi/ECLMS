@@ -33,7 +33,7 @@ The system follows these principles:
 - System state can always be reconstructed
 - Audit is independent from business logic
 
-Aligned with Audit-by-Default principle :contentReference[oaicite:0]{index=0}
+Aligned with Audit-by-Default principle
 
 ---
 

@@ -36,7 +36,9 @@ export default function LanguageSwitcher() {
       </button>
       {open && (
         <>
-          <div
+          <button
+            type="button"
+            aria-label="Close language menu"
             style={{ position: 'fixed', inset: 0, zIndex: 40 }}
             onClick={() => setOpen(false)}
           />

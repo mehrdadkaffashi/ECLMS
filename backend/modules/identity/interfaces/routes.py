@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import httpx
 from fastapi import APIRouter, Request
-from fastapi.responses import RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from backend.api.middleware.context import get_trace_id
@@ -35,11 +35,16 @@ class LoginRequest(BaseModel):
 
 
 class RefreshTokenRequest(BaseModel):
-  refresh_token: str = Field(min_length=1)
+  refresh_token: str | None = Field(default=None, min_length=1)
 
 
 class LogoutRequest(BaseModel):
-  refresh_token: str = Field(min_length=1)
+  refresh_token: str | None = Field(default=None, min_length=1)
+
+
+def _set_refresh_cookie(response, refresh_token: str, request: Request):
+  response.set_cookie('eclms_refresh', refresh_token, httponly=True, secure=request.url.scheme == 'https', samesite='strict', max_age=60 * 60 * 24 * 14, path='/api/v1/identity/auth')
+  return response
 
 
 class CreateUserRequest(BaseModel):
@@ -91,21 +96,30 @@ def _users(request: Request) -> UserService:
 @router.post('/auth/login')
 async def login(payload: LoginRequest, request: Request):
   result = await _auth(request).login(payload.username, payload.password)
-  return ok(result, get_trace_id())
+  response = JSONResponse(content=ok(result, get_trace_id()))
+  return _set_refresh_cookie(response, result['refresh_token'], request)
 
 
 @router.post('/auth/refresh')
 async def refresh_token(payload: RefreshTokenRequest, request: Request):
   """Rotate a refresh token for a fresh access/refresh pair (roadmap item 9.1)."""
-  result = await _auth(request).refresh_token(payload.refresh_token)
-  return ok(result, get_trace_id())
+  refresh = payload.refresh_token or request.cookies.get('eclms_refresh')
+  if not refresh:
+    return err('UNAUTHORIZED', 'Refresh session is missing', get_trace_id())
+  result = await _auth(request).refresh_token(refresh)
+  response = JSONResponse(content=ok(result, get_trace_id()))
+  return _set_refresh_cookie(response, result['refresh_token'], request)
 
 
 @router.post('/auth/logout')
 async def logout(payload: LogoutRequest, request: Request):
   """Revoke the presented refresh token (roadmap item 9.1)."""
-  await _auth(request).revoke_token(payload.refresh_token)
-  return ok({'success': True}, get_trace_id())
+  refresh = payload.refresh_token or request.cookies.get('eclms_refresh')
+  if refresh:
+    await _auth(request).revoke_token(refresh)
+  response = JSONResponse(content=ok({'success': True}, get_trace_id()))
+  response.delete_cookie('eclms_refresh', path='/api/v1/identity/auth')
+  return response
 
 
 @router.get('/auth/me')
@@ -141,8 +155,10 @@ async def oidc_callback(request: Request, code: str, state: str):
   """Handle OIDC callback from IdP, exchange code for tokens, issue internal JWT."""
   try:
     result = await _auth(request).oidc_exchange_code(code, state)
-  except httpx.HTTPError as exc:
-    return err('OIDC_EXCHANGE_FAILED', f'IdP token exchange failed: {exc}', get_trace_id())
+  except httpx.HTTPError:
+    # Provider exception text can contain URLs, request details, or upstream
+    # response fragments. Keep diagnostics in server logs, not API responses.
+    return err('OIDC_EXCHANGE_FAILED', 'Identity provider token exchange failed', get_trace_id())
   return ok(result, get_trace_id())
 
 
@@ -179,7 +195,7 @@ async def list_users(request: Request, limit: int = 100, offset: int = 0):
 
 @router.get('/roles')
 async def list_roles(request: Request):
-  await current_user_id(request)
+  await require_permission(request, 'user.manage')
   roles = await _users(request).list_roles()
   permissions = await _users(request).list_permissions()
   return ok({'roles': roles, 'permissions': permissions}, get_trace_id())

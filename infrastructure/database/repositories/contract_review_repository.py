@@ -10,21 +10,25 @@ from infrastructure.database.session import unit_of_work
 
 
 class SqlContractReviewRepository:
-  async def get(self, feedback_id: str) -> dict | None:
+  async def get(self, feedback_id: str, *, organization_id: str) -> dict | None:
     async with unit_of_work() as session:
-      row = await session.get(ContractReviewFeedbackModel, feedback_id)
+      row = (await session.execute(select(ContractReviewFeedbackModel).where(
+        ContractReviewFeedbackModel.id == feedback_id,
+        ContractReviewFeedbackModel.organization_id == organization_id,
+      ))).scalar_one_or_none()
       if row is None:
         return None
       return {
-        'id': row.id, 'contract_id': row.contract_id, 'version_id': row.version_id,
+        'id': row.id, 'contract_id': row.contract_id, 'organization_id': row.organization_id, 'version_id': row.version_id,
         'status': row.status, 'kind': row.kind, 'body': row.body,
         'proposed_text': row.proposed_text, 'assignment_id': row.assignment_id,
       }
 
-  async def save(self, item: ReviewFeedback) -> ReviewFeedback:
+  async def save(self, item: ReviewFeedback, *, organization_id: str) -> ReviewFeedback:
     async with unit_of_work() as session:
       session.add(ContractReviewFeedbackModel(
         id=item.id, contract_id=item.contract_id, version_id=item.version_id,
+        organization_id=organization_id,
         reviewer_id=item.reviewer_id, reviewer_role=item.reviewer_role,
         kind=item.kind, body=item.body, proposed_text=item.proposed_text,
         assignment_id=item.assignment_id,
@@ -33,10 +37,11 @@ class SqlContractReviewRepository:
       await session.flush()
     return item
 
-  async def list_for_contract(self, contract_id: str) -> list[dict]:
+  async def list_for_contract(self, contract_id: str, *, organization_id: str) -> list[dict]:
     async with unit_of_work() as session:
       rows = (await session.execute(select(ContractReviewFeedbackModel).where(
-        ContractReviewFeedbackModel.contract_id == contract_id,
+          ContractReviewFeedbackModel.contract_id == contract_id,
+          ContractReviewFeedbackModel.organization_id == organization_id,
       ).order_by(ContractReviewFeedbackModel.created_at))).scalars().all()
       return [{
         'id': row.id, 'version_id': row.version_id, 'reviewer_id': row.reviewer_id,
@@ -45,9 +50,12 @@ class SqlContractReviewRepository:
         'status': row.status, 'created_at': row.created_at,
       } for row in rows]
 
-  async def decide(self, feedback_id: str, status: str) -> bool:
+  async def decide(self, feedback_id: str, status: str, *, organization_id: str) -> bool:
     async with unit_of_work() as session:
-      row = await session.get(ContractReviewFeedbackModel, feedback_id)
+      row = (await session.execute(select(ContractReviewFeedbackModel).where(
+        ContractReviewFeedbackModel.id == feedback_id,
+        ContractReviewFeedbackModel.organization_id == organization_id,
+      ))).scalar_one_or_none()
       if row is None:
         return False
       row.status = status
@@ -66,10 +74,11 @@ class SqlContractReviewRepository:
       await session.flush()
     return item
 
-  async def list_assignments(self, contract_id: str) -> list[ReviewAssignment]:
+  async def list_assignments(self, contract_id: str, *, organization_id: str) -> list[ReviewAssignment]:
     async with unit_of_work() as session:
       rows = (await session.execute(select(ContractReviewAssignmentModel).where(
         ContractReviewAssignmentModel.contract_id == contract_id,
+        ContractReviewAssignmentModel.organization_id == organization_id,
       ).order_by(ContractReviewAssignmentModel.created_at))).scalars().all()
       return [_assignment_to_domain(row) for row in rows]
 
@@ -108,6 +117,15 @@ class SqlContractReviewRepository:
         return False
       row.status = 'SUBMITTED'
       row.submitted_at = utc_now()
+      await session.flush()
+      return True
+
+  async def assign(self, assignment_id: str, assignee_id: str) -> bool:
+    async with unit_of_work() as session:
+      row = await session.get(ContractReviewAssignmentModel, assignment_id)
+      if row is None or row.status not in ('OPEN', 'SUBMITTED'):
+        return False
+      row.assignee_id = assignee_id
       await session.flush()
       return True
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Settings2, X, AlertCircle, CheckCircle2, Plus, Trash2 } from 'lucide-react';
 import { api } from '../api';
 
@@ -75,7 +75,7 @@ export default function SettingsModal({ isOpen, onClose, headers }: Props) {
 
   const inputId = (suffix: string) => `llm-${suffix}`;
 
-  const loadSettings = async () => {
+  const loadSettings = useCallback(async () => {
     setError('');
     try {
       const s = await api<BackendLlmSettings>('/api/v1/config/llm-settings', {}, headers);
@@ -85,12 +85,11 @@ export default function SettingsModal({ isOpen, onClose, headers }: Props) {
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : String(e));
     }
-  };
+  }, [headers]);
 
   useEffect(() => {
-    if (isOpen) loadSettings();
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+    if (isOpen) void loadSettings();
+  }, [isOpen, loadSettings]);
 
   const switchProfile = async (name: string) => {
     setSaving(true);

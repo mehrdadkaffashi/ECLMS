@@ -6,7 +6,7 @@
 
 **Version:** 1.0
 
-**Status:** Draft
+**Status:** Implemented baseline; extensible role catalog
 
 ---
 
@@ -32,24 +32,25 @@ This separation allows the platform to remain flexible across different organiza
 
 ---
 
-# Core Roles
+# Implemented Baseline Roles
 
-Typical business roles include:
+The seeded role catalog currently contains:
 
-- System Administrator
-- Contract Administrator
-- Contract Manager
-- Contract Requester
-- Legal Reviewer
-- Financial Reviewer
-- Technical Reviewer
-- Executive Approver
-- Compliance Officer
-- Auditor
-- Document Controller
-- Read-Only User
+- `ADMIN` — full system administration
+- `EXECUTIVE_AUTHORITY` — executive approval and authorized-signatory review
+- `CONTRACT_MANAGER` — contract lifecycle management
+- `LEGAL` — legal review
+- `FINANCE` — financial review
+- `CONTRACT_ADVISOR` — read-only contract advisory access
+- `VIEWER` — read-only portfolio access
 
-Organizations may define additional roles according to their governance requirements.
+Organizations may define additional roles through the role-management API. The
+business roles below are governance targets, not silently implied runtime
+roles; a role must exist in the database and have explicit permissions before
+it can be assigned.
+
+Future role candidates include technical reviewer, compliance officer, auditor,
+document controller, and contract requester.
 
 ---
 
@@ -97,6 +98,9 @@ Permissions describe capabilities.
 Permissions are assigned to roles rather than directly to individual users whenever practical.
 
 This approach improves consistency, maintainability, and administrative simplicity.
+The implementation also supports explicit per-user permission overrides for
+exceptional, audited cases; role assignment remains the default and preferred
+mechanism.
 
 ---
 

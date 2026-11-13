@@ -30,12 +30,16 @@ class DistributedRateLimitMiddleware(BaseHTTPMiddleware):
     *,
     limit: int = 100,
     window_seconds: int = 60,
+    login_limit: int = 10,
+    login_window_seconds: int = 60,
     redis_url: str,
     trusted_proxy: bool = False,
   ) -> None:
     super().__init__(app)
     self._limit = limit
     self._window = window_seconds
+    self._login_limit = login_limit
+    self._login_window = login_window_seconds
     self._redis_url = redis_url
     self._trusted_proxy = trusted_proxy
     self._redis: Any | None = None
@@ -56,17 +60,21 @@ class DistributedRateLimitMiddleware(BaseHTTPMiddleware):
 
   async def dispatch(self, request: Request, call_next):
     now = time.time()
-    window_start = int(now // self._window) * self._window
+    is_login = request.url.path.endswith('/auth/login')
+    limit = self._login_limit if is_login else self._limit
+    window = self._login_window if is_login else self._window
+    window_start = int(now // window) * window
     client_fingerprint = hashlib.sha256(self._client_key(request).encode()).hexdigest()
-    key = f'eclms:rate-limit:{window_start}:{client_fingerprint}'
+    bucket = 'login' if is_login else 'general'
+    key = f'eclms:rate-limit:{bucket}:{window_start}:{client_fingerprint}'
     try:
       redis = await self._get_redis()
-      count = await redis.eval(_INCREMENT_WINDOW, 1, key, self._window + 1)
+      count = await redis.eval(_INCREMENT_WINDOW, 1, key, window + 1)
     except (RedisError, OSError, ValueError):
       return _error_response(503, 'RATE_LIMITER_UNAVAILABLE', 'Distributed rate limiter unavailable')
 
-    if int(count) > self._limit:
-      retry_after = max(1, self._window - int(now - window_start))
+    if int(count) > limit:
+      retry_after = max(1, window - int(now - window_start))
       response = _error_response(429, 'RATE_LIMITED', f'Too many requests — retry in {retry_after}s')
       response.headers['Retry-After'] = str(retry_after)
       return response

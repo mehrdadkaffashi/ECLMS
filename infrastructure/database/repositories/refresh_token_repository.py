@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from sqlalchemy import update
+from sqlalchemy import select, update
 
 from infrastructure.database.models.identity import RefreshTokenModel
 from infrastructure.database.session import unit_of_work
@@ -29,6 +29,24 @@ class SqlRefreshTokenRepository:
   async def get(self, token_hash: str) -> RefreshTokenModel | None:
     async with unit_of_work() as session:
       return await session.get(RefreshTokenModel, token_hash)
+
+  async def consume(self, token_hash: str, *, now: datetime) -> RefreshTokenModel | None:
+    """Atomically revoke a live token and return it for one-time rotation."""
+    async with unit_of_work() as session:
+      result = await session.execute(
+        update(RefreshTokenModel)
+        .where(
+          RefreshTokenModel.id == token_hash,
+          RefreshTokenModel.revoked_at.is_(None),
+          RefreshTokenModel.expires_at > now,
+        )
+        .values(revoked_at=now)
+      )
+      if result.rowcount != 1:
+        return None
+      return (await session.execute(
+        select(RefreshTokenModel).where(RefreshTokenModel.id == token_hash)
+      )).scalar_one()
 
   async def revoke(self, token_hash: str, *, replaced_by: str | None = None) -> None:
     async with unit_of_work() as session:

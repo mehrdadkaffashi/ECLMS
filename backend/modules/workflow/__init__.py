@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 
 class WorkflowModule(Module):
   name = 'workflow'
+  route_prefix = 'workflows'
   version = '0.1.0'
   dependencies = ('contracts',)
 

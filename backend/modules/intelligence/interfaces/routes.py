@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, Field
 
 from backend.api.middleware.context import get_trace_id
@@ -131,11 +131,15 @@ async def analyze_clauses(request: Request, contract_id: str):
 
 
 @router.get('/search')
-async def semantic_search(request: Request, q: str, limit: int = 10):
+async def semantic_search(
+  request: Request,
+  q: str = Query(..., min_length=1, max_length=500),
+  limit: int = Query(default=10, ge=1, le=50),
+):
   """Return contracts ranked by semantic similarity to the query text."""
   actor = await require_permission(request, 'intelligence.read')
   results = await _service(request, 'intelligence.search').search(
-    q, organization_id=actor.organization_id, limit=max(1, min(limit, 50))
+    q, organization_id=actor.organization_id, limit=limit
   )
   return ok({'query': q, 'results': results}, get_trace_id())
 

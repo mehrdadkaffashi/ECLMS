@@ -26,6 +26,12 @@ def _redacted_errors(exc: RequestValidationError) -> list[dict]:
     if isinstance(item, dict):
       item = dict(item)
       item.pop('input', None)
+      # Pydantic may place the original exception object in ``ctx`` (for
+      # example a ValueError raised by a URL validator). Exception instances
+      # are not JSON serializable and must never escape through the API error
+      # envelope. The public type/location/message fields already identify
+      # the validation failure without exposing implementation details.
+      item.pop('ctx', None)
     redacted.append(item)
   return redacted
 
@@ -59,7 +65,10 @@ def register_exception_handlers(app: FastAPI) -> None:
 
   @app.exception_handler(Exception)
   async def handle_unexpected(request: Request, exc: Exception):
-    logger.exception('Unhandled error: %s', exc)
+    # Keep the traceback for controlled diagnostics without copying arbitrary
+    # exception text (which may contain credentials, SQL, or provider data)
+    # into the normal operational message.
+    logger.exception('Unhandled API error', extra={'path': request.url.path})
     return JSONResponse(
       status_code=500,
       content=err('INTERNAL_ERROR', 'An unexpected error occurred', get_trace_id()),

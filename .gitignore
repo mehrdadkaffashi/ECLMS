@@ -54,3 +54,6 @@ var/backups/
 tmp/
 
 var/storage/.llm-settings.json
+
+# Local TLS material must come from deployment secret management.
+deploy/tls/

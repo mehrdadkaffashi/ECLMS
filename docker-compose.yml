@@ -13,6 +13,7 @@ services:
       - '5433:5432'
     volumes:
       - eclms-compose-pgdata:/var/lib/postgresql/data
+      - ./deploy/db/init:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ['CMD-SHELL', 'pg_isready -U ${ECLMS_DB_USER:-eclms} -d ${ECLMS_DB_NAME:-eclms}']
       interval: 5s
@@ -96,6 +97,9 @@ services:
       ECLMS_OIDC_CLIENT_SECRET: ${ECLMS_OIDC_CLIENT_SECRET:-eclms-dev-secret}
       ECLMS_OIDC_REDIRECT_URI: http://localhost:8000/api/v1/identity/auth/oidc/callback
       ECLMS_OIDC_DEFAULT_ORG: org-default
+      ECLMS_DOCUMENSO_ENABLED: ${ECLMS_DOCUMENSO_ENABLED:-false}
+      ECLMS_DOCUMENSO_BASE_URL: ${ECLMS_DOCUMENSO_BASE_URL:-http://host.docker.internal:3002/api/v2}
+      ECLMS_DOCUMENSO_API_TOKEN: ${ECLMS_DOCUMENSO_API_TOKEN:-}
     depends_on:
       db:
         condition: service_healthy
@@ -179,7 +183,8 @@ services:
       api:
         condition: service_healthy
     healthcheck:
-      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1/health']
+      # Probe the authoritative TLS listener; HTTP intentionally redirects.
+      test: ['CMD', 'wget', '--no-check-certificate', '-q', '-O', '/dev/null', 'https://127.0.0.1/health']
       interval: 10s
       timeout: 5s
       retries: 5

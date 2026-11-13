@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AlertCircle, Shield } from 'lucide-react';
 import { useApp } from '../context/AppContext';
+import { api } from '../api';
 
 export default function LoginPage() {
   const { t } = useTranslation();
@@ -16,17 +17,12 @@ export default function LoginPage() {
     setLoginError('');
     setSubmitting(true);
     try {
-      const res = await fetch('/api/v1/identity/auth/login', {
+      const data = await api<{ access_token: string }>('/api/v1/identity/auth/login', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       });
-      const data = await res.json();
-      if (data.success) {
-        login(data.data.access_token);
-      } else {
-        setLoginError(data.error?.message || t('login.loginFailed'));
-      }
+      login(data.access_token);
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : t('login.loginFailed'));
     } finally {

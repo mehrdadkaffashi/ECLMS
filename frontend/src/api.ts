@@ -9,6 +9,19 @@ export interface ApiResponseEnvelope<T = unknown> {
   error?: { message: string; code?: string };
 }
 
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code?: string;
+  constructor(message: string, status: number, code?: string) { super(message); this.name = 'ApiError'; this.status = status; this.code = code; }
+}
+
+let unauthorizedHandler: (() => Promise<string | null>) | null = null;
+const API_TIMEOUT_MS = 30_000;
+
+export function setUnauthorizedHandler(handler: (() => Promise<string | null>) | null): void {
+  unauthorizedHandler = handler;
+}
+
 /**
  * Shared authenticated fetch for the ECLMS frontend.
  *
@@ -27,15 +40,31 @@ export async function api<T = unknown>(
   options: RequestInit & { headers?: Record<string, string> } = {},
   authHeaders?: Record<string, string>,
 ): Promise<T> {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  const abortCaller = () => controller.abort();
+  options.signal?.addEventListener('abort', abortCaller, { once: true });
   const merged = {
     ...options,
+    credentials: 'include' as RequestCredentials,
+    signal: controller.signal,
     headers: { ...authHeaders, ...options.headers },
   };
   let res: Response;
   try {
     res = await fetch(path, merged);
-  } catch {
+    if (res.status === 401 && unauthorizedHandler && !path.includes('/auth/')) {
+      const refreshed = await unauthorizedHandler();
+      if (refreshed) res = await fetch(path, { ...merged, headers: { ...merged.headers, Authorization: `Bearer ${refreshed}` } });
+    }
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('Backend request timed out or was cancelled. Check the API service and try again.');
+    }
     throw new Error('Backend unavailable. Start Docker Compose and try again.');
+  } finally {
+    window.clearTimeout(timeout);
+    options.signal?.removeEventListener('abort', abortCaller);
   }
   let data: ApiResponseEnvelope<T>;
   if (typeof res.text === 'function') {
@@ -51,8 +80,9 @@ export async function api<T = unknown>(
   } else {
     // Lightweight test doubles may expose json() without text().
     data = (await res.json()) as ApiResponseEnvelope<T>;
-  }  if (!data.success) {
-    throw new Error(data.error?.message || 'Request failed');
+  }
+  if (res.ok === false || !data.success) {
+    throw new ApiError(data.error?.message || `Request failed (${res.status})`, res.status, data.error?.code);
   }
   return data.data as T;
 }
@@ -66,8 +96,35 @@ export async function raw(
   options: RequestInit & { headers?: Record<string, string> } = {},
   authHeaders?: Record<string, string>,
 ): Promise<Response> {
-  return fetch(path, {
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), API_TIMEOUT_MS);
+  const abortCaller = () => controller.abort();
+  options.signal?.addEventListener('abort', abortCaller, { once: true });
+  const request = {
     ...options,
+    credentials: 'include' as RequestCredentials,
+    signal: controller.signal,
     headers: { ...authHeaders, ...options.headers },
-  });
+  };
+  try {
+    let response = await fetch(path, request);
+    if (response.status === 401 && unauthorizedHandler && !path.includes('/auth/')) {
+      const refreshed = await unauthorizedHandler();
+      if (refreshed) {
+        response = await fetch(path, {
+          ...request,
+          headers: { ...request.headers, Authorization: `Bearer ${refreshed}` },
+        });
+      }
+    }
+    return response;
+  } catch (error: unknown) {
+    if (error instanceof DOMException && error.name === 'AbortError') {
+      throw new Error('Backend request timed out or was cancelled. Check the API service and try again.');
+    }
+    throw new Error('Backend unavailable. Start Docker Compose and try again.');
+  } finally {
+    window.clearTimeout(timeout);
+    options.signal?.removeEventListener('abort', abortCaller);
+  }
 }

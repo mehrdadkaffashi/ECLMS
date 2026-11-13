@@ -33,7 +33,7 @@ The system follows these principles:
 - Accessibility is mandatory
 - Consistency across cultures is required
 
-Aligned with Accessibility and Localization principles :contentReference[oaicite:0]{index=0}
+Aligned with Accessibility and Localization principles
 
 ---
 

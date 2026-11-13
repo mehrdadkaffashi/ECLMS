@@ -29,6 +29,7 @@ logger = get_logger('eclms.intelligence.review')
 _RISK_RANK = {RISK_LOW: 1, RISK_MEDIUM: 2, RISK_HIGH: 3, RISK_CRITICAL: 4}
 
 DEGRADATION_CATEGORY = 'AI_REVIEW_DEGRADED'
+MAX_PROVIDER_RESPONSE_BYTES = 2 * 1024 * 1024
 
 
 def _chat_completions_url(api_url: str) -> str:
@@ -90,10 +91,13 @@ async def probe_llm_connection(
     'messages': [{'role': 'user', 'content': 'Reply with the single word: ok'}],
   }
   headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+  owns_client = http_client is None
   client = http_client or httpx.AsyncClient(timeout=timeout)
   started = time.monotonic()
   try:
-    response = await client.post(endpoint, json=payload, headers=headers)
+    response = await client.post(endpoint, json=payload, headers=headers, follow_redirects=False)
+    if len(response.content) > MAX_PROVIDER_RESPONSE_BYTES:
+      return {'ok': False, 'endpoint': endpoint, 'model': model, 'error': 'Provider response exceeded the allowed size'}
     latency_ms = int((time.monotonic() - started) * 1000)
     if response.status_code == 401:
       return {'ok': False, 'endpoint': endpoint, 'model': model, 'error': 'Authentication rejected (401): check the API key'}
@@ -108,6 +112,9 @@ async def probe_llm_connection(
     return {'ok': False, 'endpoint': endpoint, 'model': model, 'error': f'Provider error (HTTP {status})'}
   except Exception as exc:  # noqa: BLE001 - probe failures are data, not crashes
     return {'ok': False, 'endpoint': endpoint, 'model': model, 'error': f'Unreachable: {type(exc).__name__}'}
+  finally:
+    if owns_client:
+      await client.aclose()
 
 
 class ReviewProvider(ABC):
@@ -242,7 +249,12 @@ class LlmReviewProvider(ReviewProvider):
     self._api_key = api_key
     self._model = model
     self._timeout = timeout_seconds
+    self._owns_http_client = http_client is None
     self._http_client = http_client or httpx.AsyncClient(timeout=timeout_seconds)
+
+  async def aclose(self) -> None:
+    if self._owns_http_client:
+      await self._http_client.aclose()
 
   async def review(self, text: str, *, context: dict | None = None) -> list[ReviewFinding]:
     if not self._api_url:
@@ -287,7 +299,12 @@ class LlmReviewProvider(ReviewProvider):
     headers = {'Authorization': f'Bearer {self._api_key}', 'Content-Type': 'application/json'}
 
     try:
-      response = await self._http_client.post(self._api_url, json=payload, headers=headers)
+      response = await self._http_client.post(
+        self._api_url, json=payload, headers=headers, follow_redirects=False,
+      )
+      if len(response.content) > MAX_PROVIDER_RESPONSE_BYTES:
+        logger.warning('LLM review response exceeded configured size limit')
+        return [_degradation_finding('provider_response_too_large')]
       response.raise_for_status()
       body = response.json()
       content = body['choices'][0]['message']['content']
@@ -299,10 +316,12 @@ class LlmReviewProvider(ReviewProvider):
       # Record the reason so the UI can show an honest message.
       status = exc.response.status_code if exc.response is not None else 0
       reason = f'provider_http_{status}' if status else 'provider_error'
-      logger.warning('LLM review failed: %s', exc)
+      logger.warning('LLM review failed with provider HTTP status %s', status)
+      logger.debug('LLM review provider exception', exc_info=True)
       return [_degradation_finding(reason)]
-    except Exception as exc:  # noqa: BLE001 - provider failures degrade gracefully
-      logger.warning('LLM review failed: %s', exc)
+    except Exception:
+      logger.warning('LLM review failed with an unexpected provider error')
+      logger.debug('LLM review provider exception', exc_info=True)
       return [_degradation_finding('provider_error')]
 
   @staticmethod
@@ -312,7 +331,8 @@ class LlmReviewProvider(ReviewProvider):
     from difflib import SequenceMatcher
 
     unique: list[ReviewFinding] = []
-    norm = lambda f: f.suggestion.strip().lower()
+    def norm(f: ReviewFinding) -> str:
+      return f.suggestion.strip().lower()
     for finding in findings:
       key_norm = norm(finding)
       if any(SequenceMatcher(None, key_norm, norm(existing)).ratio() > 0.9 for existing in unique):
@@ -355,13 +375,19 @@ class LlmReviewProvider(ReviewProvider):
     headers = {'Authorization': f'Bearer {self._api_key}', 'Content-Type': 'application/json'}
 
     try:
-      response = await self._http_client.post(self._api_url, json=payload, headers=headers)
+      response = await self._http_client.post(
+        self._api_url, json=payload, headers=headers, follow_redirects=False,
+      )
+      if len(response.content) > MAX_PROVIDER_RESPONSE_BYTES:
+        logger.warning('LLM clarify response exceeded configured size limit')
+        return []
       response.raise_for_status()
       body = response.json()
       content = body['choices'][0]['message']['content']
       return self._parse_questions(content)
-    except Exception as exc:  # noqa: BLE001 - provider failures degrade gracefully
-      logger.warning('LLM clarify failed: %s', exc)
+    except Exception:
+      logger.warning('LLM clarify failed with a provider error')
+      logger.debug('LLM clarify provider exception', exc_info=True)
       return []
 
   @staticmethod

@@ -12,6 +12,12 @@ from pathlib import Path
 import pytest
 
 
+@pytest.fixture
+def anyio_backend():
+  """Run AnyIO tests on the asyncio backend used by the application."""
+  return 'asyncio'
+
+
 @pytest.fixture(scope='session')
 def test_temp_roots():
   """Track fast per-test temp roots and remove them after the test session."""
@@ -53,6 +59,11 @@ def fresh_settings(monkeypatch, test_temp_roots):
   # the suite runtime; schema-vs-migration agreement is checked by
   # tests/test_migrations.py and the PostgreSQL CI job.
   monkeypatch.setenv('ECLMS_AUTO_CREATE_SCHEMA', 'true')
+  # Keep TestClient lifecycles deterministic. Background scheduler/event
+  # workers are covered by dedicated integration tests and must not keep a
+  # per-test SQLite app alive or compete with fixture teardown.
+  monkeypatch.setenv('ECLMS_SCHEDULER_ENABLED', 'false')
+  monkeypatch.setenv('ECLMS_EVENT_TRANSPORT', 'memory')
   get_settings.cache_clear()
   try:
     yield

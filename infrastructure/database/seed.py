@@ -8,7 +8,10 @@ from __future__ import annotations
 
 import json
 
+from sqlalchemy import delete, select
+
 from backend.core.utils import new_id, utc_now
+from infrastructure.database.models.contract_reviews import ContractReviewAssignmentModel, ContractReviewFeedbackModel
 from infrastructure.database.models.contracts import ContractModel, ContractVersionModel
 from infrastructure.database.models.identity import (
   OrganizationModel,
@@ -17,6 +20,7 @@ from infrastructure.database.models.identity import (
   RolePermissionModel,
   UserRoleModel,
 )
+from infrastructure.database.models.workflow import WorkflowHistoryModel, WorkflowInstanceModel, WorkflowStepModel
 from infrastructure.database.session import unit_of_work
 
 #: Static permission codes used by the application and RBAC middleware.
@@ -42,6 +46,10 @@ PERMISSIONS = {
 
 ROLES = {
   'ADMIN': ('Full system access', set(PERMISSIONS)),
+  'EXECUTIVE_AUTHORITY': (
+    'Executive approver and authorized signatory',
+    {'contract.read', 'document.read', 'contract.review', 'intelligence.read'},
+  ),
   'CONTRACT_MANAGER': (
     'Manage contracts',
     {
@@ -141,12 +149,52 @@ async def seed_demo_contracts(*, owner_id: str, organization_id: str = 'org-defa
   never calls this function because the bootstrap admin is disabled there.
   """
   demo_rows = (
-    ('DEMO-2026-001', 'Cloud Infrastructure Services Agreement', 'Northstar Cloud Services', 'ACTIVE', ['technology', 'strategic', 'active'], 'Cloud hosting, monitoring, backup, incident response, confidentiality, governing law, and service-level obligations.'),
-    ('DEMO-2026-002', 'Office Renovation and Fit-out Contract', 'Aria Build Group', 'UNDER_REVIEW', ['construction', 'review', 'capital-project'], 'Renovation scope, milestones, acceptance criteria, performance security, delay damages, payment schedule, and variation control.'),
-    ('DEMO-2026-003', 'Professional Advisory Services Contract', 'Caspian Advisory Partners', 'DRAFT', ['consulting', 'draft'], 'Advisory deliverables, review cycles, fees, intellectual property, confidentiality, liability, and termination provisions.'),
+    ('DEMO-ENT-001', 'Cloud Hosting and Cybersecurity Services', 'ParsNet Secure Cloud', 'DRAFT', ['technology', 'high-risk', 'legal-review'], 'Hosting, incident response, data residency, breach notification, audit rights, SLA credits, and cybersecurity controls.'),
+    ('DEMO-ENT-002', 'Public Works Construction Agreement', 'Iran Build Consortium', 'SUBMITTED', ['construction', 'capital', 'finance-review'], 'Milestones, retention, performance bond, delay damages, variation orders, insurance, and acceptance testing.'),
+    ('DEMO-ENT-003', 'Professional Legal Advisory Services', 'Rahpou Legal Advisors', 'UNDER_REVIEW', ['professional-services', 'legal'], 'Scope, deliverables, confidentiality, privilege, fees, conflicts, liability, and termination.'),
+    ('DEMO-ENT-004', 'Enterprise Software License and Support', 'Sina Technology Group', 'UNDER_REVIEW', ['software', 'finance', 'renewal'], 'License metrics, support SLA, data processing, IP indemnity, renewal, price increase, and exit assistance.'),
+    ('DEMO-ENT-005', 'Medical Equipment Procurement', 'Tosee Medical Supply', 'APPROVED', ['procurement', 'medical', 'approved'], 'Specifications, delivery, warranty, training, acceptance, penalties, compliance, and payment schedule.'),
+    ('DEMO-ENT-006', 'Executive Office Lease', 'Tehran Commercial Properties', 'ACTIVE', ['real-estate', 'active', 'long-term'], 'Rent, deposit, maintenance, insurance, permitted use, renewal, termination, and dispute resolution.'),
+    ('DEMO-ENT-007', 'Government Data Exchange Memorandum', 'National Digital Services Agency', 'REJECTED', ['government', 'returned', 'policy-conflict'], 'Data exchange, lawful basis, security, confidentiality, audit, public records, and termination.'),
+    ('DEMO-ENT-008', 'International Consulting Framework', 'Caspian Advisory Partners', 'SUBMITTED', ['consulting', 'international', 'executive-signature'], 'Deliverables, sanctions screening, tax, currency, travel, IP ownership, confidentiality, and governing law.'),
+    ('DEMO-ENT-009', 'Fleet Maintenance and Spare Parts', 'Alborz Fleet Services', 'EXPIRED', ['fleet', 'expired', 'renewal-needed'], 'Preventive maintenance, response times, parts availability, warranty, service credits, and renewal.'),
+    ('DEMO-ENT-010', 'Office Renovation Change Order', 'Aria Build Group', 'DRAFT', ['construction', 'change-order', 'manager-owned'], 'Revised scope, price adjustment, schedule impact, approvals, site safety, and completion certificate.'),
+    ('DEMO-SCOPE-001', 'Structured Enterprise Services Agreement (Scope Test)', 'ECLMS Demo Counterparty', 'DRAFT', ['demo', 'structured', 'scope-testing'], 'Structured demo contract for testing article and sub-article access scopes.'),
   )
 
+  structured_scope_demo = [
+    {'id': f'demo-scope-{index}', 'title': title, 'body': body, 'children': [
+      {'id': f'demo-scope-{index}-{child_index}', 'title': child_title, 'body': child_body, 'children': [], 'notes': [], 'governance': governance}
+      for child_index, (child_title, child_body, governance) in enumerate(children, start=1)
+    ], 'notes': [], 'governance': governance}
+    for index, (title, body, children, governance) in enumerate([
+      ('Parties and Definitions', 'Identifies the parties and the terms used in this agreement.', [('Definitions', 'Key terms and interpretation rules.', {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'}), ('Representatives', 'Authorized representatives and notices.', {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Scope of Services', 'Describes the services, deliverables, and acceptance criteria.', [('Deliverables', 'The supplier shall provide the agreed deliverables.', {'classifications': ['OPERATIONAL'], 'control_mode': 'PROPOSE_CHANGE'}), ('Acceptance', 'Acceptance occurs after documented review.', {'classifications': ['OPERATIONAL'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['OPERATIONAL'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Term and Renewal', 'Sets the initial term and renewal mechanics.', [('Initial Term', 'The initial term is twelve months.', {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'}), ('Renewal Notice', 'Renewal requires written notice.', {'classifications': ['COMMERCIAL'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['LEGAL', 'COMMERCIAL'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Fees and Payment', 'Defines pricing, invoices, taxes, and payment timing.', [('Fees', 'Fees are stated in the order form.', {'classifications': ['FINANCE'], 'control_mode': 'PROPOSE_CHANGE'}), ('Payment Terms', 'Invoices are payable within thirty days.', {'classifications': ['FINANCE'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['FINANCE'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Performance and Service Levels', 'Defines measurable performance obligations.', [('Service Levels', 'Service levels are measured monthly.', {'classifications': ['OPERATIONAL'], 'control_mode': 'PROPOSE_CHANGE'}), ('Service Credits', 'Service credits apply for material failures.', {'classifications': ['COMMERCIAL'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['OPERATIONAL', 'COMMERCIAL'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Confidentiality', 'Protects confidential business information.', [('Permitted Use', 'Information may be used only for contract performance.', {'classifications': ['LEGAL', 'DATA_PROTECTION'], 'control_mode': 'PROPOSE_CHANGE'}), ('Exceptions', 'Public or independently developed information is excluded.', {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['LEGAL', 'DATA_PROTECTION'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Data Protection and Security', 'Sets data handling and security requirements.', [('Security Controls', 'Appropriate technical and organizational safeguards are required.', {'classifications': ['DATA_PROTECTION', 'COMPLIANCE'], 'control_mode': 'PROPOSE_CHANGE'}), ('Incident Notice', 'Material incidents must be notified promptly.', {'classifications': ['DATA_PROTECTION'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['DATA_PROTECTION', 'COMPLIANCE'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Intellectual Property', 'Allocates ownership and license rights.', [('Background IP', 'Each party retains pre-existing intellectual property.', {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'}), ('Work Product', 'New work product is licensed as specified in the order form.', {'classifications': ['COMMERCIAL'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['LEGAL', 'COMMERCIAL'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Liability and Insurance', 'Allocates risk, limits, and insurance obligations.', [('Liability Cap', 'Liability is subject to the agreed cap and exclusions.', {'classifications': ['LEGAL', 'RISK'], 'control_mode': 'PROPOSE_CHANGE'}), ('Insurance', 'Required insurance must remain in force.', {'classifications': ['RISK'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['LEGAL', 'RISK'], 'control_mode': 'PROPOSE_CHANGE'}),
+      ('Termination and Disputes', 'Defines termination rights and dispute resolution.', [('Termination Rights', 'Either party may terminate for material breach after notice.', {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'}), ('Governing Law', 'This agreement is governed by the applicable law stated in the order form.', {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'})], {'classifications': ['LEGAL'], 'control_mode': 'PROPOSE_CHANGE'}),
+    ], start=1)
+  ]
+
   async with unit_of_work() as session:
+    old_ids = (await session.execute(ContractModel.__table__.select().with_only_columns(ContractModel.id).where(ContractModel.organization_id == organization_id, ContractModel.reference_number.like('DEMO-2026-%')))).scalars().all()
+    if old_ids:
+      workflow_ids = (await session.execute(select(WorkflowInstanceModel.id).where(WorkflowInstanceModel.contract_id.in_(old_ids)))).scalars().all()
+      if workflow_ids:
+        await session.execute(delete(WorkflowHistoryModel).where(WorkflowHistoryModel.instance_id.in_(workflow_ids)))
+        await session.execute(delete(WorkflowStepModel).where(WorkflowStepModel.instance_id.in_(workflow_ids)))
+        await session.execute(delete(WorkflowInstanceModel).where(WorkflowInstanceModel.id.in_(workflow_ids)))
+      assignment_ids = (await session.execute(select(ContractReviewAssignmentModel.id).where(ContractReviewAssignmentModel.contract_id.in_(old_ids)))).scalars().all()
+      if assignment_ids:
+        await session.execute(delete(ContractReviewFeedbackModel).where(ContractReviewFeedbackModel.assignment_id.in_(assignment_ids)))
+        await session.execute(delete(ContractReviewAssignmentModel).where(ContractReviewAssignmentModel.id.in_(assignment_ids)))
+      await session.execute(delete(ContractVersionModel).where(ContractVersionModel.contract_id.in_(old_ids)))
+      await session.execute(delete(ContractModel).where(ContractModel.id.in_(old_ids)))
     for reference_number, title, counterparty, state, tags, content in demo_rows:
       result = await session.execute(
         ContractModel.__table__.select().with_only_columns(ContractModel.id).where(
@@ -169,6 +217,7 @@ async def seed_demo_contracts(*, owner_id: str, organization_id: str = 'org-defa
       session.add(ContractVersionModel(
         id=version_id, contract_id=contract_id, version_number=1,
         title=title, counterparty=counterparty, content=content,
+        structure_json=json.dumps(structured_scope_demo) if reference_number == 'DEMO-SCOPE-001' else None,
         is_active=True, created_by=owner_id, created_at=now,
       ))
     await session.flush()

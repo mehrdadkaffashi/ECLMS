@@ -32,6 +32,9 @@ class Event:
   source_module: str
   payload: dict[str, Any] = field(default_factory=dict)
   metadata: dict[str, Any] = field(default_factory=dict)
+  # Keyword-only so adding the contract field cannot shift legacy positional
+  # event_id/timestamp construction in downstream modules.
+  event_version: str = field(default='1.0', kw_only=True)
   event_id: str = field(default_factory=lambda: uuid.uuid4().hex)
   timestamp: str = field(default_factory=utc_now_iso)
 
@@ -39,6 +42,7 @@ class Event:
     return {
       'event_id': self.event_id,
       'event_type': self.event_type,
+      'event_version': self.event_version,
       'timestamp': self.timestamp,
       'source_module': self.source_module,
       'payload': self.payload,

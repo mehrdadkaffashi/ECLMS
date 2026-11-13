@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock3, FileText, Filter, GitBranch, MessageSquare, RefreshCw, ShieldAlert, XCircle } from 'lucide-react';
 import { api } from '../api';
 
@@ -62,17 +62,16 @@ export default function ApprovalInbox({ headers, user, contracts, onOpenContract
 
 
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
       const data = await api<{ items: Workflow[] }>('/api/v1/workflows?status=RUNNING&limit=200', {}, headers);
       setWorkflows(data.items || []);
-    } catch (e: any) { setError(e.message || 'Unable to load approval inbox'); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to load approval inbox'); }
     finally { setLoading(false); }
-  };
+  }, [headers]);
 
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, []);
+  useEffect(() => { void load(); }, [load]);
 
   const contractById = useMemo(() => new Map(contracts.map(contract => [contract.id, contract])), [contracts]);
   const rows = workflows.map(workflow => {
@@ -100,7 +99,7 @@ export default function ApprovalInbox({ headers, user, contracts, onOpenContract
       await api<unknown>(`/api/v1/workflows/${workflow.id}/transition`, { method: 'POST', body: JSON.stringify({ decision, step_name: step.name, comment: comment[workflow.id] || undefined }) }, headers);
       setComment(prev => ({ ...prev, [workflow.id]: '' }));
       await load();
-    } catch (e: any) { setError(e.message || 'Decision failed'); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Decision failed'); }
     finally { setDeciding(null); }
   };
 

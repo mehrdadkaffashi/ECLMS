@@ -1,5 +1,7 @@
 """Tests for SMS integration, CSV data import, and external connectors."""
 
+import asyncio
+
 import pytest
 
 from backend.core.events import Event
@@ -30,7 +32,7 @@ def _routed_event(org='org-default', actor='u-admin'):
   )
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_sms_service_dispatches_to_configured_recipients():
   sent = []
 
@@ -56,7 +58,7 @@ async def test_sms_service_dispatches_to_configured_recipients():
   assert all(r['error'] is None for r in recorded)
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_sms_service_uses_explicit_phone_when_present():
   sent = []
 
@@ -76,7 +78,7 @@ async def test_sms_service_uses_explicit_phone_when_present():
   assert sent == ['+19999999999']
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_sms_service_disabled():
   settings = SmsSettings()
   settings.sms_enabled = False
@@ -96,7 +98,7 @@ async def test_sms_service_disabled():
   assert sent == []
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_sms_service_records_failure():
   class Boom(MockSmsProvider):
     async def send(self, *, to, body):
@@ -117,12 +119,12 @@ async def test_sms_service_records_failure():
     event_type='manual',
   )
   assert result['success'] is False
-  assert 'gateway down' in result['error']
+  assert result['error'] == 'SMS_DELIVERY_FAILED'
   assert recorded['success'] is False
-  assert 'gateway down' in recorded['error']
+  assert recorded['error'] == 'SMS_DELIVERY_FAILED'
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_sms_service_skips_unrouted_event():
   sent = []
 
@@ -196,7 +198,7 @@ class FakeContractGateway:
     return FakeEntity(contract_id)
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_import_contracts_parses_csv_and_creates():
   contracts = FakeContracts()
   service = ImportService(contracts, FakeObligations(contracts), FakeFinances(contracts))
@@ -210,7 +212,7 @@ async def test_import_contracts_parses_csv_and_creates():
   assert contracts.calls[0]['owner_id'] == 'u1'
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_import_contracts_reports_row_failures():
   contracts = FakeContracts()
   service = ImportService(contracts, FakeObligations(contracts), FakeFinances(contracts))
@@ -219,10 +221,10 @@ async def test_import_contracts_reports_row_failures():
   assert result['total'] == 2
   assert result['created'] == 0
   assert result['failed'] == 2
-  assert 'title' in result['failed_items'][0]['reason'] or 'reference_number' in result['failed_items'][0]['reason']
+  assert result['failed_items'][0]['reason'] == 'ROW_VALIDATION_FAILED'
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_import_commitments_parses_amount_and_currency():
   gateway = FakeContractGateway()
 
@@ -243,7 +245,7 @@ async def test_import_commitments_parses_amount_and_currency():
   assert fin.calls[0]['currency'] == 'EUR'
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_import_commitments_invalid_amount_reports_failure():
   gateway = FakeContractGateway()
 
@@ -260,10 +262,10 @@ async def test_import_commitments_invalid_amount_reports_failure():
   csv_text = 'contract_reference,description,amount,currency\nc1,First tranche,not-a-number,USD'
   result = await service.import_commitments(csv_text=csv_text, organization_id='org-default', actor_id='u1')
   assert result['failed'] == 1
-  assert 'amount' in result['failed_items'][0]['reason']
+  assert result['failed_items'][0]['reason'] == 'ROW_VALIDATION_FAILED'
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_import_empty_csv_returns_zero_totals():
   contracts = FakeContracts()
   service = ImportService(contracts, FakeObligations(contracts), FakeFinances(contracts))
@@ -298,12 +300,12 @@ class FakeHttp:
   def __init__(self):
     self.posted = []
 
-  async def post(self, url, json=None, auth=None):
+  async def post(self, url, json=None, auth=None, **kwargs):
     self.posted.append((url, json))
     return FakeResponse()
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_connector_dry_run_when_no_endpoint():
   from backend.modules.integration.application.connector_service import ConnectorService
 
@@ -318,7 +320,7 @@ async def test_connector_dry_run_when_no_endpoint():
   assert result['sent'] == 0
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_connector_sync_posts_when_endpoint_configured():
   from backend.modules.integration.application.connector_service import ConnectorService, ErpConnector
 
@@ -336,6 +338,44 @@ async def test_connector_sync_posts_when_endpoint_configured():
   assert http.posted[0][0] == 'http://example.local/erp'
 
 
+def test_connector_retries_transient_http_failure():
+  from backend.modules.integration.application.connector_service import _post_with_retries
+
+  class RetryResponse:
+    def __init__(self, status_code):
+      self.status_code = status_code
+
+  class RetryClient:
+    def __init__(self):
+      self.calls = 0
+
+    async def post(self, url, **kwargs):
+      self.calls += 1
+      return RetryResponse(503 if self.calls == 1 else 200)
+
+  client = RetryClient()
+  response = asyncio.run(_post_with_retries(
+    client,
+    'https://example.test/sync',
+    {'kind': 'test'},
+    idempotency_key='sync-test-1',
+  ))
+  assert response.status_code == 200
+  assert client.calls == 2
+
+
+@pytest.mark.asyncio
+async def test_connector_payload_is_typed_and_rejects_unknown_fields():
+  from pydantic import ValidationError
+
+  from backend.modules.integration.application.connector_service import ConnectorSyncPayload
+
+  payload = ConnectorSyncPayload(organization_id='org-default', kind='erp_sync')
+  assert payload.contracts == []
+  with pytest.raises(ValidationError):
+    ConnectorSyncPayload(organization_id='org-default', kind='erp_sync', unexpected='value')
+
+
 def test_connector_list_reports_configuration_state():
   from backend.modules.integration.application.connector_service import ConnectorService
 
@@ -345,7 +385,7 @@ def test_connector_list_reports_configuration_state():
   by_id = {c['id']: c for c in listing}
   assert by_id['erp']['configured'] is True
   assert by_id['accounting']['configured'] is True
-  assert by_id['erp']['endpoint'] == 'http://example.local/erp'
+  assert 'endpoint' not in by_id['erp']
 
 
 def test_connector_list_reports_unconfigured():
@@ -354,3 +394,16 @@ def test_connector_list_reports_unconfigured():
   service = ConnectorService(ConnectorSettings())
   listing = service.list_connectors()
   assert all(c['configured'] is False for c in listing)
+
+
+def test_connector_idempotency_key_is_stable_for_same_snapshot():
+  from backend.modules.integration.application.connector_service import _idempotency_key
+
+  payload = {'organization_id': 'org-default', 'kind': 'erp_sync', 'contracts': []}
+  first = _idempotency_key('erp', payload)
+  second = _idempotency_key('erp', dict(payload))
+  changed = _idempotency_key('erp', {**payload, 'contracts_truncated': True})
+
+  assert first == second
+  assert first != changed
+  assert first.startswith('eclms-erp-')

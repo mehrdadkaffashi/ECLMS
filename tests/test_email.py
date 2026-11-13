@@ -44,7 +44,7 @@ def _admin_event(event_type='workflow.step_escalated', org='org-default', actor=
   )
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_email_service_sends_to_role_audience():
   users = [
     FakeUser('u-admin', 'admin@eclms.local', roles=['ADMIN']),
@@ -69,7 +69,7 @@ async def test_email_service_sends_to_role_audience():
   assert '[ECLMS] Workflow Step Escalated' in sent[0]['subject']
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_email_service_skips_unrouted_event():
   settings = MockSettings()
   service = EmailDeliveryService(settings, user_repository=FakeUserRepository([]))
@@ -85,7 +85,7 @@ async def test_email_service_skips_unrouted_event():
   assert sent == []
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_email_service_disabled():
   settings = MockSettings()
   settings.email_enabled = False
@@ -102,7 +102,7 @@ async def test_email_service_disabled():
   assert sent == []
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_email_service_records_failure():
   settings = MockSettings()
   service = EmailDeliveryService(settings, user_repository=FakeUserRepository([]))
@@ -133,7 +133,7 @@ async def test_email_service_records_failure():
   assert recorded['error'] == result['error']
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_email_routes_exist_for_routed_events():
   assert 'workflow.step_escalated' in EMAIL_ROUTES
   assert 'contract.created' in EMAIL_ROUTES

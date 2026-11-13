@@ -8,6 +8,8 @@ publishes domain events.
 from __future__ import annotations
 
 import hashlib
+import logging
+from pathlib import PurePath
 from typing import TYPE_CHECKING
 
 from backend.core.events import Event
@@ -15,6 +17,8 @@ from backend.core.exceptions import NotFoundError
 from backend.core.utils import new_id
 from backend.modules.contracts.application.contract_service import ContractService
 from infrastructure.database.repositories import SqlDocumentRepository
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
   from backend.core.events import EventBus
@@ -47,22 +51,37 @@ class DocumentService:
     # Validate the contract exists and belongs to the caller's org.
     await self._contracts.get_contract(contract_id, organization_id=organization_id)
 
-    storage_key = f'contracts/{contract_id}/{new_id()}-{file_name}'
+    # Treat the client-provided name as metadata only; never allow it to add
+    # path components to a storage key.
+    safe_file_name = PurePath(str(file_name).replace('\\', '/')).name
+    safe_file_name = safe_file_name.replace('\x00', '').strip()[:255] or 'unnamed'
+    storage_key = f'contracts/{contract_id}/{new_id()}-{safe_file_name}'
     content_hash = hashlib.sha256(content).hexdigest()
     await self._storage.put(storage_key, content)
 
-    document = await self._repository.create_document(
-      contract_id=contract_id,
-      doc_type=doc_type,
-      title=file_name,
-      created_by=created_by,
-    )
-    await self._repository.add_version(
-      document.id,
-      storage_path=storage_key,
-      content_hash=content_hash,
-      file_name=file_name,
-    )
+    try:
+      document = await self._repository.create_document(
+        contract_id=contract_id,
+        doc_type=doc_type,
+        title=safe_file_name,
+        created_by=created_by,
+      )
+      await self._repository.add_version(
+        document.id,
+        storage_path=storage_key,
+        content_hash=content_hash,
+        file_name=safe_file_name,
+      )
+    except Exception:
+      # Storage and the database cannot share a transaction.  Remove the
+      # object when persistence fails so retries do not accumulate orphaned
+      # documents.  Preserve the original database exception if cleanup also
+      # fails; the orphan is observable and can be reconciled separately.
+      try:
+        await self._storage.delete(storage_key)
+      except Exception:
+        logger.exception('Failed to clean up orphaned document object %s', storage_key)
+      raise
     await self._event_bus.publish(
       Event(
         event_type='document.uploaded',
@@ -70,13 +89,13 @@ class DocumentService:
         payload={
           'document_id': document.id,
           'contract_id': contract_id,
-          'file_name': file_name,
+          'file_name': safe_file_name,
           'content_hash': content_hash,
         },
         metadata={'entity_type': 'document', 'entity_id': document.id, 'actor_id': created_by, 'organization_id': organization_id},
       )
     )
-    return {'id': document.id, 'contract_id': contract_id, 'file_name': file_name, 'content_hash': content_hash}
+    return {'id': document.id, 'contract_id': contract_id, 'file_name': safe_file_name, 'content_hash': content_hash}
 
   async def list_for_contract(self, contract_id: str, *, organization_id: str) -> list[dict]:
     await self._contracts.get_contract(contract_id, organization_id=organization_id)

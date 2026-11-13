@@ -7,8 +7,10 @@ bridges to the core EventBus; a durable broker may be added later.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from typing import TYPE_CHECKING
 
-from backend.core.events.event import Event
+if TYPE_CHECKING:
+  from backend.core.events.event import Event
 
 
 class MessageBroker(ABC):

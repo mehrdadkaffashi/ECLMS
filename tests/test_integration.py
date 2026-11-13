@@ -3,7 +3,7 @@
 import pytest
 
 from backend.core.events import Event
-from backend.modules.integration.application.webhook_service import sign_payload
+from backend.modules.integration.application.webhook_service import is_safe_webhook_url, sign_payload
 from backend.modules.notifications.application.notification_service import (
   NotificationRepository,
   WebhookSubscription,
@@ -21,7 +21,7 @@ class FakeClient:
     self.status_sequence: list[int] | None = None
     self._index = 0
 
-  async def post(self, url, *, content, headers):
+  async def post(self, url, *, content, headers, **kwargs):
     if self.raises:
       self.raise_count += 1
       raise self.raises
@@ -64,6 +64,13 @@ def _event(event_type='contract.state_changed', org='org-1') -> Event:
   )
 
 
+def test_webhook_url_safety_blocks_local_and_private_destinations():
+  assert is_safe_webhook_url('https://hooks.example.com/eclms')
+  assert not is_safe_webhook_url('http://127.0.0.1:8080/internal')
+  assert not is_safe_webhook_url('http://10.0.0.5/internal')
+  assert not is_safe_webhook_url('http://localhost/internal')
+
+
 @pytest.mark.asyncio
 async def test_sign_payload_is_stable_hmac_sha256():
   a = sign_payload('secret', b'hello')
@@ -87,13 +94,15 @@ async def test_delivers_to_matching_subscription():
     return None
 
   service._record = noop_record
-  await service.handle_event(_event())
+  event = _event()
+  await service.handle_event(event)
 
   assert len(client.calls) == 1
   url, body, headers = client.calls[0]
   assert url == 'https://hooks.example.com/eclms'
   assert 'X-ECLMS-Signature' in headers
   assert headers['X-ECLMS-Signature'] == sign_payload('supersecret', body)
+  assert headers['X-ECLMS-Event-ID'] == event.event_id
   assert 'contract.state_changed' in body.decode()
 
 
@@ -144,7 +153,8 @@ async def test_delivery_failure_is_recorded_not_raised():
   service._record = fake_record
   await service.handle_event(_event())
 
-  assert recorded['error'] == 'no route to host'
+  # Provider/network exception text must not be persisted or exposed.
+  assert recorded['error'] == 'WEBHOOK_DELIVERY_FAILED'
   assert recorded['status_code'] is None
 
 
@@ -220,7 +230,7 @@ async def test_network_error_retries_then_records_last_error():
   await service.handle_event(_event())
 
   assert client.raise_count == 3
-  assert recorded['error'] == 'timeout'
+  assert recorded['error'] == 'WEBHOOK_DELIVERY_FAILED'
   assert recorded['status_code'] is None
 
 

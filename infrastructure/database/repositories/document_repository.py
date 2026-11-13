@@ -47,6 +47,12 @@ class SqlDocumentRepository:
       stmt = select(DocumentVersionModel.version_number).where(
         DocumentVersionModel.document_id == document_id
       )
+      # Serialize version allocation per document on databases that support
+      # row-level locks. The unique constraint remains the final invariant for
+      # engines where FOR UPDATE is ignored or concurrent writers race.
+      await session.execute(
+        select(DocumentModel.id).where(DocumentModel.id == document_id).with_for_update()
+      )
       numbers = (await session.execute(stmt)).scalars().all()
       version = DocumentVersionModel(
         id=new_id(),

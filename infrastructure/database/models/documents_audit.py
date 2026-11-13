@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from infrastructure.database.session import Base
@@ -29,6 +29,9 @@ class DocumentModel(Base):
 
 class DocumentVersionModel(Base):
   __tablename__ = 'document_versions'
+  __table_args__ = (
+    UniqueConstraint('document_id', 'version_number', name='uq_document_version_number'),
+  )
 
   id: Mapped[str] = mapped_column(String(32), primary_key=True)
   document_id: Mapped[str] = mapped_column(String(32), ForeignKey('documents.id'), index=True, nullable=False)
@@ -58,3 +61,5 @@ class AuditEventModel(Base):
   after_state: Mapped[str | None] = mapped_column(Text, nullable=True)
   payload: Mapped[str | None] = mapped_column(Text, nullable=True)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True, nullable=False)
+  previous_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+  event_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)

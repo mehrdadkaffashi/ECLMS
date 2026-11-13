@@ -13,10 +13,14 @@ connector, status, detail, executed_at).
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
+import json
 from abc import ABC, abstractmethod
 from typing import Any
 
 import httpx
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 
 from backend.core.logging import get_logger
@@ -25,6 +29,66 @@ from infrastructure.database.models.integration import ConnectorSyncModel
 from infrastructure.database.session import unit_of_work
 
 logger = get_logger('eclms.integration.connectors')
+
+MAX_SYNC_CONTRACTS = 5_000
+CONNECTOR_MAX_ATTEMPTS = 3
+CONNECTOR_BACKOFF_SECONDS = 0.25
+CONNECTOR_RETRYABLE_STATUSES = frozenset({429, 500, 502, 503, 504})
+
+
+async def _post_with_retries(
+  client: httpx.AsyncClient,
+  endpoint: str,
+  payload: dict[str, Any],
+  *,
+  idempotency_key: str,
+) -> httpx.Response:
+  """Retry only transient connector failures within a bounded time budget."""
+  for attempt in range(1, CONNECTOR_MAX_ATTEMPTS + 1):
+    try:
+      response = await client.post(
+        endpoint,
+        json=payload,
+        headers={'Idempotency-Key': idempotency_key},
+        follow_redirects=False,
+      )
+    except httpx.RequestError:
+      if attempt == CONNECTOR_MAX_ATTEMPTS:
+        raise
+    else:
+      if response.status_code not in CONNECTOR_RETRYABLE_STATUSES or attempt == CONNECTOR_MAX_ATTEMPTS:
+        return response
+    await asyncio.sleep(CONNECTOR_BACKOFF_SECONDS * attempt)
+  raise RuntimeError('Connector retry loop exhausted')
+
+
+class ConnectorSyncPayload(BaseModel):
+  """Stable, validated envelope sent to an external connector."""
+
+  model_config = ConfigDict(extra='forbid')
+
+  organization_id: str = Field(min_length=1, max_length=128)
+  kind: str = Field(min_length=1, max_length=64)
+  contracts: list[dict[str, Any]] = Field(default_factory=list)
+  commitments: list[dict[str, Any]] = Field(default_factory=list)
+  payments: list[dict[str, Any]] = Field(default_factory=list)
+  contracts_truncated: bool = False
+  commitments_truncated: bool = False
+  payments_truncated: bool = False
+
+
+class ConnectorSyncResult(BaseModel):
+  """Normalized result returned by every connector implementation."""
+
+  model_config = ConfigDict(extra='forbid')
+
+  dry_run: bool = False
+  sent: int = Field(default=0, ge=0)
+  status_code: int | None = Field(default=None, ge=100, le=599)
+  mapped_records: int = Field(default=0, ge=0)
+  preview: dict[str, Any] | None = None
+  errors: list[str] = Field(default_factory=list)
+  idempotency_key: str | None = None
 
 
 class ExternalConnector(ABC):
@@ -48,18 +112,30 @@ class ErpConnector(ExternalConnector):
   display_name = 'ERP (contracts & commitments)'
 
   def __init__(self, client: httpx.AsyncClient | None = None) -> None:
+    self._owns_client = client is None
     self._client = client or httpx.AsyncClient(timeout=10.0)
 
+  async def aclose(self) -> None:
+    if self._owns_client:
+      await self._client.aclose()
+
   async def sync(self, *, organization_id: str, endpoint: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    payload = payload or {'organization_id': organization_id, 'kind': 'erp_sync', 'contracts': [], 'commitments': []}
+    payload_model = ConnectorSyncPayload.model_validate(
+      payload or {'organization_id': organization_id, 'kind': 'erp_sync'}
+    )
+    payload = payload_model.model_dump(mode='json')
+    idempotency_key = _idempotency_key(self.id, payload)
     if not endpoint:
-      return {'dry_run': True, 'sent': 0, 'preview': payload}
+      return ConnectorSyncResult(dry_run=True, preview=payload, idempotency_key=idempotency_key).model_dump(mode='json')
     try:
-      response = await self._client.post(endpoint, json=payload)
+      response = await _post_with_retries(self._client, endpoint, payload, idempotency_key=idempotency_key)
       response.raise_for_status()
-      return {'dry_run': False, 'sent': 1, 'status_code': response.status_code, 'mapped_records': _count_records(payload)}
-    except httpx.HTTPError as exc:
-      return {'dry_run': False, 'sent': 0, 'errors': [str(exc)]}
+      return ConnectorSyncResult(
+        sent=1, status_code=response.status_code, mapped_records=_count_records(payload),
+        idempotency_key=idempotency_key,
+      ).model_dump(mode='json')
+    except httpx.HTTPError:
+      return ConnectorSyncResult(errors=['ERP_DELIVERY_FAILED'], idempotency_key=idempotency_key).model_dump(mode='json')
 
 
 class AccountingConnector(ExternalConnector):
@@ -69,22 +145,45 @@ class AccountingConnector(ExternalConnector):
   display_name = 'Accounting (payments & commitments)'
 
   def __init__(self, client: httpx.AsyncClient | None = None) -> None:
+    self._owns_client = client is None
     self._client = client or httpx.AsyncClient(timeout=10.0)
 
+  async def aclose(self) -> None:
+    if self._owns_client:
+      await self._client.aclose()
+
   async def sync(self, *, organization_id: str, endpoint: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
-    payload = payload or {'organization_id': organization_id, 'kind': 'accounting_sync', 'commitments': [], 'payments': []}
+    payload_model = ConnectorSyncPayload.model_validate(
+      payload or {'organization_id': organization_id, 'kind': 'accounting_sync'}
+    )
+    payload = payload_model.model_dump(mode='json')
+    idempotency_key = _idempotency_key(self.id, payload)
     if not endpoint:
-      return {'dry_run': True, 'sent': 0, 'preview': payload}
+      return ConnectorSyncResult(dry_run=True, preview=payload, idempotency_key=idempotency_key).model_dump(mode='json')
     try:
-      response = await self._client.post(endpoint, json=payload)
+      response = await _post_with_retries(self._client, endpoint, payload, idempotency_key=idempotency_key)
       response.raise_for_status()
-      return {'dry_run': False, 'sent': 1, 'status_code': response.status_code, 'mapped_records': _count_records(payload)}
-    except httpx.HTTPError as exc:
-      return {'dry_run': False, 'sent': 0, 'errors': [str(exc)]}
+      return ConnectorSyncResult(
+        sent=1, status_code=response.status_code, mapped_records=_count_records(payload),
+        idempotency_key=idempotency_key,
+      ).model_dump(mode='json')
+    except httpx.HTTPError:
+      return ConnectorSyncResult(errors=['ACCOUNTING_DELIVERY_FAILED'], idempotency_key=idempotency_key).model_dump(mode='json')
 
 
 def _count_records(payload: dict[str, Any]) -> int:
   return sum(len(value) for key, value in payload.items() if key != 'organization_id' and isinstance(value, list))
+
+
+def _idempotency_key(connector_id: str, payload: dict[str, Any]) -> str:
+  """Return a stable key for one connector and exact payload snapshot.
+
+  Re-running an unchanged sync is therefore deduplicable by an idempotent
+  receiver, while any data change naturally produces a new operation key.
+  """
+  canonical = json.dumps(payload, sort_keys=True, separators=(',', ':'), ensure_ascii=True)
+  digest = hashlib.sha256(f'{connector_id}:{canonical}'.encode()).hexdigest()
+  return f'eclms-{connector_id}-{digest[:40]}'
 
 
 def default_connectors() -> list[ExternalConnector]:
@@ -110,7 +209,6 @@ class ConnectorService:
         'id': connector.id,
         'display_name': connector.display_name,
         'configured': bool(self._endpoints.get(connector.id)),
-        'endpoint': self._endpoints.get(connector.id) or '',
       }
       for connector in self._connectors.values()
     ]
@@ -129,11 +227,24 @@ class ConnectorService:
     )
     return result
 
+  async def aclose(self) -> None:
+    """Close HTTP clients owned by the registered connectors."""
+    for connector in self._connectors.values():
+      close = getattr(connector, 'aclose', None)
+      if close is not None:
+        await close()
+
   async def _build_payload(self, connector_id: str, organization_id: str) -> dict[str, Any]:
     """Map ECLMS entities into stable, organization-scoped connector records."""
     payload: dict[str, Any] = {'organization_id': organization_id, 'kind': f'{connector_id}_sync'}
     if self._contracts:
-      contracts = await self._contracts.list_contracts(organization_id=organization_id, limit=50000)
+      # Keep one outbound sync bounded; large tenants should be synchronized
+      # through repeated jobs rather than constructing an unbounded payload.
+      contracts = await self._contracts.list_contracts(
+        organization_id=organization_id,
+        limit=MAX_SYNC_CONTRACTS,
+      )
+      payload['contracts_truncated'] = len(contracts) >= MAX_SYNC_CONTRACTS
       payload['contracts'] = [
         {
           'id': item.id,
@@ -145,14 +256,23 @@ class ConnectorService:
         for item in contracts
       ]
     if self._finances and connector_id == 'erp':
-      commitments = await self._finances.list_all_commitments(organization_id=organization_id)
+      commitments = await self._finances.list_all_commitments(
+        organization_id=organization_id, limit=MAX_SYNC_CONTRACTS
+      )
+      payload['commitments_truncated'] = len(commitments) >= MAX_SYNC_CONTRACTS
       payload['commitments'] = [
         {'id': item.id, 'contract_id': item.contract_id, 'description': item.description, 'amount': item.amount, 'currency': item.currency, 'status': item.status}
         for item in commitments
       ]
     if self._finances and connector_id == 'accounting':
-      commitments = await self._finances.list_all_commitments(organization_id=organization_id)
-      payments = await self._finances.list_all_payments(organization_id=organization_id)
+      commitments = await self._finances.list_all_commitments(
+        organization_id=organization_id, limit=MAX_SYNC_CONTRACTS
+      )
+      payments = await self._finances.list_all_payments(
+        organization_id=organization_id, limit=MAX_SYNC_CONTRACTS
+      )
+      payload['commitments_truncated'] = len(commitments) >= MAX_SYNC_CONTRACTS
+      payload['payments_truncated'] = len(payments) >= MAX_SYNC_CONTRACTS
       payload['commitments'] = [
         {'id': item.id, 'contract_id': item.contract_id, 'description': item.description, 'amount': item.amount, 'currency': item.currency, 'status': item.status}
         for item in commitments

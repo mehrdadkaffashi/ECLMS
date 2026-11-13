@@ -13,12 +13,25 @@ from backend.modules.contracts.domain.rich_text import sanitize_rich_text
 
 
 def _node(node: dict[str, Any]) -> dict[str, Any]:
+  raw_governance = node.get('governance') if isinstance(node.get('governance'), dict) else {}
+  classifications = [str(item).upper() for item in (raw_governance.get('classifications') or []) if str(item).strip()]
+  control_mode = str(raw_governance.get('control_mode') or 'COMMENT_ONLY').upper()
+  if control_mode not in {'READ_ONLY', 'COMMENT_ONLY', 'PROPOSE_CHANGE', 'EDIT_REQUIRES_APPROVAL', 'EDIT_AND_PUBLISH'}:
+    control_mode = 'COMMENT_ONLY'
   return {
     'id': str(node.get('id') or ''),
     'title': str(node.get('title') or '').strip(),
     'body': sanitize_rich_text(str(node.get('body') or '').strip()),
     'children': [_node(child) for child in (node.get('children') or []) if isinstance(child, dict)],
     'notes': [str(note).strip() for note in (node.get('notes') or []) if str(note).strip()],
+    'governance': {
+      'classifications': classifications,
+      'control_mode': control_mode,
+      'review_roles': [str(item).upper() for item in (raw_governance.get('review_roles') or []) if str(item).strip()],
+      'approver_roles': [str(item).upper() for item in (raw_governance.get('approver_roles') or []) if str(item).strip()],
+      'is_confidential': bool(raw_governance.get('is_confidential', False)),
+      'is_mandatory': bool(raw_governance.get('is_mandatory', False)),
+    },
   }
 
 

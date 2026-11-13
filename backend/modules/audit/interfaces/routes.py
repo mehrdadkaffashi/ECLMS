@@ -15,6 +15,12 @@ router = APIRouter(tags=['Audit'])
 CSV_COLUMNS = ('id', 'event_type', 'source_module', 'actor_id', 'entity_type', 'entity_id', 'created_at')
 
 
+def _safe_csv_cell(value):
+  if isinstance(value, str) and value[:1] in {'=', '+', '-', '@'}:
+    return "'" + value
+  return value
+
+
 @router.get('')
 async def list_audit_events(
   request: Request,
@@ -49,7 +55,7 @@ async def export_audit_csv(
   writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS, extrasaction='ignore')
   writer.writeheader()
   for event in events:
-    writer.writerow({column: event.get(column, '') for column in CSV_COLUMNS})
+    writer.writerow({column: _safe_csv_cell(event.get(column, '')) for column in CSV_COLUMNS})
   return Response(
     content=buffer.getvalue(),
     media_type='text/csv',
@@ -59,3 +65,11 @@ async def export_audit_csv(
       'X-ECLMS-Export-Offset': str(offset),
     },
   )
+
+
+@router.get('/integrity')
+async def verify_audit_integrity(request: Request):
+  """Verify tenant audit hashes without returning sensitive event payloads."""
+  actor = await require_permission(request, 'user.manage')
+  store = request.app.state.container.get_service('audit.store')
+  return {'success': True, 'data': await store.verify_hashes(actor.organization_id), 'error': None}

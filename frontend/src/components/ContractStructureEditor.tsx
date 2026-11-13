@@ -14,6 +14,7 @@ export interface ContractNode {
   children: ContractNode[];
   notes: string[];
   number?: string;
+  governance?: { classifications?: string[]; control_mode?: string; review_roles?: string[]; approver_roles?: string[]; is_confidential?: boolean; is_mandatory?: boolean };
 }
 
 export interface VersionSummary {

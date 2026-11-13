@@ -20,6 +20,7 @@ from infrastructure.database.models.integration import EmailDeliveryModel
 from infrastructure.database.session import unit_of_work
 
 logger = get_logger('eclms.integration.email')
+SMTP_TIMEOUT_SECONDS = 10
 
 #: Subject/body templates + audience roles, shared with in-app notifications.
 EMAIL_ROUTES = NotificationService.ROUTES
@@ -119,10 +120,10 @@ class EmailDeliveryService:
     error: str | None = None
     try:
       await asyncio.to_thread(self._send, to, subject, body)
-    except Exception as exc:
+    except Exception:
       success = False
-      error = str(exc)
-      logger.exception('Failed to send email to %s', to)
+      error = 'EMAIL_DELIVERY_FAILED'
+      logger.exception('Email delivery failed')
 
     if organization_id:
       await self._record(
@@ -145,15 +146,19 @@ class EmailDeliveryService:
     msg['To'] = to
 
     if self._settings.smtp_host == 'localhost' and not self._settings.smtp_user:
-      logger.info('Mock SMTP email sent to %s: %s', to, subject)
+      logger.info('Mock SMTP email delivery completed')
       return
 
-    with smtplib.SMTP(self._settings.smtp_host, self._settings.smtp_port) as server:
+    with smtplib.SMTP(
+      self._settings.smtp_host,
+      self._settings.smtp_port,
+      timeout=SMTP_TIMEOUT_SECONDS,
+    ) as server:
       if self._settings.smtp_user:
         server.starttls()
         server.login(self._settings.smtp_user, self._settings.smtp_password)
       server.send_message(msg)
-      logger.info('SMTP email successfully delivered to %s', to)
+      logger.info('SMTP email delivery completed')
 
   async def _record(
     self,

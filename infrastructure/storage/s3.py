@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 
 import boto3
-from botocore.exceptions import ClientError
+from botocore.exceptions import BotoCoreError, ClientError
 
 from backend.config import get_settings
 from backend.core.exceptions import StorageError
@@ -24,6 +24,8 @@ class S3StorageProvider(StorageProvider):
   def __init__(self) -> None:
     settings = get_settings()
     self._bucket = settings.s3_bucket
+    self._server_side_encryption = settings.s3_server_side_encryption
+    self._kms_key_id = settings.s3_kms_key_id
     self._client = boto3.client(
       's3',
       region_name=settings.s3_region,
@@ -34,23 +36,34 @@ class S3StorageProvider(StorageProvider):
 
   async def put(self, key: str, content: bytes, *, content_type: str | None = None) -> None:
     def _put():
-      kwargs = {'ContentType': content_type} if content_type else {}
+      kwargs = {'ServerSideEncryption': self._server_side_encryption}
+      if self._server_side_encryption == 'aws:kms' and self._kms_key_id:
+        kwargs['SSEKMSKeyId'] = self._kms_key_id
+      if content_type:
+        kwargs['ContentType'] = content_type
       self._client.put_object(Bucket=self._bucket, Key=key, Body=content, **kwargs)
 
     try:
       await asyncio.to_thread(_put)
-    except ClientError as exc:
+    except (ClientError, BotoCoreError) as exc:
       raise StorageError(f'Failed to upload blob to S3: {key}') from exc
 
   async def get(self, key: str) -> bytes:
     def _get():
       response = self._client.get_object(Bucket=self._bucket, Key=key)
       body = response['Body']
-      return body.read() if hasattr(body, 'read') else body
+      if not hasattr(body, 'read'):
+        return body
+      try:
+        return body.read()
+      finally:
+        close = getattr(body, 'close', None)
+        if close is not None:
+          close()
 
     try:
       return await asyncio.to_thread(_get)
-    except ClientError as exc:
+    except (ClientError, BotoCoreError) as exc:
       raise StorageError(f'Failed to read blob from S3: {key}') from exc
 
   async def delete(self, key: str) -> None:
@@ -59,7 +72,7 @@ class S3StorageProvider(StorageProvider):
 
     try:
       await asyncio.to_thread(_delete)
-    except ClientError as exc:
+    except (ClientError, BotoCoreError) as exc:
       raise StorageError(f'Failed to delete blob from S3: {key}') from exc
 
   async def exists(self, key: str) -> bool:
@@ -74,5 +87,5 @@ class S3StorageProvider(StorageProvider):
 
     try:
       return await asyncio.to_thread(_exists)
-    except ClientError as exc:
+    except (ClientError, BotoCoreError) as exc:
       raise StorageError(f'Failed to check blob in S3: {key}') from exc

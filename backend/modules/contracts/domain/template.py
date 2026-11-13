@@ -10,6 +10,10 @@ class TemplateField:
   key: str
   label: str
   required: bool = True
+  visible_when: dict[str, str] | None = None
+  field_type: str = 'text'
+  help_text: str | None = None
+  placeholder: str | None = None
 
 
 @dataclass(frozen=True)
@@ -119,22 +123,29 @@ def prepare_from_template(template: ContractTemplate, field_values: dict[str, st
   unreviewed data past the template contract.
   """
   declared = {field.key: field for field in template.fields}
-  unknown = sorted(set(field_values) - set(declared))
+  metadata_keys = {'legal_entity', 'department', 'owner', 'contract_value', 'currency', 'effective_date', 'expiry_date', 'risk_classification', 'ai_review_decisions'}
+  unknown = sorted(set(field_values) - set(declared) - metadata_keys)
   if unknown:
     raise ValueError(f'Unknown template fields: {", ".join(unknown)}')
   normalized: dict[str, str] = {}
   missing: list[str] = []
   for key, field in declared.items():
+    if field.visible_when and any(str(field_values.get(condition_key, '')).strip() != expected for condition_key, expected in field.visible_when.items()):
+      continue
     value = str(field_values.get(key, '')).strip()
     if not value:
       if field.required:
         missing.append(field.label)
       continue
     normalized[key] = value
+  for key in metadata_keys:
+    value = str(field_values.get(key, '')).strip()
+    if value:
+      normalized[key] = value
   if missing:
     raise ValueError(f'Missing required fields: {", ".join(missing)}')
 
   lines = [template.content_template, '', 'SCHEDULE OF COMMERCIAL DATA']
-  lines.extend(f'{declared[key].label}: {normalized[key]}' for key in normalized)
+  lines.extend(f'{declared[key].label if key in declared else key.replace("_", " ").title()}: {normalized[key]}' for key in normalized)
   content = '\n'.join(lines)
   return content, normalized

@@ -109,6 +109,14 @@ def discovery_payload():
   }
 
 
+def test_oidc_discovery_endpoint_validation_rejects_unsafe_metadata():
+  fallback = 'https://idp.example.com/fallback'
+  assert AuthService._safe_oidc_endpoint('https://idp.example.com/token', fallback) == 'https://idp.example.com/token'
+  assert AuthService._safe_oidc_endpoint('http://user:pass@idp.example.com/token', fallback) == fallback
+  assert AuthService._safe_oidc_endpoint('javascript:alert(1)', fallback) == fallback
+  assert AuthService._safe_oidc_endpoint('https://idp.example.com/token\r\nX-Header: value', fallback) == fallback
+
+
 @pytest.fixture(autouse=True)
 def _clear_settings_cache():
   from backend.config import get_settings
@@ -137,7 +145,7 @@ def _skip_discovery(service: AuthService) -> None:
   service._oidc_endpoints = discovery_payload()
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_authorization_url(monkeypatch):
   service = AuthService(FakeUserRepository())
   shared = FakeClient([FakeResponse(discovery_payload())])
@@ -154,7 +162,7 @@ async def test_oidc_authorization_url(monkeypatch):
   assert 'nonce=n-1' in url
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_authorization_url_disabled(monkeypatch):
   from backend.modules.identity.application import auth_service as mod
 
@@ -166,7 +174,7 @@ async def test_oidc_authorization_url_disabled(monkeypatch):
     await service.oidc_authorization_url('state')
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_happy_path(monkeypatch):
   fake = FakeUserRepository()
   service = AuthService(fake)
@@ -191,7 +199,7 @@ async def test_oidc_exchange_happy_path(monkeypatch):
   assert fake.users[0].is_active is False
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_auto_activates_only_mapped_roles(monkeypatch):
   from backend.modules.identity.application import auth_service as mod
 
@@ -224,7 +232,7 @@ async def test_oidc_exchange_auto_activates_only_mapped_roles(monkeypatch):
   assert assigned == [(fake.users[0].id, 'CONTRACT_MANAGER')]
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_rejects_replayed_state(monkeypatch):
   repository = FakeUserRepository()
   repository.users.append(FakeUser('oidc_12345678', 'user@example.com', 'Example User', 'hash', 'org-default'))
@@ -245,7 +253,7 @@ async def test_oidc_exchange_rejects_replayed_state(monkeypatch):
     await service.oidc_exchange_code('code', state)
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_rejects_foreign_state(monkeypatch):
   """A state we did not sign must be rejected (CSRF)."""
   service = AuthService(FakeUserRepository())
@@ -261,7 +269,7 @@ async def test_oidc_exchange_rejects_foreign_state(monkeypatch):
   assert shared._calls == [], 'no IdP call may happen before the state check passes'
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_rejects_expired_state(monkeypatch):
   """An expired state JWT is rejected even if we signed it."""
   from datetime import UTC, datetime, timedelta
@@ -288,7 +296,7 @@ async def test_oidc_exchange_rejects_expired_state(monkeypatch):
   assert shared._calls == []
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_rejects_mis_purposed_state(monkeypatch):
   """A valid JWT minted for something else must not open the OIDC flow."""
   from datetime import UTC, datetime, timedelta
@@ -315,7 +323,7 @@ async def test_oidc_exchange_rejects_mis_purposed_state(monkeypatch):
   assert shared._calls == []
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_insufficient_claims(monkeypatch):
   service = AuthService(FakeUserRepository())
   _skip_discovery(service)
@@ -334,7 +342,7 @@ async def test_oidc_exchange_insufficient_claims(monkeypatch):
     await service.oidc_exchange_code('code', state)
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_uses_internal_issuer(monkeypatch):
   from backend.modules.identity.application import auth_service as mod
 
@@ -370,7 +378,7 @@ async def test_oidc_exchange_uses_internal_issuer(monkeypatch):
   assert get_url == 'http://keycloak.internal:8080/realms/eclms/protocol/openid-connect/userinfo'
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_disabled(monkeypatch):
   from backend.modules.identity.application import auth_service as mod
 
@@ -382,7 +390,7 @@ async def test_oidc_exchange_disabled(monkeypatch):
     await service.oidc_exchange_code('code', 'state')
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_no_access_token(monkeypatch):
   service = AuthService(FakeUserRepository())
   _skip_discovery(service)
@@ -397,7 +405,7 @@ async def test_oidc_exchange_no_access_token(monkeypatch):
     await service.oidc_exchange_code('code', state)
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_oidc_exchange_rejects_invalid_id_token(monkeypatch):
   """An id_token that fails verification must abort the flow.
 
@@ -420,7 +428,7 @@ async def test_oidc_exchange_rejects_invalid_id_token(monkeypatch):
   assert service._users.users == [], 'no user may be created from an unverified id_token'
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_id_token_nonce_mismatch_rejected():
   """An id_token signed with the wrong key is rejected by the verifier."""
   import jwt as pyjwt

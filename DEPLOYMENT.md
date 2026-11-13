@@ -74,22 +74,29 @@ values; the committed `.env.example` documents the keys.
 | `ECLMS_LOG_LEVEL` | `INFO` | Log verbosity |
 | `ECLMS_JSON_LOGS` | `true` | Structured JSON log output |
 | `ECLMS_JWT_SECRET` | dev-only value (must rotate) | Token signing secret |
-| `ECLMS_JWT_EXPIRE_MINUTES` | `60` | Token lifetime |
+| `ECLMS_ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Access-token lifetime |
+| `ECLMS_REFRESH_TOKEN_EXPIRE_DAYS` | `14` | Refresh-token lifetime |
 | `ECLMS_DATABASE_URL` | `postgresql+asyncpg://eclms:eclms@localhost:5432/eclms` | Async SQLAlchemy DSN |
 | `ECLMS_DATABASE_ECHO` | `false` | SQL echo |
 | `ECLMS_DATABASE_POOL_SIZE` | `10` | Asyncpg pool size |
 | `ECLMS_DATABASE_MAX_OVERFLOW` | `20` | Pool overflow |
 | `ECLMS_STORAGE_ROOT` | `./var/storage` | Document blob root |
 | `ECLMS_STORAGE_BACKEND` | `local` | Storage provider: `local` filesystem or `s3` object storage |
+| `ECLMS_IMPORT_MAX_BYTES` | `10485760` | Maximum CSV import request size |
+| `ECLMS_IMPORT_MAX_ROWS` | `50000` | Maximum CSV rows processed per import |
+| `ECLMS_LOCAL_STORAGE_ENCRYPTION_CONFIRMED` | `false` | Required as `true` for production/staging local storage only after encrypted host-volume protection is verified |
+| `ECLMS_WEBHOOK_ENCRYPTION_KEY` | empty | Fernet key used to encrypt webhook secrets at rest; required in production/staging and must be stored in the deployment secret store |
 | `ECLMS_S3_BUCKET` / `ECLMS_S3_REGION` / `ECLMS_S3_ENDPOINT_URL` / `ECLMS_S3_ACCESS_KEY_ID` / `ECLMS_S3_SECRET_ACCESS_KEY` | — | S3 bucket, region, optional endpoint URL, and credentials (MinIO/LocalStack/AWS) |
+| `ECLMS_S3_SERVER_SIDE_ENCRYPTION` / `ECLMS_S3_KMS_KEY_ID` | `AES256` / — | Server-side encryption for S3 objects; use `aws:kms` with a KMS key ID for managed keys |
 | `ECLMS_EMAIL_ENABLED` | `false` | Enable outbound SMTP email |
 | `ECLMS_SMTP_HOST` / `ECLMS_SMTP_PORT` / `ECLMS_SMTP_USER` / `ECLMS_SMTP_PASSWORD` / `ECLMS_SMTP_FROM` | `localhost` / `587` / empty / empty / `eclms@eclms.local` | SMTP server and sender config |
 | `ECLMS_OIDC_ENABLED` | `false` | Enable OIDC external IdP login |
-| `ECLMS_OIDC_ISSUER` / `ECLMS_OIDC_CLIENT_ID` / `ECLMS_OIDC_CLIENT_SECRET` | empty | OIDC provider issuer URL, client id, and secret |
+| `ECLMS_OIDC_ISSUER` / `ECLMS_OIDC_CLIENT_ID` / `ECLMS_OIDC_CLIENT_SECRET` | empty | OIDC provider issuer URL, client id, and secret; required together when OIDC is enabled in production/staging |
 | `ECLMS_OIDC_SCOPES` | `openid,email,profile` | Comma-separated OIDC scopes string |
-| `ECLMS_OIDC_REDIRECT_URI` | empty | OIDC callback redirect URI |
+| `ECLMS_OIDC_REDIRECT_URI` | empty | OIDC callback redirect URI; required with the issuer, client id, and secret when OIDC is enabled in production/staging |
 | `ECLMS_OIDC_DEFAULT_ORG` | `org-default` | Organization assigned to new OIDC users |
 | `ECLMS_CORS_ORIGINS` | `[]` (none) | JSON array of allowed browser origins. `*` is **rejected** in production/staging |
+| `ECLMS_LOGIN_RATE_LIMIT_REQUESTS` / `ECLMS_LOGIN_RATE_LIMIT_WINDOW_SECONDS` | `10` / `60` | Dedicated brute-force limit for login attempts per client |
 | `ECLMS_TRUSTED_PROXY` | `false` | Honor `X-Forwarded-*` + emit HSTS (true only behind a TLS reverse proxy) |
 | `ECLMS_SEED_DEV_ADMIN` | `true` | Create the bootstrap `admin` account. **Forced to `false`** in production/staging regardless of this value |
 | `ECLMS_DEV_ADMIN_USERNAME` / `ECLMS_DEV_ADMIN_PASSWORD` | `admin` / `admin` | Bootstrap account credentials (development only) |
@@ -102,10 +109,17 @@ is an explicit insecure default; production must supply a strong secret
 
 `ECLMS_ENVIRONMENT=production` (or `staging`) activates the settings validator,
 which refuses to start when the JWT secret is missing, is the dev marker, or is
-shorter than 32 characters, and when `ECLMS_CORS_ORIGINS` contains a wildcard.
+shorter than 32 characters, when `ECLMS_CORS_ORIGINS` contains a wildcard, or
+when OIDC is enabled without a complete issuer/client/secret/redirect-URI configuration.
 It also disables bootstrap-admin seeding. Setting the environment correctly is
 therefore a security control, not a label: the production compose overlay
 declares it explicitly.
+
+The production Keycloak service runs in production mode and stores identity data
+in PostgreSQL (`keycloak` database). Fresh PostgreSQL volumes create that database
+from `deploy/db/init/01-keycloak-database.sh`; existing volumes require the
+database to be created through the normal database-administration process before
+starting the production profile.
 
 **Selecting the `llm` review provider sends contract text to a third party.**
 Only `POST`/`PATCH` from a `user.manage` holder can change the endpoint, and the
@@ -172,8 +186,12 @@ Bootstrap sequence (see `backend/bootstrap/application.py`):
 
 1. Configure logging from settings.
 2. Build the module container and register services/events.
-3. On startup: connect to the database, run `create_schema()` (dev),
-   seed default roles/permissions and the default organization, and — only when
+3. On startup: connect to the database. In deployed environments the schema is
+   prepared exclusively by the one-shot `migrate` service (`alembic upgrade
+   head`) before the API starts. `create_schema()` is used only when the
+   explicit test/development setting `ECLMS_AUTO_CREATE_SCHEMA=true` is set.
+   The application then seeds default roles/permissions and the default
+   organization, and — only when
    `ECLMS_SEED_DEV_ADMIN` is true — the bootstrap admin account
    (`admin` / `admin`) if absent.
 4. Mount module routers under `/api/v1` and activate health endpoints.
@@ -183,10 +201,12 @@ contract. **The bootstrap admin account is development-only** and is suppressed
 in production/staging by the settings validator; production provisions its first
 administrator out of band.
 
-Known issue: `create_schema()` (`Base.metadata.create_all`) currently runs on
-every startup alongside `alembic upgrade head` in the container entrypoint. Two
-schema authorities have already produced model/migration divergences. Removal is
-tracked as item 8.5 in `docs/29_Remediation_Roadmap.md`.
+Schema authority is deliberately singular: deployed environments run Alembic
+before the API starts, while `Base.metadata.create_all` is restricted to the
+explicit `ECLMS_AUTO_CREATE_SCHEMA` test/development path. The API does not run
+`create_all()` implicitly and does not run `alembic upgrade head` in its own
+startup lifecycle. This prevents model metadata from silently creating tables
+that are absent from the migration chain.
 
 ### 6a. Docker Compose Stack
 
@@ -199,7 +219,7 @@ docker compose up -d --build
 
 | Service | Container | Host port | Role |
 |---|---|---|---|
-| `api` | `eclms-compose-api` | `8000` | ECLMS modular monolith (uvicorn), runs `alembic upgrade head` on start |
+| `api` | `eclms-compose-api` | `8000` | ECLMS modular monolith (uvicorn); starts after the one-shot `migrate` service completes |
 | `db` | `eclms-compose-postgres` | `5433` | PostgreSQL 16 (named volume `eclms-compose-pgdata`); host `5432` is kept free for the standalone dev container |
 | `redis` | `eclms-compose-redis` | `6379` | Redis 7 (named volume `eclms-compose-redisdata`) for `ECLMS_EVENT_TRANSPORT=redis` |
 | `proxy` | `eclms-compose-proxy` | `80` (also `8081`) | nginx: serves the built SPA and proxies `/api` to the API. **HTTP only — no TLS.** See the TLS note in section 11 |
@@ -207,10 +227,16 @@ docker compose up -d --build
 Health: `docker compose ps` shows all three `healthy`; `GET http://localhost:8000/health`
 returns `database: ok`.
 
-The API defaults to the in-process transport (`ECLMS_EVENT_TRANSPORT=memory`).
-The escalation scheduler is enabled in `docker-compose.yml` (`ECLMS_SCHEDULER_ENABLED: 'true'`,
-`ECLMS_ESCALATION_INTERVAL_MINUTES: '1'`).
-To enable the durable Redis transport, override in `docker-compose.yml`:
+The base development stack defaults to the in-process transport
+(`ECLMS_EVENT_TRANSPORT=memory`) and enables the scheduler for local demos.
+The production overlay explicitly switches the event transport to Redis and
+supplies the distributed scheduler lock URL, so multiple API replicas do not
+run duplicate sweeps. The scheduler remains enabled in the base Compose
+service (`ECLMS_SCHEDULER_ENABLED: 'true'`); disable it for API-only replicas
+when operating a separate scheduler process.
+
+To enable the durable Redis transport manually in a non-production deployment,
+set:
 
 ```
 ECLMS_EVENT_TRANSPORT: redis
@@ -235,6 +261,7 @@ independent; use whichever matches your workflow.
 |---|---|
 | `GET /health` | Global health: app name/version, database reachability (`ok`/`unavailable`), per-module health checks. |
 | `GET /api/v1/{module}/health` | Per-module health check. |
+| `GET /api/v1/audit/integrity` | Administrative verification of stored audit hashes without returning payloads. |
 | `GET /api/v1/identity/roles` | Auth + role/permission listing. |
 
 Logging is structured JSON with a `trace_id` correlated per request
@@ -256,7 +283,7 @@ Errors are **not** returned as HTTP 4xx/5xx statuses from business endpoints.
 | contracts | `POST /contracts`, `GET /contracts`, `GET/PATCH /contracts/{id}`, `POST /contracts/{id}/transition`, `GET /contracts/{id}/versions` | `contract.create/read/update/transition` |
 | documents | `POST /documents/upload`, `GET /documents/contract/{contract_id}` | `document.upload/read` |
 | workflow | `POST /workflows/start`, `POST /workflows/{id}/transition`, `pause`, `resume`, `delegate`, `escalate`, `POST /workflows/escalate-overdue`, `GET /workflows/{id}`, `GET /workflows/{id}/history` | `contract.transition` / `contract.read` / `user.manage` |
-| notifications | `GET /notifications`, `POST /notifications/{id}/read`, `POST|GET /notifications/webhooks` | `contract.read` / `user.manage` |
+| notifications | `GET /notifications`, `POST /notifications/{id}/read`, `POST|GET /notifications/webhooks`, `PATCH /notifications/webhooks/{id}` (rotate secret/deactivate) | `contract.read` / `user.manage` |
 
 Webhook delivery: the integration module subscribes to the in-process event bus
 and forwards matching events (exact event type or `*`) to each active
@@ -320,24 +347,15 @@ path.
 
 ## 11. Security Posture
 
-### TLS — not currently configured
+### TLS
 
-**The deployable stack serves plain HTTP.** A `Caddyfile` exists at the
-repository root but is mounted by no compose service; the actual `proxy` service
-builds `deploy/proxy/Dockerfile` (nginx) and listens on port 80 only. Neither
-compose file publishes 443. Earlier revisions of this document and of
-`quality/Release_Readiness.md` described Caddy terminating TLS on 443; that was
-inaccurate.
+The deployable nginx proxy mounts `deploy/tls`, validates the certificate and
+key before startup, redirects port 80 to HTTPS, and publishes port 443. HSTS is
+emitted only by the HTTPS server. Replace the development certificate with a
+trusted certificate for the deployment hostname before exposing the stack.
 
-Two consequences to be aware of until TLS is restored (roadmap item 9.4):
-
-- `ECLMS_TRUSTED_PROXY=true` is set in `docker-compose.yml`, so
-  `Strict-Transport-Security` is advertised **over plain HTTP**.
-- With `trusted_proxy` on, the rate limiter trusts the first
-  `X-Forwarded-For` value. nginx appends rather than overwrites it, so a client
-  reaching port 80 directly can spoof the header and bypass rate limiting.
-
-Terminate TLS at your own ingress until this is fixed, and do not expose port 80
+The repository-root `Caddyfile` is not used by the compose stack; nginx is the
+authoritative reverse proxy configuration.
 to an untrusted network.
 
 ### Implemented controls
@@ -372,21 +390,27 @@ to an untrusted network.
 
 ### Known gaps
 
-- **Audit immutability is a convention, not an enforced property.**
-  `audit_events` is an ordinary mutable table in the operational database with
-  no `REVOKE UPDATE/DELETE`, no trigger, no hash chain, and no sequence check.
-  `docs/24_Audit_Trail.md` describes a stronger model than is implemented.
+- **Audit immutability is enforced at the PostgreSQL layer by the
+  `audit_events_immutability` trigger, database `REVOKE UPDATE/DELETE` policy,
+  and SHA-256 hash chaining in migration `h5i6j7k8l9`. Independent external
+  audit storage remains an operational gap.
 - **Identity and authorization actions are not audited.** The identity module
   publishes no events, so logins, failed logins, user creation, role changes,
   and permission denials do not appear in the trail.
-- **No refresh tokens and no revocation.** A stolen JWT is valid for its full
-  60-minute lifetime.
-- **OIDC `state` is generated but never validated, and the `id_token` is never
-  verified.** The callback is CSRF-open. Mitigated by new OIDC users being
-  created inactive.
+- Refresh-token rotation and revocation are implemented; deployments must still
+  protect the signing secret and token store.
+- OIDC state, nonce, discovery endpoints, and `id_token` signature/claim
+  validation are implemented; the IdP and redirect configuration remain
+  deployment responsibilities.
 - **Rate limiting is per-process** and flushes all clients' windows when the key
   map exceeds 4096 entries. There is no login-specific brute-force control.
-- **No encryption at rest** and no secret rotation mechanism.
+- **Local storage is not application-encrypted at rest**; production deployments
+  must use encrypted volumes or S3-compatible storage with
+  `ECLMS_S3_SERVER_SIDE_ENCRYPTION` (AES256 by default, or `aws:kms`). Secret
+  rotation remains an operational requirement of the deployment secret store.
+  The settings validator now refuses production/staging local storage unless
+  `ECLMS_LOCAL_STORAGE_ENCRYPTION_CONFIRMED=true` is explicitly set after the
+  host-volume encryption has been verified.
 - The default `ADMIN`/`CONTRACT_MANAGER`/`VIEWER` roles must be reviewed against
   the 12 business roles in `docs/07_Roles.md` before release.
 

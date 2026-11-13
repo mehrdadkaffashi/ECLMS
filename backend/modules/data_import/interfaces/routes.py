@@ -15,6 +15,7 @@ from fastapi import APIRouter, Request
 from backend.api.middleware.context import get_trace_id
 from backend.api.responses import err, ok
 from backend.api.security import require_permission
+from backend.config import get_settings
 
 router = APIRouter(tags=['import'])
 
@@ -25,7 +26,20 @@ def _service(request: Request):
 
 async def _import_csv(request: Request, kind: str) -> dict:
   actor = await require_permission(request, 'data.import')
+  maximum = get_settings().import_max_bytes
+  content_length = request.headers.get('content-length')
+  if content_length is not None:
+    try:
+      declared_length = int(content_length)
+      if declared_length < 0:
+        return err('BAD_REQUEST', 'Invalid Content-Length header', get_trace_id())
+      if declared_length > maximum:
+        return err('PAYLOAD_TOO_LARGE', 'CSV payload exceeds the configured import limit', get_trace_id())
+    except ValueError:
+      return err('BAD_REQUEST', 'Invalid Content-Length header', get_trace_id())
   body = await request.body()
+  if len(body) > maximum:
+    return err('PAYLOAD_TOO_LARGE', 'CSV payload exceeds the configured import limit', get_trace_id())
   csv_text = body.decode('utf-8', errors='replace')
   if not csv_text.strip():
     return err('BAD_REQUEST', 'Empty CSV body', get_trace_id())
@@ -36,6 +50,7 @@ async def _import_csv(request: Request, kind: str) -> dict:
         csv_text=csv_text,
         organization_id=actor.organization_id,
         actor_id=actor.id,
+        max_rows=get_settings().import_max_rows,
       ),
       get_trace_id(),
     )
@@ -45,6 +60,7 @@ async def _import_csv(request: Request, kind: str) -> dict:
         csv_text=csv_text,
         organization_id=actor.organization_id,
         actor_id=actor.id,
+        max_rows=get_settings().import_max_rows,
       ),
       get_trace_id(),
     )
@@ -54,6 +70,7 @@ async def _import_csv(request: Request, kind: str) -> dict:
         csv_text=csv_text,
         organization_id=actor.organization_id,
         actor_id=actor.id,
+        max_rows=get_settings().import_max_rows,
       ),
       get_trace_id(),
     )

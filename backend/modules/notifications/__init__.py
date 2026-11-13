@@ -26,7 +26,8 @@ class NotificationsModule(Module):
     pass
 
   def register_services(self, container: ModuleContainer) -> None:
-    repo = NotificationRepository()
+    settings = container.get_service('settings')
+    repo = NotificationRepository(settings.webhook_encryption_key)
     users = container.get_service('identity.users')
     service = NotificationService(repo, user_repository=users)
     self._service = service

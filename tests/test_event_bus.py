@@ -66,4 +66,5 @@ async def test_handler_failure_does_not_break_other_handlers():
 def test_event_to_dict_contract():
   event = Event(event_type='contract.created', source_module='contracts', payload={'id': 'x'})
   data = event.to_dict()
-  assert set(data.keys()) == {'event_id', 'event_type', 'timestamp', 'source_module', 'payload', 'metadata'}
+  assert set(data.keys()) == {'event_id', 'event_type', 'event_version', 'timestamp', 'source_module', 'payload', 'metadata'}
+  assert data['event_version'] == '1.0'

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { api } from '../api';
+import { api, setUnauthorizedHandler } from '../api';
 import type {
   AlertItem,
   AuditItem,
@@ -70,11 +70,11 @@ export function useApp(): AppContextValue {
   return ctx;
 }
 
-const tokenKey = 'eclms_token';
+// Refresh credentials are held by the HttpOnly cookie managed by the API.
 
 export function AppProvider({ children }: { children: ReactNode }) {
   const navigate = useNavigate();
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem(tokenKey));
+  const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<User | null>(null);
   const [permissions, setPermissions] = useState<string[]>([]);
 
@@ -103,16 +103,37 @@ export function AppProvider({ children }: { children: ReactNode }) {
   );
 
   const login = useCallback((next: string) => {
-    localStorage.setItem(tokenKey, next);
     setToken(next);
   }, []);
 
   const logout = useCallback(() => {
-    localStorage.removeItem(tokenKey);
+    void api('/api/v1/identity/auth/logout', { method: 'POST' });
     setToken(null);
     setUser(null);
     setPermissions([]);
   }, []);
+
+  const refreshAccessToken = useCallback(async () => {
+    try {
+      const data = await api<{ access_token: string; refresh_token: string }>('/api/v1/identity/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+      });
+      setToken(data.access_token);
+      return data.access_token;
+    } catch {
+      setToken(null);
+      setUser(null);
+      setPermissions([]);
+      navigate('/login');
+      return null;
+    }
+  }, [navigate]);
+
+  useEffect(() => {
+    setUnauthorizedHandler(refreshAccessToken);
+    return () => setUnauthorizedHandler(null);
+  }, [refreshAccessToken]);
 
   const refreshContracts = useCallback(async () => {
     try {
@@ -231,14 +252,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!token) return;
+    const controller = new AbortController();
     const bootstrap = async () => {
       try {
-        const me = await api<User>('/api/v1/identity/auth/me', {}, headers);
+        const requestOptions = { signal: controller.signal };
+        const me = await api<User>('/api/v1/identity/auth/me', requestOptions, headers);
         setUser(me);
-        const access = await api<{ permissions: string[] }>('/api/v1/identity/auth/me/permissions', {}, headers);
+        const access = await api<{ permissions: string[] }>('/api/v1/identity/auth/me/permissions', requestOptions, headers);
         setPermissions(access.permissions || []);
       } catch (e) {
-        console.error(e);
+        if (!controller.signal.aborted) console.error(e);
       }
       await Promise.all([
         refreshContracts(),
@@ -252,6 +275,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       ]);
     };
     void bootstrap();
+    return () => controller.abort();
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [token]);
 
@@ -301,5 +325,3 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 }
-
-export const settingsTokenKey = tokenKey;

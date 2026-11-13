@@ -1,31 +1,18 @@
-# UI/UX Standards
+# Accessibility Standards
 
-## Design System
-- Use a centralized design system for consistent UI
-- All components must follow design token specifications
-- Support dark and light themes
+ECLMS targets WCAG 2.2 AA for user-facing workflows.
 
-## Responsiveness
-- Mobile-first approach
-- Breakpoints: sm (640px), md (768px), lg (1024px), xl (1280px)
-- Test on multiple screen sizes and browsers
+## Required behaviour
 
-## Accessibility
-- Meet WCAG 2.1 AA standards minimum
-- Proper semantic HTML elements
-- Keyboard navigable interfaces
-- Sufficient color contrast (4.5:1 for normal text)
-- Alt text on all images
-- ARIA labels where needed
+- Every interactive control is reachable and operable with keyboard only; focus is visible and never trapped unexpectedly.
+- Use semantic headings, landmarks, labels, and form error associations before adding ARIA. Every icon-only control has an accessible name.
+- Dialogs move focus to the first meaningful control, restore focus on close, and expose their state to assistive technology.
+- Validation errors identify the field and explain the correction. Destructive actions require a clear confirmation or an undo path.
+- Text and essential UI indicators meet WCAG AA contrast requirements. Information is not conveyed by colour alone.
+- Images and uploaded-document previews have useful alternative text; decorative imagery is hidden from assistive technology.
+- Dynamic notifications, loading states, and route changes use appropriate live-region or status semantics without stealing focus.
+- The interface supports zoom and reflow without loss of content or functionality at narrow widths.
 
-## Performance
-- Lazy load images and non-critical components
-- Optimize bundle size (code splitting, tree shaking)
-- Minimize re-renders
-- Use efficient state management
+## Verification gate
 
-## Component Architecture
-- Single responsibility per component
-- Presentational vs Container component separation
-- Reusable UI components in shared library
-- Props should be typed and documented
+Each UI change must include keyboard smoke testing, a screen-reader-oriented DOM review, and automated axe checks for changed screens where tooling is available. Pull requests record known exceptions with an owner and removal date.

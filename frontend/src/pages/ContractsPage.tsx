@@ -1,19 +1,20 @@
 import { useMemo, useState } from 'react';
-import { FileText, Plus, RefreshCw } from 'lucide-react';
+import { Copy, FileText, Plus, RefreshCw } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import ContractPanel from '../components/ContractPanel';
 import ContractStructureEditor from '../components/ContractStructureEditor';
+import ContractCreationWizard from '../components/ContractCreationWizard';
 import type { ContractNode } from '../components/ContractStructureEditor';
 import { api } from '../api';
 import { toast } from '../toast';
 import { useTranslation } from 'react-i18next';
-import type { ContractTemplate } from '../types/api';
+import type { Contract, ContractTemplate } from '../types/api';
 
 export default function ContractsPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { headers, contracts, refreshContracts, templates, refreshTemplates, selectedContractId, setSelectedContractId, startWorkflow } = useApp();
+  const { headers, contracts, refreshContracts, templates, refreshTemplates, selectedContractId, setSelectedContractId, startWorkflow, user } = useApp();
 
   // Prepare-from-template state
   const [prepTemplate, setPrepTemplate] = useState<ContractTemplate | null>(null);
@@ -22,6 +23,7 @@ export default function ContractsPage() {
   const [prepRef, setPrepRef] = useState('');
   const [prepCounterparty, setPrepCounterparty] = useState('');
   const [prepTags, setPrepTags] = useState('');
+  const [wizardOpen, setWizardOpen] = useState(false);
 
   // Create form
   const [newTitle, setNewTitle] = useState('');
@@ -35,18 +37,34 @@ export default function ContractsPage() {
   // Filters
   const [contractSearch, setContractSearch] = useState('');
   const [contractStateFilter, setContractStateFilter] = useState('');
+  const [folder, setFolder] = useState('ALL');
+  const [cloningId, setCloningId] = useState<string | null>(null);
 
   const filteredContracts = useMemo(() => {
     const q = contractSearch.toLowerCase();
     return contracts.filter(c => {
       const matchesText = !q || c.title.toLowerCase().includes(q) || c.reference_number.toLowerCase().includes(q) || (c.counterparty || '').toLowerCase().includes(q) || c.state.toLowerCase().includes(q) || (c.tags || []).some(tag => tag.toLowerCase().includes(q));
       const matchesState = !contractStateFilter || c.state === contractStateFilter;
-      return matchesText && matchesState;
+      const itemFolder = (c as Contract & { folder?: string }).folder || (c.owner_id === user?.id ? 'SENT' : 'RECEIVED');
+      return matchesText && matchesState && (folder === 'ALL' || itemFolder === folder);
     });
-  }, [contracts, contractSearch, contractStateFilter]);
+  }, [contracts, contractSearch, contractStateFilter, folder, user?.id]);
+
+  const folderItems = [
+    ['ALL', 'All contracts'],
+    ['WAITING_FOR_ME', 'Waiting for me'],
+    ['RECEIVED', 'Received'],
+    ['SENT', 'Sent'],
+    ['RETURNED', 'Returned'],
+  ] as const;
+  const folderCount = (key: string) => key === 'ALL' ? contracts.length : contracts.filter(c => {
+    const itemFolder = (c as Contract & { folder?: string }).folder || (c.owner_id === user?.id ? 'SENT' : 'RECEIVED');
+    return itemFolder === key;
+  }).length;
 
   const applyContractTemplate = (template: ContractTemplate) => {
-    setPrepTemplate(template);
+    setWizardOpen(true);
+    setPrepTemplate(null);
     setPrepFields(Object.fromEntries((template.fields || []).map(f => [f.key, ''])));
     setPrepTitle(template.name || 'New contract');
     setPrepRef(`${String(template.contract_type || 'CONTRACT').slice(0, 8)}-2026-001`);
@@ -105,6 +123,24 @@ export default function ContractsPage() {
     }
   };
 
+  const cloneContract = async (contract: Contract) => {
+    setCloningId(contract.id);
+    try {
+      const result = await api<{ id: string; reference_number: string }>(
+        `/api/v1/contracts/${contract.id}/clone`,
+        { method: 'POST', headers },
+        headers,
+      );
+      await refreshContracts();
+      setSelectedContractId(result.id);
+      toast.success('Contract cloned as a new draft. You can edit it now.');
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Unable to clone contract');
+    } finally {
+      setCloningId(null);
+    }
+  };
+
   if (selectedContractId) {
     return (
       <ContractPanel
@@ -148,9 +184,15 @@ export default function ContractsPage() {
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '32px' }}>
         <div>
+          <nav aria-label="Contract folders" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px', padding: '10px', background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '10px' }}>
+            {folderItems.map(([key, label]) => <button key={key} type="button" onClick={() => setFolder(key)} style={{ border: folder === key ? '1px solid #7c3aed' : '1px solid #e2e8f0', background: folder === key ? '#f5f3ff' : '#fff', color: folder === key ? '#6d28d9' : '#475569', borderRadius: '8px', padding: '9px 12px', cursor: 'pointer', fontWeight: 700, fontSize: '12px' }}>{label} <span style={{ marginLeft: 5, background: folder === key ? '#ddd6fe' : '#f1f5f9', borderRadius: 99, padding: '2px 6px', fontSize: 10 }}>{folderCount(key)}</span></button>)}
+          </nav>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '12px', flexWrap: 'wrap' }}>
             <h2 style={{ fontSize: '18px', margin: 0 }}>{t('page.contracts.activeContracts', { count: filteredContracts.length })}</h2>
             <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+              <select aria-label="Contract folder" value={folder} onChange={e => setFolder(e.target.value)} style={{ padding: '6px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#fff' }}>
+                <option value="ALL">All contracts</option><option value="WAITING_FOR_ME">Waiting for me</option><option value="RECEIVED">Received</option><option value="SENT">Sent</option><option value="RETURNED">Returned</option>
+              </select>
               <input
                 type="text"
                 id="contractSearch"
@@ -206,6 +248,15 @@ export default function ContractsPage() {
                         style={{ background: '#f1f5f9', color: '#7c3aed', border: '1px solid #e9d5ff', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', marginRight: '6px' }}
                       >
                         {t('page.contracts.manage')}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void cloneContract(c)}
+                        disabled={cloningId === c.id}
+                        title="Create a new editable draft from this contract"
+                        style={{ background: '#fff', color: '#2563eb', border: '1px solid #bfdbfe', padding: '6px 10px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: cloningId === c.id ? 'wait' : 'pointer', marginRight: '6px', display: 'inline-flex', alignItems: 'center', gap: '5px', opacity: cloningId === c.id ? 0.65 : 1 }}
+                      >
+                        <Copy size={13} /> {cloningId === c.id ? 'Cloning…' : 'Clone'}
                       </button>
                       {c.state === 'DRAFT' && (
                         <button
@@ -292,10 +343,11 @@ export default function ContractsPage() {
           )}
 
           <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+            {wizardOpen && <ContractCreationWizard templates={templates} headers={headers} onCancel={() => setWizardOpen(false)} onCreated={async () => { setWizardOpen(false); await refreshContracts(); }} />}
             <h3 style={{ fontSize: '16px', margin: '0 0 16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <Plus size={18} color="#7c3aed" /> {t('contracts.newContract')}
             </h3>
-            <form onSubmit={handleCreateContract} style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <form onSubmit={handleCreateContract} style={{ display: wizardOpen ? 'none' : 'flex', flexDirection: 'column', gap: '14px' }}>
               <div>
                 <label style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('contracts.title')}
                   <input type="text" value={newTitle} onChange={e => setNewTitle(e.target.value)} required placeholder="e.g. Master Services Agreement" style={{ display: 'block', width: '100%', padding: '8px 10px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />

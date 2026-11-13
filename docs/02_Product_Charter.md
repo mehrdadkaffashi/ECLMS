@@ -1,6 +1,6 @@
 # Product Charter
 
-**Project:** Enterprise Contract Lifecycle Management Platform (ECLMP)
+**Project:** Enterprise Contract Lifecycle Management System (ECLMS)
 
 **Document ID:** CHR-001
 
@@ -16,7 +16,7 @@
 
 # 1. Purpose
 
-This Product Charter establishes the business foundation of the Enterprise Contract Lifecycle Management Platform (ECLMP).
+This Product Charter establishes the business foundation of the Enterprise Contract Lifecycle Management System (ECLMS).
 
 It defines the product's identity, objectives, governance model, commitments, success criteria, and decision-making framework.
 

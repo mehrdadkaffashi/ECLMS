@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { api, raw } from '../api';
+import { api, raw, setUnauthorizedHandler, ApiError } from '../api';
 
 describe('api()', () => {
   const originalFetch = globalThis.fetch;
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    setUnauthorizedHandler(null);
   });
 
   it('returns data.data on success', async () => {
@@ -43,6 +44,35 @@ describe('api()', () => {
       Authorization: 'Bearer tok',
       'Content-Type': 'application/json',
     });
+  });
+
+  it('refreshes once after a 401 and retries with the new access token', async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ status: 401, text: async () => JSON.stringify({ success: false, error: { message: 'expired' } }) })
+      .mockResolvedValueOnce({ status: 200, text: async () => JSON.stringify({ success: true, data: { ok: true } }) });
+    globalThis.fetch = fetchMock;
+    setUnauthorizedHandler(async () => 'fresh-token');
+
+    await expect(api('/protected', {}, { Authorization: 'Bearer old-token' })).resolves.toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer fresh-token');
+  });
+
+  it('exposes HTTP status and error code for conflict handling', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      status: 409,
+      text: async () => JSON.stringify({ success: false, error: { message: 'stale version', code: 'CONFLICT' } }),
+    });
+    await expect(api('/contract')).rejects.toMatchObject({ status: 409, code: 'CONFLICT' } satisfies Partial<ApiError>);
+  });
+
+  it('rejects an unsuccessful HTTP status even when the envelope is malformed', async () => {
+    globalThis.fetch = vi.fn().mockResolvedValue({
+      status: 503,
+      ok: false,
+      text: async () => JSON.stringify({ success: true, data: { ignored: true } }),
+    });
+    await expect(api('/unavailable')).rejects.toMatchObject({ status: 503 });
   });
 });
 

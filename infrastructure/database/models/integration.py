@@ -14,6 +14,7 @@ class WebhookDeliveryModel(Base):
   id: Mapped[str] = mapped_column(String(32), primary_key=True)
   organization_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
   subscription_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+  event_id: Mapped[str | None] = mapped_column(String(64), index=True, nullable=True)
   event_type: Mapped[str] = mapped_column(String(100), nullable=False)
   url: Mapped[str] = mapped_column(String(500), nullable=False)
   status_code: Mapped[int | None] = mapped_column(Integer, nullable=True)

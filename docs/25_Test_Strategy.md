@@ -33,7 +33,7 @@ The system follows these principles:
 - Architecture must be verifiable
 - Failures must be predictable
 
-Aligned with Testing-is-Part-of-Development principle :contentReference[oaicite:0]{index=0}
+Aligned with Testing-is-Part-of-Development principle
 
 ---
 
@@ -259,12 +259,15 @@ Test data must reflect production complexity.
 
 # 17. Test Coverage Requirements
 
-Minimum coverage expectations:
+Coverage policy:
 
-* Domain logic: 90%+
-* Workflow engine: 95%+
-* API layer: 85%+
-* Integration flows: critical paths only
+* CI measures branch coverage and enforces the repository-wide floor configured
+  by `tool.coverage.report.fail_under` in `pyproject.toml` (currently 80%).
+* Domain, workflow, API, and integration tests must cover business-critical
+  branches; component percentages are targets for focused improvements, not a
+  second unenforced release gate.
+* Coverage claims in documentation must be generated from the current CI
+  report, never copied from an earlier run.
 
 ---
 

@@ -58,13 +58,21 @@ class ReviewService:
     self, contract_id: str, *, organization_id: str, provider: ReviewProvider | None = None
   ) -> ContractReviewResult:
     selected = provider or self._configured_provider()
-    contract = await self._contracts.get_contract(contract_id, organization_id=organization_id)
-    versions = await self._contracts.list_versions(contract_id, organization_id=organization_id)
+    ephemeral_provider = (
+      provider is None and self._provider_factory is not None
+    ) or bool(getattr(selected, '_owns_http_client', False))
+    try:
+      contract = await self._contracts.get_contract(contract_id, organization_id=organization_id)
+      versions = await self._contracts.list_versions(contract_id, organization_id=organization_id)
+    except Exception:
+      await self._close_ephemeral_provider(selected, ephemeral_provider)
+      raise
     active = next((v for v in versions if v.get('is_active')), None)
     text = (active or {}).get('content') or ''
     version_number = (active or {}).get('version_number')
 
     if not text:
+      await self._close_ephemeral_provider(selected, ephemeral_provider)
       return ContractReviewResult(
         contract_id=contract_id,
         version_number=version_number,
@@ -73,7 +81,10 @@ class ReviewService:
         findings=[],
       )
 
-    findings = await selected.review(text, context={'contract_id': contract_id, 'title': contract.title})
+    try:
+      findings = await selected.review(text, context={'contract_id': contract_id, 'title': contract.title})
+    finally:
+      await self._close_ephemeral_provider(selected, ephemeral_provider)
     fell_back = False
     degraded = self._is_degraded(findings)
     if degraded and selected.name == 'llm':
@@ -88,6 +99,14 @@ class ReviewService:
       findings=self._clean(findings, fell_back),
       warnings=['llm_unavailable; fell back to rules'] if fell_back else [],
     )
+
+  @staticmethod
+  async def _close_ephemeral_provider(provider: ReviewProvider, ephemeral: bool) -> None:
+    if not ephemeral:
+      return
+    close = getattr(provider, 'aclose', None)
+    if close is not None:
+      await close()
 
   @staticmethod
   def _is_degraded(findings) -> bool:
@@ -110,8 +129,15 @@ class ReviewService:
     from backend.modules.contracts.domain.rich_text import rich_text_to_plain
 
     selected = provider or self._configured_provider()
-    contract = await self._contracts.get_contract(contract_id, organization_id=organization_id)
-    versions = await self._contracts.list_versions(contract_id, organization_id=organization_id)
+    ephemeral_provider = (
+      provider is None and self._provider_factory is not None
+    ) or bool(getattr(selected, '_owns_http_client', False))
+    try:
+      contract = await self._contracts.get_contract(contract_id, organization_id=organization_id)
+      versions = await self._contracts.list_versions(contract_id, organization_id=organization_id)
+    except Exception:
+      await self._close_ephemeral_provider(selected, ephemeral_provider)
+      raise
     active = next((v for v in versions if v.get('is_active')), None)
     full_text = (active or {}).get('content') or ''
     version_number = (active or {}).get('version_number')
@@ -121,6 +147,7 @@ class ReviewService:
     # plain rendered text.
     plain_text = rich_text_to_plain(article_text).strip()
     if not plain_text:
+      await self._close_ephemeral_provider(selected, ephemeral_provider)
       return ContractReviewResult(
         contract_id=contract_id,
         version_number=version_number,
@@ -135,7 +162,10 @@ class ReviewService:
       'article_title': article_title,
       'full_contract_context': full_text[:8000],
     }
-    findings = await selected.review(plain_text, context=context)
+    try:
+      findings = await selected.review(plain_text, context=context)
+    finally:
+      await self._close_ephemeral_provider(selected, ephemeral_provider)
     fell_back = False
     degraded = self._is_degraded(findings)
     if degraded and selected.name == 'llm':

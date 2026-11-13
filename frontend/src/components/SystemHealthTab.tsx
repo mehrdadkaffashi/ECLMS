@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Activity, RefreshCw, Server, Database, ShieldCheck, AlertTriangle } from 'lucide-react';
+import { raw } from '../api';
 
 interface Props {
   headers: Record<string, string>;
@@ -7,7 +8,7 @@ interface Props {
 
 interface ModHealth {
   status: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 interface HealthData {
@@ -30,13 +31,16 @@ export default function SystemHealthTab({ headers }: Props) {
 
   const load = async () => {
     try {
-      const res = await fetch('/health', { headers });
-      const data = await res.json();
+      const res = await raw('/health', { headers });
+      if (!res.ok) throw new Error(`Health endpoint failed (${res.status})`);
+      const data: unknown = await res.json();
+      if (!isHealthData(data)) throw new Error('Health endpoint returned an invalid response');
       setHealth(data);
-      const m = await fetch('/metrics', { headers });
+      const m = await raw('/metrics', { headers });
+      if (!m.ok) throw new Error(`Metrics endpoint failed (${m.status})`);
       setMetrics(await m.text());
-    } catch (e: any) {
-      setError(e.message || 'Failed to load health');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to load health');
     }
   };
 
@@ -124,4 +128,16 @@ export default function SystemHealthTab({ headers }: Props) {
       </div>
     </div>
   );
+}
+
+function isHealthData(value: unknown): value is HealthData {
+  if (!value || typeof value !== 'object') return false;
+  const candidate = value as Partial<HealthData>;
+  return typeof candidate.status === 'string'
+    && typeof candidate.app === 'string'
+    && typeof candidate.version === 'string'
+    && typeof candidate.database === 'string'
+    && (candidate.database_pool === null || typeof candidate.database_pool === 'object')
+    && !!candidate.modules
+    && typeof candidate.modules === 'object';
 }

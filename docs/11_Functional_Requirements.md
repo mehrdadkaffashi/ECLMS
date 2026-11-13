@@ -53,8 +53,8 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0006 | A duplicate username shall be rejected. | Implemented | `test_phase1_rbac.py` |
 | FR-0007 | The system shall support authentication against an external OIDC provider. | Implemented | `auth_service.py` - state signed, nonce validated, id_token verified via JWKS; `test_oidc.py` |
 | FR-0008 | Access tokens shall expire. | Implemented | 60-minute default, `settings.py` |
-| FR-0009 | A token shall be revocable before expiry. | Not implemented | No `jti`, no denylist, no refresh tokens — roadmap item 9.1 |
-| FR-0010 | A deactivated user shall be unable to authenticate. | Partial | `is_active` is enforced at login; an already-issued token remains valid until expiry (see FR-0009) |
+| FR-0009 | A token shall be revocable before expiry. | Implemented | Access tokens carry a `jti`; persisted refresh tokens are rotated and revocable; logout revokes the presented refresh token — roadmap item 9.1 |
+| FR-0010 | A deactivated user shall be unable to authenticate. | Partial | `is_active` is enforced at login; an already-issued access token remains valid until its short expiry window; refresh-token revocation prevents renewal |
 
 ## 3. Authorization (`identity`, `api`)
 
@@ -79,7 +79,7 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0032 | A read or write addressed to another organization's record shall be indistinguishable from a read of a non-existent record. | Implemented | `NotFoundError`, not `ForbiddenError`; `test_phase1_org_scoping.py` |
 | FR-0033 | A list operation shall return only the calling organization's records. | Implemented | `test_phase1_org_scoping.py`, `test_reporting.py` |
 | FR-0034 | The audit trail shall be scoped by organization. | Implemented | Migration `d9e0f1a2b3c4`; `test_phase69_hardening.py`. **Was a cross-tenant disclosure before 2026-08-28.** |
-| FR-0035 | System-wide sweeps shall not mutate another organization's records on behalf of an HTTP caller. | Not implemented | Finance, obligation, and workflow sweeps are global and HTTP-triggerable — roadmap item 8.6 |
+| FR-0035 | System-wide sweeps shall not mutate another organization's records on behalf of an HTTP caller. | Implemented | HTTP sweep routes pass the authenticated organization; scheduler-only global sweeps use a distributed lock and have no HTTP caller context — roadmap item 8.6 |
 
 ## 5. Contract Lifecycle (`contracts`)
 
@@ -134,7 +134,7 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0091 | An attachment shall be versioned and each version content-hashed. | Implemented | `document_versions.content_hash` |
 | FR-0092 | A stored document shall be retrievable by an authorized user of the owning organization. | Implemented | `test_phase1_org_scoping.py` |
 | FR-0093 | Storage shall be either a local filesystem or an S3-compatible object store, selected by configuration. | Implemented | `test_storage_s3.py` |
-| FR-0094 | An upload shall be validated for type and size before being stored. | Not implemented | No client-side or server-side limit beyond the global body-size middleware |
+| FR-0094 | An upload shall be validated for type and size before being stored. | Implemented | Document and template routes enforce configured type/size limits; organization limits cannot exceed the deployment ceiling |
 
 ## 8. Obligations and Finances (`obligations`, `finances`)
 
@@ -205,7 +205,7 @@ it. Where a requirement has no test, that is stated rather than hidden.
 |---|---|---|---|
 | FR-0190 | The system shall present a registry of external connectors and their configuration state. | Implemented | `GET /integration/connectors` |
 | FR-0191 | A connector run shall be recorded whether or not data was transmitted. | Implemented | `connector_syncs`; `test_new_features.py` |
-| FR-0192 | At least one production ERP or accounting integration shall exist with authentication, idempotency, retry, and reconciliation. | Not implemented | Dry-run scaffold only. This is the last stated release blocker — roadmap item 12.2 |
+| FR-0192 | At least one production ERP or accounting integration shall exist with authentication, idempotency, retry, and reconciliation. | Partial | Connector transport now uses typed payloads, bounded retries, redirect blocking, and deterministic snapshot idempotency keys; production authentication, a deployed connector, and reconciliation remain open — roadmap item 12.2 |
 | FR-0193 | Contracts shall be executable with a legally binding electronic signature. | Not implemented | Explicitly deferred by ADR-006 |
 
 ## 14. Platform and Operations (cross-cutting)
@@ -220,8 +220,8 @@ it. Where a requirement has no test, that is stated rather than hidden.
 | FR-0205 | The database schema shall be versioned and migratable forward and backward. | Implemented | 16 migrations, single head, round-trip verified in CI |
 | FR-0206 | Configuration shall come from the environment, and a misconfigured production deployment shall refuse to start. | Implemented | `test_hardening.py`, `test_phase69_hardening.py` |
 | FR-0207 | A known-credential account shall not exist outside development. | Implemented | `test_phase69_hardening.py`. **Was created in every environment before 2026-08-28.** |
-| FR-0208 | Data shall be recoverable from backup. | Partial | Procedure verified by drill 2026-08-15 but exists only as prose; no script — roadmap item 9.6 |
-| FR-0209 | Traffic shall be encrypted in transit. | Not implemented | The deployable proxy is nginx on port 80; the `Caddyfile` is mounted by no service — roadmap item 9.4 |
+| FR-0208 | Data shall be recoverable from backup. | Partial | Backup and restore scripts exist and are documented; a recurring production restore drill and evidence retention remain operational requirements |
+| FR-0209 | Traffic shall be encrypted in transit. | Implemented for the deployable proxy path | nginx terminates TLS on 443, redirects port 80, validates mounted certificate/key material, and emits HSTS from the HTTPS server; replace development certificates before exposure |
 | FR-0210 | The interface shall be available in Persian with right-to-left layout. | Implemented | `react-i18next` + `i18next-browser-languagedetector`; `en.json` + `fa.json` locales; `useDirection()` hook sets `document.dir`/`document.lang`; `LanguageSwitcher` component in header; all new pages (Contracts, Workflows, Users, Notifications, Audit, Reporting, Intelligence, Admin workspace) wired with `t()` calls. |
 | FR-0211 | The interface shall meet WCAG 2.1 AA. | Not implemented | 4 ARIA labels, no `htmlFor` associations outside the settings dialog, no keyboard navigation — roadmap item 10.10 |
 | FR-0212 | Each contract article shall be independently reviewable by the AI reviewer with the full contract as context. | Implemented | `POST /intelligence/review/{id}/article`; `test_ai_review.py` |

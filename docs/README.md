@@ -32,14 +32,13 @@ worse than a missing one:
   and contains no numbered instances. Same for `10_User_Stories.md`,
   `13_Business_Rules.md`, `14_Business_Workflows.md`, and `15_Modules.md` — the
   identifiers in them are format examples, not requirements.
-- **`27_Traceability.md`** describes a traceability chain that is not maintained.
+- **`27_Traceability.md`** describes the maintained traceability chain;
   `meta/Traceability_Map.md` was empty and has been removed rather than left as
   an implied artifact.
-- **`20_API_Design.md`** endpoint paths do not match the implementation
-  (`/reports/*` vs `/reporting/*`, `/workflow/` vs `/workflows/`). Tracked as
-  drift item D14.
-- Several documents contain `:contentReference[oaicite:N]` artifacts and, in
-  `27_Traceability.md`, leaked chat scaffolding. Tracked as D19.
+- **`20_API_Design.md`** now uses the canonical `/reporting/*` and
+  `/workflows/*` prefixes; remaining endpoint drift is tracked as D14.
+- Citation artifacts and legacy chat scaffolding have been removed from the
+  documentation set. Tracked as D19.
 
 The full list is drift register §8 of `29_Remediation_Roadmap.md`.
 

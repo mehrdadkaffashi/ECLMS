@@ -57,7 +57,9 @@ def _route_template(request: Request) -> str:
   route = request.scope.get('route')
   template = getattr(route, 'path', None)
   if not template:
-    return raw
+    # Do not use arbitrary 404 paths as metric labels: attackers can create
+    # unbounded in-memory cardinality with unique URLs.
+    return '__unmatched__'
   raw_segments = [s for s in raw.split('/') if s]
   template_segments = [s for s in template.split('/') if s]
   if not template_segments:

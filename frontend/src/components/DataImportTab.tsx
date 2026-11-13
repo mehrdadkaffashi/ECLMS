@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clipboard, FileUp, Upload } from 'lucide-react';
+import { api } from '../api';
 
 interface Props {
   headers: Record<string, string>;
@@ -7,6 +8,8 @@ interface Props {
 }
 
 type ImportKind = 'contracts' | 'obligations' | 'commitments';
+interface FailedItem { row: number; reason: string; }
+interface ImportResult { total: number; created: number; failed: number; failed_items?: FailedItem[]; }
 
 const config: Record<ImportKind, { label: string; endpoint: string; columns: string[]; description: string }> = {
   contracts: {
@@ -33,7 +36,7 @@ const input: React.CSSProperties = { width: '100%', boxSizing: 'border-box', bor
 export default function DataImportTab({ headers, contracts = [] }: Props) {
   const [kind, setKind] = useState<ImportKind>('contracts');
   const [csv, setCsv] = useState('');
-  const [result, setResult] = useState<any>(null);
+  const [result, setResult] = useState<ImportResult | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
 
@@ -55,16 +58,14 @@ export default function DataImportTab({ headers, contracts = [] }: Props) {
     if (!csv.trim()) return setError('Paste CSV data or choose a file first.');
     setLoading(true);
     try {
-      const response = await fetch(selected.endpoint, {
+      const data = await api<ImportResult>(selected.endpoint, {
         method: 'POST',
         headers: { ...headers, 'Content-Type': 'text/csv' },
         body: csv,
-      });
-      const data = await response.json();
-      if (!data.success) throw new Error(data.error?.message || 'Import failed');
-      setResult(data.data);
-    } catch (e: any) {
-      setError(e.message || 'Import failed');
+      }, headers);
+      setResult(data);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Import failed');
     } finally {
       setLoading(false);
     }
@@ -108,8 +109,9 @@ export default function DataImportTab({ headers, contracts = [] }: Props) {
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(120px, 1fr))', gap: '10px', marginBottom: '16px' }}>
           {([['Rows', result.total, '#334155'], ['Created', result.created, '#166534'], ['Failed', result.failed, result.failed ? '#991b1b' : '#166534']] as const).map(([label, value, color]) => <div key={label} style={{ background: '#f8fafc', borderRadius: '8px', padding: '12px' }}><div style={{ fontSize: '11px', color: '#64748b' }}>{label}</div><strong style={{ fontSize: '20px', color }}>{value}</strong></div>)}
         </div>
-        {result.failed_items?.length > 0 && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{result.failed_items.map((item: any) => <div key={item.row} style={{ border: '1px solid #fecaca', background: '#fff7f7', borderRadius: '7px', padding: '9px 11px', fontSize: '12px' }}><strong>Row {item.row}:</strong> {item.reason}</div>)}</div>}
+        {!!result.failed_items?.length && <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>{(result.failed_items || []).map(item => <div key={item.row} style={{ border: '1px solid #fecaca', background: '#fff7f7', borderRadius: '7px', padding: '9px 11px', fontSize: '12px' }}><strong>Row {item.row}:</strong> {item.reason}</div>)}</div>}
       </div>}
     </div>
   );
 }
+

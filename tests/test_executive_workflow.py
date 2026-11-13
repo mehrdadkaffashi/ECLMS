@@ -54,7 +54,7 @@ def _start_workflow(client, admin_headers, contract_id, definition_id) -> dict:
   return started.json()['data']
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_executive_approval_workflow_full_flow(authed_client):
   client, admin_headers = authed_client
   _create_user(client, admin_headers, 'manager')
@@ -98,7 +98,7 @@ async def test_executive_approval_workflow_full_flow(authed_client):
   assert contract.json()['data']['state'] == CONTRACT_STATE_ACTIVE
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_executive_workflow_escalation_sweep(authed_client):
   client, admin_headers = authed_client
   

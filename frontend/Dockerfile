@@ -27,6 +27,6 @@ USER nginx
 EXPOSE 80 443
 
 HEALTHCHECK --interval=10s --timeout=5s --retries=5 \
-  CMD wget -q -O /dev/null http://localhost/health || exit 1
+  CMD wget --no-check-certificate -q -O /dev/null https://localhost/health || exit 1
 
 CMD ["nginx", "-g", "daemon off;"]

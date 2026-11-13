@@ -27,10 +27,10 @@ class FakeReviews:
     self.status = 'OPEN'
     self.cancelled = None
 
-  async def get(self, feedback_id):
+  async def get(self, feedback_id, *, organization_id):
     return {'id': feedback_id, 'contract_id': 'contract-1', 'version_id': 'version-1', 'status': self.status}
 
-  async def decide(self, feedback_id, status):
+  async def decide(self, feedback_id, status, *, organization_id):
     self.status = status
     return True
 
@@ -40,7 +40,14 @@ class FakeReviews:
 
 
 @pytest.mark.asyncio
-async def test_manager_merge_creates_new_official_version_and_closes_feedback():
+async def test_manager_merge_creates_new_official_version_and_closes_feedback(monkeypatch):
+  from contextlib import asynccontextmanager
+
+  @asynccontextmanager
+  async def noop_uow():
+    yield
+
+  monkeypatch.setattr('backend.modules.contracts.application.review_service.unit_of_work', noop_uow)
   contracts = FakeContracts()
   reviews = FakeReviews()
   service = ContractReviewService(reviews, contracts)

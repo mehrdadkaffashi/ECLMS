@@ -17,6 +17,7 @@ dependencies = [
   "alembic==1.18.5",
   "asyncpg==0.31.0",
   "bcrypt==5.0.0",
+  "cryptography==46.0.3",
   "pyjwt==2.13.0",
   "python-multipart==0.0.32",
   "simpleeval==1.0.7",
@@ -49,6 +50,8 @@ include = ["backend*", "shared*", "infrastructure*"]
 [tool.pytest.ini_options]
 testpaths = ["backend", "tests"]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+asyncio_default_test_loop_scope = "function"
 
 [tool.coverage.run]
 source = ["backend", "infrastructure", "shared"]
@@ -67,9 +70,11 @@ omit = [
   #   after  Phase 9 close   74%   (346 tests)
   #
   # standards/Testing_Standards.md sets 80% as the floor and requires branch
-  # coverage ("Cover branches, not just statements"); the standard is now met.
+  # coverage ("Cover branches, not just statements"). Historical release
+  # validation has measured above 81%, so the executable gate now matches the
+  # documented minimum rather than permitting the old 74% floor.
   # This is a ratchet: raise it as coverage improves, never lower it.
-  fail_under = 74
+  fail_under = 80
   show_missing = true
   skip_covered = false
   exclude_also = [

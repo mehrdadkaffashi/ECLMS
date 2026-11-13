@@ -27,7 +27,12 @@ class LocalStorageProvider(StorageProvider):
     self._root = Path(root or get_settings().storage_root).resolve()
 
   def _path(self, key: str) -> Path:
-    return self._root / key
+    candidate = (self._root / key).resolve()
+    try:
+      candidate.relative_to(self._root)
+    except ValueError as exc:
+      raise StorageError('Storage key escapes the configured storage root') from exc
+    return candidate
 
   @staticmethod
   def _write(key: str, content: bytes, path: Path) -> None:

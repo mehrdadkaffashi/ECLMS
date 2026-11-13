@@ -13,6 +13,7 @@ class ContractReviewFeedbackModel(Base):
 
   id: Mapped[str] = mapped_column(String(32), primary_key=True)
   contract_id: Mapped[str] = mapped_column(String(32), ForeignKey('contracts.id'), index=True, nullable=False)
+  organization_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
   version_id: Mapped[str] = mapped_column(String(32), ForeignKey('contract_versions.id'), index=True, nullable=False)
   reviewer_id: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
   reviewer_role: Mapped[str] = mapped_column(String(32), nullable=False)

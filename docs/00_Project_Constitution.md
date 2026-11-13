@@ -1,6 +1,6 @@
 # Project Constitution
 
-**Project:** Enterprise Contract Lifecycle Management Platform (ECLMP)
+**Project:** Enterprise Contract Lifecycle Management System (ECLMS)
 
 **Document ID:** CONST-001
 

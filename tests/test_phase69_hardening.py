@@ -370,11 +370,15 @@ def test_every_route_is_authenticated_or_explicitly_public(authed_client):
 
 def test_prod_rejects_wildcard_cors(monkeypatch):
   import pytest
+  from cryptography.fernet import Fernet
 
   from backend.config.settings import Settings
 
   monkeypatch.setenv('ECLMS_ENVIRONMENT', 'production')
+  monkeypatch.setenv('ECLMS_AUTO_CREATE_SCHEMA', 'false')
   monkeypatch.setenv('ECLMS_JWT_SECRET', 'a-very-strong-production-secret-of-sufficient-length-123')
+  monkeypatch.setenv('ECLMS_LOCAL_STORAGE_ENCRYPTION_CONFIRMED', 'true')
+  monkeypatch.setenv('ECLMS_WEBHOOK_ENCRYPTION_KEY', Fernet.generate_key().decode())
   monkeypatch.setenv('ECLMS_CORS_ORIGINS', '["*"]')
   with pytest.raises(ValueError, match='ECLMS_CORS_ORIGINS'):
     Settings()
@@ -388,13 +392,124 @@ def test_cors_defaults_to_no_origins(monkeypatch):
 
 
 def test_prod_disables_bootstrap_admin_seed(monkeypatch):
+  from cryptography.fernet import Fernet
+
   from backend.config.settings import Settings
 
   monkeypatch.setenv('ECLMS_ENVIRONMENT', 'production')
+  monkeypatch.setenv('ECLMS_AUTO_CREATE_SCHEMA', 'false')
   monkeypatch.setenv('ECLMS_JWT_SECRET', 'a-very-strong-production-secret-of-sufficient-length-123')
   monkeypatch.setenv('ECLMS_CORS_ORIGINS', '["https://eclms.example"]')
+  monkeypatch.setenv('ECLMS_EVENT_TRANSPORT', 'redis')
+  monkeypatch.setenv('ECLMS_LOCAL_STORAGE_ENCRYPTION_CONFIRMED', 'true')
+  monkeypatch.setenv('ECLMS_WEBHOOK_ENCRYPTION_KEY', Fernet.generate_key().decode())
   monkeypatch.setenv('ECLMS_SEED_DEV_ADMIN', 'true')
   assert Settings().seed_dev_admin is False
+
+
+def test_prod_requires_durable_event_transport(monkeypatch):
+  import pytest
+  from cryptography.fernet import Fernet
+
+  from backend.config.settings import Settings
+
+  monkeypatch.setenv('ECLMS_ENVIRONMENT', 'production')
+  monkeypatch.setenv('ECLMS_AUTO_CREATE_SCHEMA', 'false')
+  monkeypatch.setenv('ECLMS_JWT_SECRET', 'a-very-strong-production-secret-of-sufficient-length-123')
+  monkeypatch.setenv('ECLMS_CORS_ORIGINS', '["https://eclms.example"]')
+  monkeypatch.setenv('ECLMS_EVENT_TRANSPORT', 'memory')
+  monkeypatch.setenv('ECLMS_LOCAL_STORAGE_ENCRYPTION_CONFIRMED', 'true')
+  monkeypatch.setenv('ECLMS_WEBHOOK_ENCRYPTION_KEY', Fernet.generate_key().decode())
+  with pytest.raises(ValueError, match='ECLMS_EVENT_TRANSPORT'):
+    Settings()
+
+
+def test_external_endpoints_require_safe_http_urls(monkeypatch):
+  import pytest
+
+  from backend.config.settings import Settings
+
+  for variable in ('ECLMS_ERP_ENDPOINT', 'ECLMS_ACCOUNTING_ENDPOINT', 'ECLMS_SMS_HTTP_URL', 'ECLMS_DOCUMENSO_BASE_URL'):
+    monkeypatch.setenv(variable, 'file:///etc/passwd')
+    with pytest.raises(ValueError, match=variable):
+      Settings()
+    monkeypatch.delenv(variable, raising=False)
+
+  monkeypatch.setenv('ECLMS_ERP_ENDPOINT', 'https://user:password@example.test/sync')
+  with pytest.raises(ValueError, match='ECLMS_ERP_ENDPOINT'):
+    Settings()
+
+
+def test_s3_encryption_configuration_is_validated(monkeypatch):
+  import pytest
+
+  from backend.config.settings import Settings
+
+  monkeypatch.setenv('ECLMS_S3_SERVER_SIDE_ENCRYPTION', 'invalid')
+  with pytest.raises(ValueError, match='S3_SERVER_SIDE_ENCRYPTION'):
+    Settings()
+  monkeypatch.setenv('ECLMS_S3_SERVER_SIDE_ENCRYPTION', 'aws:kms')
+  monkeypatch.delenv('ECLMS_S3_KMS_KEY_ID', raising=False)
+  with pytest.raises(ValueError, match='S3_KMS_KEY_ID'):
+    Settings()
+  monkeypatch.setenv('ECLMS_S3_KMS_KEY_ID', 'alias/eclms')
+  assert Settings().s3_server_side_encryption == 'aws:kms'
+
+
+def test_storage_backend_rejects_unknown_values(monkeypatch):
+  import pytest
+
+  from backend.config.settings import Settings
+
+  monkeypatch.setenv('ECLMS_STORAGE_BACKEND', 'filesystem')
+  with pytest.raises(ValueError, match='STORAGE_BACKEND'):
+    Settings()
+
+
+def test_llm_timeout_is_bounded(monkeypatch):
+  import pytest
+
+  from backend.config.settings import Settings
+
+  for value in ('0', '-1', '301'):
+    monkeypatch.setenv('ECLMS_LLM_TIMEOUT_SECONDS', value)
+    with pytest.raises(ValueError, match='llm_timeout_seconds'):
+      Settings()
+  monkeypatch.setenv('ECLMS_LLM_TIMEOUT_SECONDS', '300')
+  assert Settings().llm_timeout_seconds == 300
+
+
+def test_rate_limit_and_upload_sizes_are_bounded(monkeypatch):
+  import pytest
+
+  from backend.config.settings import Settings
+
+  monkeypatch.setenv('ECLMS_RATE_LIMIT_REQUESTS', '0')
+  with pytest.raises(ValueError, match='rate_limit_requests'):
+    Settings()
+  monkeypatch.setenv('ECLMS_RATE_LIMIT_REQUESTS', '100')
+  monkeypatch.setenv('ECLMS_DOCUMENT_UPLOAD_MAX_BYTES', str(100 * 1024 * 1024 + 1))
+  with pytest.raises(ValueError, match='document_upload_max_bytes'):
+    Settings()
+
+
+def test_document_org_limit_cannot_exceed_global_ceiling(monkeypatch):
+  from types import SimpleNamespace
+
+  import backend.modules.documents.interfaces.routes as document_routes
+
+  monkeypatch.setattr(document_routes, '_read_policies', lambda: {'org-1': 100})
+  settings = SimpleNamespace(document_upload_max_bytes=10 * 1024 * 1024)
+  assert document_routes._effective_max_mb('org-1', settings) == 10
+
+
+def test_document_binary_type_signature_is_checked():
+  from backend.modules.documents.interfaces.routes import _content_matches_type
+
+  assert _content_matches_type('application/pdf', b'%PDF-1.7') is True
+  assert _content_matches_type('application/pdf', b'not a pdf') is False
+  assert _content_matches_type('image/png', b'\x89PNG\r\n\x1a\n...') is True
+  assert _content_matches_type('text/plain', b'anything') is True
 
 
 def test_dev_keeps_bootstrap_admin_seed(monkeypatch):

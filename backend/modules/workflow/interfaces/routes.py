@@ -27,6 +27,7 @@ from backend.modules.workflow.application.workflow_service import (
   WORKFLOW_DECISION_REJECT,
   WorkflowService,
 )
+from backend.modules.workflow.domain.definitions import WORKFLOW_DEFINITIONS
 
 router = APIRouter(tags=['workflows'])
 
@@ -73,6 +74,38 @@ async def start_workflow(payload: StartWorkflowRequest, request: Request):
     definition_id=payload.definition_id or 'contract-approval',
   )
   return ok(_serialize(workflow), get_trace_id())
+
+
+@router.get('/definitions')
+async def list_workflow_definitions(request: Request):
+  """Return workflow routes available to the current organization.
+
+  The preview and the workflow engine must use the same route metadata.  This
+  endpoint exposes only safe configuration data; execution still goes through
+  the permission-checked ``/start`` endpoint.
+  """
+  await require_permission(request, 'contract.read')
+  return ok({
+    'items': [
+      {
+        'id': definition.definition_id,
+        'name': definition.name,
+        'steps': [
+          {
+            'name': step.name,
+            'role': step.assigned_role,
+            'order': step.order,
+            'sla_hours': step.timeout_hours,
+            'escalation_role': step.escalation_role,
+            'condition': step.condition,
+            'parallel_group_id': step.parallel_group_id,
+          }
+          for step in definition.steps
+        ],
+      }
+      for definition in WORKFLOW_DEFINITIONS.values()
+    ],
+  }, get_trace_id())
 
 
 @router.get('')

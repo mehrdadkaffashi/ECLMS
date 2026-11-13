@@ -75,3 +75,16 @@ class ContractTemplateModel(Base):
   is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
   created_by: Mapped[str] = mapped_column(String(32), nullable=False)
   created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ContractDraftModel(Base):
+  __tablename__ = 'contract_drafts'
+
+  id: Mapped[str] = mapped_column(String(32), primary_key=True)
+  organization_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+  owner_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
+  template_key: Mapped[str] = mapped_column(String(64), nullable=False)
+  payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+  version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+  created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+  updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

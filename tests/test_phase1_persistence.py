@@ -38,6 +38,20 @@ def test_contract_versioning_via_api(authed_client):
   assert items[1]['is_active'] is True
 
 
+def test_contract_edit_optimistic_locking(authed_client):
+  client, headers = authed_client
+  created = client.post('/api/v1/contracts', json={'title': 'Locked', 'reference_number': 'LOCK-1', 'counterparty': 'Beta Ltd'}, headers=headers)
+  contract_id = created.json()['data']['id']
+  initial = client.get(f'/api/v1/contracts/{contract_id}/versions', headers=headers).json()['data']['items'][0]['id']
+
+  updated = client.patch(f'/api/v1/contracts/{contract_id}', json={'title': 'First edit', 'expected_version_id': initial}, headers=headers)
+  assert updated.status_code == 200
+
+  stale = client.patch(f'/api/v1/contracts/{contract_id}', json={'title': 'Stale edit', 'expected_version_id': initial}, headers=headers)
+  assert stale.status_code == 409
+  assert stale.json()['error']['code'] == 'CONFLICT'
+
+
 def test_document_upload_via_api(authed_client, tmp_path):
   client, headers = authed_client
   created = client.post(

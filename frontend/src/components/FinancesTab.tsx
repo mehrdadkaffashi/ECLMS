@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { Plus, RefreshCw, X, CheckCircle2, AlertCircle, Download, Search } from 'lucide-react';
 import { api } from '../api';
 import { downloadAuthenticated } from '../download';
@@ -59,27 +59,26 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
 
 
 
-  const load = async (silent = false) => {
+  const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
     try {
       const data = await api<{ items: Commitment[] }>('/api/v1/finances/commitments', {}, headers);
       setCommitments(data.items || []);
-    } catch (e: any) {
-      setError(e.message || 'Failed to load commitments');
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to load commitments');
     } finally {
       setLoading(false);
     }
-  };
+  }, [headers]);
 
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, []);
+  useEffect(() => { void load(); }, [load]);
 
   const loadPayments = async (cid: string) => {
     try {
       const d = await api<{ items: Payment[] }>(`/api/v1/finances/commitments/${cid}/payments`, {}, headers);
       setPayments(prev => ({ ...prev, [cid]: d.items || [] }));
-    } catch (e: any) {
-      setError(e.message);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Failed to load payments');
     }
   };
 
@@ -102,7 +101,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
       setDescription(''); setAmount(''); setContractId('');
       setMsg('Commitment created');
       load(true);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to create commitment'); }
   };
 
   const createPayment = async (e: React.FormEvent) => {
@@ -119,7 +118,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
       setMsg('Payment scheduled');
       loadPayments(pTarget);
       load(true);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to schedule payment'); }
   };
 
   const act = async (action: string, id: string, msgText: string) => {
@@ -131,7 +130,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
       Object.keys(payments).forEach(cid => {
         if (payments[cid]?.some(p => p.id === id)) loadPayments(cid);
       });
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to update payment'); }
   };
 
   const sweep = async () => {
@@ -140,7 +139,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
       const d = await api<{ overdue: number }>('/api/v1/finances/sweep-overdue', { method: 'POST' }, headers);
       setMsg(`Marked ${d.overdue} overdue payment(s)`);
       load(true);
-    } catch (e: any) { setError(e.message); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to sweep overdue payments'); }
   };
 
   const contractTitle = (id: string) => contracts.find(c => c.id === id)?.title || id.slice(0, 8);
@@ -189,7 +188,13 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
               const ps = payments[c.id] ?? [];
               return (
               <div key={c.id} style={card()}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }} onClick={() => toggle(c.id)}>
+                <button
+                  type="button"
+                  aria-label={`Toggle commitment ${c.description}`}
+                  aria-expanded={Boolean(expanded[c.id])}
+                  style={{ display: 'flex', width: '100%', border: 0, padding: 0, background: 'transparent', textAlign: 'left', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
+                  onClick={() => toggle(c.id)}
+                >
                   <div>
                     <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.description}</div>
                     <div style={{ fontSize: '12px', color: '#64748b' }}>Contract: {contractTitle(c.contract_id)}</div>
@@ -198,7 +203,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
                     <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>{c.currency} {Number(c.amount).toLocaleString()}</div>
                     <span style={pill(c.status)}>{c.status}</span>
                   </div>
-                </div>
+                </button>
 
                 {expanded[c.id] && (
                   <div style={{ marginTop: '16px', borderTop: '1px solid #f1f5f9', paddingTop: '14px' }}>

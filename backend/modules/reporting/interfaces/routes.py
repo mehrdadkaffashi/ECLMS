@@ -22,6 +22,13 @@ from backend.modules.reporting.application.reporting_service import ReportingSer
 router = APIRouter(tags=['reporting'])
 
 
+def _safe_csv_cell(value):
+  """Prevent spreadsheet formula execution when exports are opened."""
+  if isinstance(value, str) and value[:1] in {'=', '+', '-', '@'}:
+    return "'" + value
+  return value
+
+
 def _service(request: Request) -> ReportingService:
   return request.app.state.container.get_service('reporting.service')
 
@@ -75,38 +82,38 @@ async def export_report(
   writer.writerow(['# ECLMS contract portfolio export'])
   writer.writerow(['contract_id', 'title', 'reference_number', 'counterparty', 'state', 'created_at'])
   for c in contracts:
-    writer.writerow([
+    writer.writerow([_safe_csv_cell(value) for value in (
       c.id,
       c.title,
       c.reference_number,
       c.counterparty,
       c.state,
       c.created_at.isoformat() if c.created_at else '',
-    ])
+    )])
   writer.writerow([])
 
   writer.writerow(['# Obligations'])
   writer.writerow(['obligation_id', 'contract_id', 'description', 'due_date', 'status'])
   for o in obligations:
-    writer.writerow([
+    writer.writerow([_safe_csv_cell(value) for value in (
       o.id,
       o.contract_id,
       o.description,
       o.due_date.isoformat() if o.due_date else '',
       o.status,
-    ])
+    )])
   writer.writerow([])
 
   writer.writerow(['# Payment schedule'])
   writer.writerow(['payment_id', 'commitment_id', 'amount', 'due_date', 'status'])
   for p in payments:
-    writer.writerow([
+    writer.writerow([_safe_csv_cell(value) for value in (
       p.id,
       p.commitment_id,
       p.amount,
       p.due_date.isoformat() if p.due_date else '',
       p.status,
-    ])
+    )])
 
   return Response(
     content=buf.getvalue(),

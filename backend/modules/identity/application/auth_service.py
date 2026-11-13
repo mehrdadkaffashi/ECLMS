@@ -19,7 +19,7 @@ import secrets
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
 from typing import TYPE_CHECKING
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 
 import bcrypt
 import httpx
@@ -117,19 +117,13 @@ class AuthService:
     if self._tokens is None:
       raise UnauthorizedError('Refresh tokens are not enabled')
     digest = _token_digest(refresh_token)
-    record = await self._tokens.get(digest)
+    now = datetime.now(UTC)
+    record = await self._tokens.consume(digest, now=now)
     if record is None:
-      raise UnauthorizedError('Invalid refresh token')
-    # SQLite returns tz-naive datetimes; normalize before comparing.
-    expires_at = record.expires_at
-    if expires_at.tzinfo is None:
-      expires_at = expires_at.replace(tzinfo=UTC)
-    if record.revoked_at is not None or expires_at < datetime.now(UTC):
-      raise UnauthorizedError('Refresh token expired or revoked')
+      raise UnauthorizedError('Invalid, expired, or already-used refresh token')
 
     user = await self.resolve_user_by_id(record.user_id)
-    # Rotate: revoke this token, persist a new one.
-    await self._tokens.revoke(digest)
+    # The old token was already atomically consumed above; issue the successor.
     access, new_refresh = await self._issue_tokens(user, settings)
     if self._event_bus is not None:
       await self._event_bus.publish(
@@ -246,19 +240,29 @@ class AuthService:
     document_url = f'{settings.oidc_issuer.rstrip("/")}/.well-known/openid-configuration'
     try:
       async with httpx.AsyncClient(timeout=10.0) as client:
-        resp = await client.get(document_url)
+        resp = await client.get(document_url, follow_redirects=False)
         resp.raise_for_status()
         document = resp.json()
       endpoints = {
-        'authorization_endpoint': document.get('authorization_endpoint') or fallback['authorization_endpoint'],
-        'token_endpoint': document.get('token_endpoint') or fallback['token_endpoint'],
-        'userinfo_endpoint': document.get('userinfo_endpoint') or fallback['userinfo_endpoint'],
-        'jwks_uri': document.get('jwks_uri') or fallback['jwks_uri'],
+        name: self._safe_oidc_endpoint(document.get(name), fallback[name])
+        for name in fallback
       }
     except Exception:  # noqa: BLE001 - degrade to the Keycloak layout
       endpoints = fallback
     self._oidc_endpoints = endpoints
     return endpoints
+
+  @staticmethod
+  def _safe_oidc_endpoint(value: object, fallback: str) -> str:
+    """Accept only absolute HTTP(S) discovery endpoints without credentials."""
+    if not isinstance(value, str):
+      return fallback
+    parsed = urlsplit(value)
+    if parsed.scheme not in {'http', 'https'} or not parsed.netloc:
+      return fallback
+    if parsed.username or parsed.password or '\r' in value or '\n' in value:
+      return fallback
+    return value
 
   async def oidc_authorization_url(self, state: str, nonce: str | None = None) -> str:
     """Build the OIDC authorization URL for redirecting the user to the IdP."""
@@ -307,7 +311,7 @@ class AuthService:
       'client_secret': settings.oidc_client_secret,
     }
     async with httpx.AsyncClient(timeout=10.0) as client:
-      resp = await client.post(token_url, data=data)
+      resp = await client.post(token_url, data=data, follow_redirects=False)
       resp.raise_for_status()
       tokens = resp.json()
 
@@ -356,6 +360,7 @@ class AuthService:
       resp = await client.get(
         endpoints['userinfo_endpoint'],
         headers={'Authorization': f'Bearer {access_token}'},
+        follow_redirects=False,
       )
       resp.raise_for_status()
       return resp.json()

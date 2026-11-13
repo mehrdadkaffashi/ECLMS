@@ -9,6 +9,7 @@ from sqlalchemy import func, select, update
 from backend.core.base.entity import Entity
 from backend.core.events import Event
 from backend.core.exceptions import NotFoundError
+from backend.core.security.secrets import decrypt_secret, encrypt_secret
 from infrastructure.database.models.integration import (
   EmailDeliveryModel,
   SmsDeliveryModel,
@@ -62,6 +63,24 @@ class WebhookSubscription(Entity):
 
 
 class NotificationRepository:
+  def __init__(self, webhook_encryption_key: str | None = None) -> None:
+    self._webhook_encryption_key = webhook_encryption_key
+
+  def _protect_webhook_secret(self, secret: str) -> str:
+    if not self._webhook_encryption_key:
+      return secret
+    return encrypt_secret(secret, self._webhook_encryption_key)
+
+  def _read_webhook_secret(self, secret: str) -> str:
+    return decrypt_secret(secret, self._webhook_encryption_key)
+
+  def _materialize_webhook_secret(self, model: WebhookSubscriptionModel) -> str:
+    """Read a secret and opportunistically upgrade legacy plaintext storage."""
+    secret = self._read_webhook_secret(model.secret)
+    if self._webhook_encryption_key and not model.secret.startswith('v1:'):
+      model.secret = self._protect_webhook_secret(secret)
+    return secret
+
   async def create_notification(self, notification: Notification) -> Notification:
     async with unit_of_work() as session:
       session.add(
@@ -79,7 +98,9 @@ class NotificationRepository:
       await session.flush()
     return notification
 
-  async def list_for_user(self, recipient_id: str, organization_id: str) -> list[Notification]:
+  async def list_for_user(
+    self, recipient_id: str, organization_id: str, *, limit: int = 100, offset: int = 0
+  ) -> list[Notification]:
     async with unit_of_work() as session:
       stmt = (
         select(NotificationModel)
@@ -88,6 +109,8 @@ class NotificationRepository:
           NotificationModel.organization_id == organization_id,
         )
         .order_by(NotificationModel.created_at.desc())
+        .limit(limit)
+        .offset(offset)
       )
       models = (await session.execute(stmt)).scalars().all()
       return [
@@ -147,7 +170,7 @@ class NotificationRepository:
           organization_id=sub.organization_id,
           url=sub.url,
           event_type=sub.event_type,
-          secret=sub.secret,
+          secret=self._protect_webhook_secret(sub.secret),
           is_active=sub.is_active,
           created_at=sub.created_at,
         )
@@ -164,11 +187,37 @@ class NotificationRepository:
           organization_id=m.organization_id,
           url=m.url,
           event_type=m.event_type,
-          secret=m.secret,
+          secret=self._materialize_webhook_secret(m),
           subscription_id=m.id,
         )
         for m in models
       ]
+
+  async def update_subscription(
+    self,
+    organization_id: str,
+    subscription_id: str,
+    *,
+    secret: str | None = None,
+    is_active: bool | None = None,
+  ) -> WebhookSubscription:
+    """Rotate a webhook secret or disable delivery within one organization."""
+    async with unit_of_work() as session:
+      model = await session.get(WebhookSubscriptionModel, subscription_id)
+      if model is None or model.organization_id != organization_id:
+        raise NotFoundError(f'Webhook subscription not found: {subscription_id}')
+      if secret is not None:
+        model.secret = self._protect_webhook_secret(secret)
+      if is_active is not None:
+        model.is_active = is_active
+      await session.flush()
+      return WebhookSubscription(
+        organization_id=model.organization_id,
+        url=model.url,
+        event_type=model.event_type,
+        secret=self._materialize_webhook_secret(model),
+        subscription_id=model.id,
+      )
 
   async def list_active_for_event(self, organization_id: str, event_type: str) -> list[WebhookSubscription]:
     """Active subscriptions matching an event type (exact match or wildcard '*')."""
@@ -187,7 +236,7 @@ class NotificationRepository:
           organization_id=m.organization_id,
           url=m.url,
           event_type=m.event_type,
-          secret=m.secret,
+          secret=self._materialize_webhook_secret(m),
           subscription_id=m.id,
         )
         for m in models
@@ -229,17 +278,19 @@ class NotificationRepository:
   async def delivery_summary(self, organization_id: str, subscription_id: str) -> dict:
     """Counts of successful vs failed deliveries for a subscription."""
     async with unit_of_work() as session:
-      total = 0
-      failed = 0
-      for row in (await session.execute(
-        select(WebhookDeliveryModel).where(
-          WebhookDeliveryModel.organization_id == organization_id,
-          WebhookDeliveryModel.subscription_id == subscription_id,
+      scope = (
+        WebhookDeliveryModel.organization_id == organization_id,
+        WebhookDeliveryModel.subscription_id == subscription_id,
+      )
+      total = (await session.execute(
+        select(func.count(WebhookDeliveryModel.id)).where(*scope)
+      )).scalar_one()
+      failed = (await session.execute(
+        select(func.count(WebhookDeliveryModel.id)).where(
+          *scope,
+          (WebhookDeliveryModel.status_code.is_(None)) | (WebhookDeliveryModel.status_code >= 300),
         )
-      )).scalars().all():
-        total += 1
-        if row.status_code is None or row.status_code >= 300:
-          failed += 1
+      )).scalar_one()
       return {'total': total, 'failed': failed, 'succeeded': total - failed}
 
   async def list_email_deliveries(
@@ -277,15 +328,14 @@ class NotificationRepository:
   async def email_delivery_summary(self, organization_id: str) -> dict:
     """Counts of sent vs failed email deliveries for an organization."""
     async with unit_of_work() as session:
-      total = 0
-      failed = 0
-      for row in (await session.execute(
-        select(EmailDeliveryModel).where(EmailDeliveryModel.organization_id == organization_id)
-      )).scalars().all():
-        total += 1
-        if row.status != 'sent':
-          failed += 1
-      return {'total': total, 'failed': failed, 'sent': total - failed}
+      scope = EmailDeliveryModel.organization_id == organization_id
+      total = (await session.execute(
+        select(func.count(EmailDeliveryModel.id)).where(scope)
+      )).scalar_one()
+      sent = (await session.execute(
+        select(func.count(EmailDeliveryModel.id)).where(scope, EmailDeliveryModel.status == 'sent')
+      )).scalar_one()
+      return {'total': total, 'failed': total - sent, 'sent': sent}
 
   async def list_sms_deliveries(
     self,
@@ -321,15 +371,14 @@ class NotificationRepository:
   async def sms_delivery_summary(self, organization_id: str) -> dict:
     """Counts of sent vs failed SMS deliveries for an organization."""
     async with unit_of_work() as session:
-      total = 0
-      failed = 0
-      for row in (await session.execute(
-        select(SmsDeliveryModel).where(SmsDeliveryModel.organization_id == organization_id)
-      )).scalars().all():
-        total += 1
-        if row.status != 'sent':
-          failed += 1
-      return {'total': total, 'failed': failed, 'sent': total - failed}
+      scope = SmsDeliveryModel.organization_id == organization_id
+      total = (await session.execute(
+        select(func.count(SmsDeliveryModel.id)).where(scope)
+      )).scalar_one()
+      sent = (await session.execute(
+        select(func.count(SmsDeliveryModel.id)).where(scope, SmsDeliveryModel.status == 'sent')
+      )).scalar_one()
+      return {'total': total, 'failed': total - sent, 'sent': sent}
 
 
 class NotificationService:
@@ -421,8 +470,12 @@ class NotificationService:
     notif = Notification(recipient_id, organization_id, subject, body, channel)
     return await self._repository.create_notification(notif)
 
-  async def list_notifications(self, recipient_id: str, organization_id: str) -> list[Notification]:
-    return await self._repository.list_for_user(recipient_id, organization_id)
+  async def list_notifications(
+    self, recipient_id: str, organization_id: str, *, limit: int = 100, offset: int = 0
+  ) -> list[Notification]:
+    return await self._repository.list_for_user(
+      recipient_id, organization_id, limit=limit, offset=offset
+    )
 
   async def unread_count(self, recipient_id: str, organization_id: str) -> int:
     return await self._repository.count_unread(recipient_id, organization_id)
@@ -436,6 +489,18 @@ class NotificationService:
   async def subscribe_webhook(self, organization_id: str, url: str, event_type: str, secret: str) -> WebhookSubscription:
     sub = WebhookSubscription(organization_id, url, event_type, secret)
     return await self._repository.create_subscription(sub)
+
+  async def update_webhook(
+    self,
+    organization_id: str,
+    subscription_id: str,
+    *,
+    secret: str | None = None,
+    is_active: bool | None = None,
+  ) -> WebhookSubscription:
+    return await self._repository.update_subscription(
+      organization_id, subscription_id, secret=secret, is_active=is_active,
+    )
 
   async def list_subscriptions(self, organization_id: str) -> list[WebhookSubscription]:
     return await self._repository.list_subscriptions(organization_id)

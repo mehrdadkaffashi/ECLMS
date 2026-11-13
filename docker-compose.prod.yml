@@ -9,6 +9,8 @@
 #   ECLMS_JWT_SECRET          strong secret, >= 32 chars
 #   ECLMS_CORS_ORIGINS        JSON array of allowed browser origins
 #   ECLMS_DB_PASSWORD         Postgres password
+#   ECLMS_OIDC_ISSUER         Public OIDC issuer URL
+#   ECLMS_OIDC_REDIRECT_URI    Registered OIDC callback URL
 #   ECLMS_OIDC_CLIENT_SECRET  Keycloak client secret
 #   ECLMS_KEYCLOAK_ADMIN_PASSWORD
 #
@@ -16,6 +18,10 @@
 # the `cpus`/`mem_limit` keys below are what actually apply.
 
 services:
+  migrate:
+    profiles:
+      - production
+
   api:
     profiles:
       - production
@@ -45,6 +51,10 @@ services:
       # backend/config/settings.py and disables the bootstrap admin account.
       ECLMS_ENVIRONMENT: production
       ECLMS_JWT_SECRET: ${ECLMS_JWT_SECRET:?ECLMS_JWT_SECRET is required in production}
+      ECLMS_WEBHOOK_ENCRYPTION_KEY: ${ECLMS_WEBHOOK_ENCRYPTION_KEY:?ECLMS_WEBHOOK_ENCRYPTION_KEY is required in production}
+      ECLMS_OIDC_CLIENT_SECRET: ${ECLMS_OIDC_CLIENT_SECRET:?ECLMS_OIDC_CLIENT_SECRET is required in production}
+      ECLMS_OIDC_ISSUER: ${ECLMS_OIDC_ISSUER:?ECLMS_OIDC_ISSUER is required in production}
+      ECLMS_OIDC_REDIRECT_URI: ${ECLMS_OIDC_REDIRECT_URI:?ECLMS_OIDC_REDIRECT_URI is required in production}
       ECLMS_CORS_ORIGINS: ${ECLMS_CORS_ORIGINS:?ECLMS_CORS_ORIGINS is required in production}
       ECLMS_EVENT_TRANSPORT: redis
       ECLMS_RATE_LIMIT_ENABLED: 'true'
@@ -53,6 +63,9 @@ services:
       ECLMS_SCHEDULER_LOCK_REDIS_URL: redis://redis:6379/0
       ECLMS_DATABASE_POOL_PRE_PING: 'true'
       ECLMS_DATABASE_POOL_RECYCLE: '3600'
+      # Local filesystem storage is not application-encrypted. Set this only
+      # when the host volume is independently encrypted; prefer S3 otherwise.
+      ECLMS_LOCAL_STORAGE_ENCRYPTION_CONFIRMED: ${ECLMS_LOCAL_STORAGE_ENCRYPTION_CONFIRMED:-false}
       # Optional external-platform endpoints (real ERP/accounting connectors are
       # deferred by ADR-009; when wired, the connector POST path activates
       # instead of dry-run). Empty by default, so omission keeps dry-run.
@@ -103,6 +116,9 @@ services:
   keycloak:
     profiles:
       - production
+    # Never inherit the development-only `start-dev` command from the base
+    # compose file in a production profile.
+    command: ['start', '--http-enabled=true', '--proxy-headers=xforwarded']
     # Keycloak needs a bit more memory at scale.
     cpus: 1.0
     mem_limit: 1024m
@@ -118,6 +134,10 @@ services:
     # for environments where the default JVM isn't sufficient.
     environment:
       KC_PROXY: edge
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: ${ECLMS_DB_USER:-eclms}
+      KC_DB_PASSWORD: ${ECLMS_DB_PASSWORD:?ECLMS_DB_PASSWORD is required in production}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${ECLMS_KEYCLOAK_ADMIN_PASSWORD:?ECLMS_KEYCLOAK_ADMIN_PASSWORD is required in production}
       JAVA_OPTS_APPEND: >-
         -Xms128m

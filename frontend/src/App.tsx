@@ -16,6 +16,7 @@ import LoginPage from './pages/LoginPage';
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ContractsPage = lazy(() => import('./pages/ContractsPage'));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
+const ReviewCenterPage = lazy(() => import('./pages/ReviewCenterPage'));
 const WorkflowsPage = lazy(() => import('./pages/WorkflowsPage'));
 const ObligationsPage = lazy(() => import('./pages/ObligationsPage'));
 const GuaranteesPage = lazy(() => import('./pages/GuaranteesPage'));
@@ -142,6 +143,7 @@ export default function App() {
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/contracts" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
               <Route path="/approvals" element={<RequirePermission permission="contract.read"><ApprovalsPage /></RequirePermission>} />
+              <Route path="/review-center" element={<RequirePermission permission="contract.review"><ReviewCenterPage /></RequirePermission>} />
               <Route path="/workflows" element={<RequirePermission permission="contract.read"><WorkflowsPage /></RequirePermission>} />
               <Route path="/obligations" element={<RequirePermission permission="obligation.read"><ObligationsPage /></RequirePermission>} />
               <Route path="/guarantees" element={<RequirePermission permission="contract.read"><GuaranteesPage /></RequirePermission>} />
@@ -174,6 +176,7 @@ function buildNavigation(t: ReturnType<typeof useTranslation>['t'], can: (permis
         { id: 'dashboard', label: t('nav.dashboard'), icon: LayoutDashboard },
         ...(can('contract.read') ? [{ id: 'contracts', label: t('nav.contracts'), icon: FileText }] : []),
         ...(can('contract.read') ? [{ id: 'approvals', label: t('nav.approvals'), icon: CheckCircle2 }] : []),
+        ...(can('contract.review') ? [{ id: 'review-center', label: 'Review Center', icon: ClipboardCheck }] : []),
         ...(can('contract.read') ? [{ id: 'workflows', label: t('nav.workflows'), icon: GitBranch }] : []),
       ],
     },

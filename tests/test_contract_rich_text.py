@@ -182,13 +182,20 @@ def test_non_list_input_normalizes_to_empty():
 
 def test_non_dict_entries_are_discarded():
   assert normalize_structure(['string', 7, None, {'title': 'Kept'}]) == [
-    {'id': '', 'title': 'Kept', 'body': '', 'children': [], 'notes': []}
+    {
+      'id': '', 'title': 'Kept', 'body': '', 'children': [], 'notes': [],
+      'governance': {
+        'classifications': [], 'control_mode': 'COMMENT_ONLY',
+        'review_roles': [], 'approver_roles': [],
+        'is_confidential': False, 'is_mandatory': False,
+      },
+    }
   ]
 
 
 def test_normalization_fills_every_field():
   node = normalize_structure([{'title': 'T'}])[0]
-  assert set(node) == {'id', 'title', 'body', 'children', 'notes'}
+  assert set(node) == {'id', 'title', 'body', 'children', 'notes', 'governance'}
 
 
 def test_titles_are_trimmed():

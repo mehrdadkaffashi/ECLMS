@@ -40,7 +40,7 @@ class ContractReviewService:
     if unknown:
       raise ValidationError(f'Unknown reviewer roles: {", ".join(unknown)}')
 
-    existing = await self._repository.list_assignments(contract_id)
+    existing = await self._repository.list_assignments(contract_id, organization_id=organization_id)
     active = [item for item in existing if item.status == 'OPEN']
     if active:
       raise ConflictError('Contract already has open review assignments', details={'roles': [item.reviewer_role for item in active]})
@@ -91,12 +91,21 @@ class ContractReviewService:
 
   async def list_assignments(self, contract_id, organization_id) -> list[dict]:
     await self._contracts.get_contract(contract_id, organization_id=organization_id)
-    return [self._assignment_summary(item) for item in await self._repository.list_assignments(contract_id)]
+    return [
+      self._assignment_summary(item)
+      for item in await self._repository.list_assignments(contract_id, organization_id=organization_id)
+    ]
 
   async def review_queue(self, organization_id, reviewer_role: str | None = None) -> list[dict]:
     if reviewer_role is not None and reviewer_role not in REVIEW_ROLES:
       raise ValidationError(f'Reviewer role must be one of: {", ".join(REVIEW_ROLES)}')
     return await self._repository.list_open_assignments(organization_id, reviewer_role)
+
+  async def assign(self, assignment_id: str, assignee_id: str, organization_id: str) -> bool:
+    assignment = await self._repository.get_assignment(assignment_id)
+    if assignment is None or assignment.organization_id != organization_id:
+      raise NotFoundError('Review assignment not found')
+    return await self._repository.assign(assignment_id, assignee_id)
 
   async def add_feedback(self, *, contract_id, version_id, reviewer_id, reviewer_role, kind, body, proposed_text, organization_id, assignment_id=None):
     contract = await self._contracts.get_contract(contract_id, organization_id=organization_id)
@@ -121,14 +130,14 @@ class ContractReviewService:
 
     saved = await self._repository.save(ReviewFeedback(
       contract_id, version_id, reviewer_id, reviewer_role, kind, body, proposed_text, assignment_id=assignment_id,
-    ))
+    ), organization_id=organization_id)
     if assignment is not None and assignment.status == 'OPEN':
       await self._repository.submit_assignment(assignment_id)
     return saved
 
   async def list_feedback(self, contract_id, organization_id):
     await self._contracts.get_contract(contract_id, organization_id=organization_id)
-    return await self._repository.list_for_contract(contract_id)
+    return await self._repository.list_for_contract(contract_id, organization_id=organization_id)
 
   async def decide(self, feedback_id, status, organization_id):
     """Accept or reject reviewer feedback within the caller's tenant.
@@ -138,16 +147,16 @@ class ContractReviewService:
     """
     if status not in {'ACCEPTED', 'REJECTED'}:
       raise ValidationError('Decision must be ACCEPTED or REJECTED')
-    feedback = await self._repository.get(feedback_id)
+    feedback = await self._repository.get(feedback_id, organization_id=organization_id)
     if feedback is None:
       raise NotFoundError(f'Feedback not found: {feedback_id}')
     # Raises NotFoundError when the contract belongs to another tenant.
     await self._contracts.get_contract(feedback['contract_id'], organization_id=organization_id)
-    if not await self._repository.decide(feedback_id, status):
+    if not await self._repository.decide(feedback_id, status, organization_id=organization_id):
       raise NotFoundError(f'Feedback not found: {feedback_id}')
 
   async def merge(self, *, contract_id, feedback_id, new_content, organization_id):
-    feedback = await self._repository.get(feedback_id)
+    feedback = await self._repository.get(feedback_id, organization_id=organization_id)
     if feedback is None or feedback['contract_id'] != contract_id:
       raise NotFoundError(f'Feedback not found: {feedback_id}')
     if feedback['status'] != 'OPEN':
@@ -162,7 +171,7 @@ class ContractReviewService:
       updated = await self._contracts.update_contract(
         contract_id, content=new_content, organization_id=organization_id,
       )
-      await self._repository.decide(feedback_id, 'ACCEPTED')
+      await self._repository.decide(feedback_id, 'ACCEPTED', organization_id=organization_id)
       # A new official version supersedes the reviewed one; any parallel
       # assignments still open against it are cancelled and must be re-issued.
       await self._repository.cancel_stale_open_assignments(contract_id, updated.current_version_id)

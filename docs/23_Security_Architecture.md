@@ -38,7 +38,7 @@ The system follows these principles:
 - Zero Trust Model (internal + external)
 - Full Traceability
 
-Aligned with Project Constitution principles :contentReference[oaicite:0]{index=0}
+Aligned with Project Constitution principles
 
 ---
 

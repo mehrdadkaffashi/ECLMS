@@ -35,6 +35,9 @@ jobs:
       - name: Ruff
         run: ruff check backend infrastructure shared tests
 
+      - name: Verify critical API contract
+        run: python scripts/verify_api_contract.py
+
       # Coverage is gated by [tool.coverage.report] fail_under in pyproject.toml.
       # It is a ratchet: raise it as coverage improves, never lower it.
       - name: Pytest with coverage gate
@@ -97,6 +100,12 @@ jobs:
       - name: Upgrade to head
         run: alembic upgrade head
 
+      - name: Enforce a single migration head
+        shell: bash
+        run: |
+          heads=$(alembic heads | grep -c '(head)' || true)
+          test "$heads" -eq 1
+
       - name: Downgrade one revision and re-upgrade
         run: |
           alembic downgrade -1
@@ -135,6 +144,15 @@ jobs:
 
       - name: Build (tsc -b && vite build)
         run: npm run build
+
+      - name: Unit tests
+        run: npm test -- --run
+
+      - name: Install Playwright browser
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: npm run test:e2e
 
   audit:
     name: Dependency audit
@@ -242,12 +260,11 @@ jobs:
 
       - name: Scan API image
         uses: aquasecurity/trivy-action@0.28.0
-        continue-on-error: true
         with:
           image-ref: eclms-api:ci
           severity: HIGH,CRITICAL
           ignore-unfixed: true
-          exit-code: '0'
+          exit-code: '1'
 
       - name: Validate compose files
         run: |
@@ -260,6 +277,7 @@ jobs:
           fi
           echo "production overlay correctly requires its secrets"
           ECLMS_JWT_SECRET=ci-only-secret-of-at-least-thirty-two-characters \
+          ECLMS_WEBHOOK_ENCRYPTION_KEY=9zSYH-x1XqPJ15iHISwczSZs3jdtff0dXop0UJoldto= \
           ECLMS_CORS_ORIGINS='["https://eclms.example"]' \
           ECLMS_DB_PASSWORD=ci-db-password \
           ECLMS_OIDC_CLIENT_SECRET=ci-oidc-secret \

@@ -176,27 +176,40 @@ class SqlUserRepository:
         return set()
       permissions = {permission.code for role in model.roles for permission in role.permissions}
       overrides = (await session.execute(select(UserPermissionOverrideModel).where(UserPermissionOverrideModel.user_id == user_id))).scalars().all()
+      override_ids = {override.permission_id for override in overrides}
+      permission_codes = {
+        permission.id: permission.code
+        for permission in (await session.execute(select(PermissionModel).where(PermissionModel.id.in_(override_ids)))).scalars().all()
+      }
       for override in overrides:
+        code = permission_codes.get(override.permission_id)
+        if code is None:
+          continue
         if override.enabled:
-          permissions.add(override.permission_id)
+          permissions.add(code)
         else:
-          permissions.discard(override.permission_id)
+          permissions.discard(code)
       return permissions
 
   async def user_permission_overrides(self, user_id: str) -> set[str]:
     async with unit_of_work() as session:
       rows = (await session.execute(select(UserPermissionOverrideModel).where(UserPermissionOverrideModel.user_id == user_id, UserPermissionOverrideModel.enabled.is_(True)))).scalars().all()
-      return {row.permission_id for row in rows}
+      permission_ids = {row.permission_id for row in rows}
+      permissions = (await session.execute(select(PermissionModel).where(PermissionModel.id.in_(permission_ids)))).scalars().all()
+      return {permission.code for permission in permissions}
 
   async def replace_user_permissions(self, user_id: str, permissions: dict[str, bool]) -> bool:
     async with unit_of_work() as session:
       if await session.get(UserModel, user_id) is None:
         return False
       await session.execute(UserPermissionOverrideModel.__table__.delete().where(UserPermissionOverrideModel.user_id == user_id))
-      valid = {row.id for row in (await session.execute(select(PermissionModel))).scalars().all()}
+      permission_by_code = {
+        row.code: row.id for row in (await session.execute(select(PermissionModel))).scalars().all()
+      }
       for permission, enabled in permissions.items():
-        if permission in valid:
-          session.add(UserPermissionOverrideModel(user_id=user_id, permission_id=permission, enabled=enabled))
+        permission_id = permission_by_code.get(permission)
+        if permission_id is not None:
+          session.add(UserPermissionOverrideModel(user_id=user_id, permission_id=permission_id, enabled=enabled))
       await session.flush()
       return True
 

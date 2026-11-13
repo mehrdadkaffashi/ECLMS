@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from collections import deque
 from typing import Any
 
 from backend.core.events.bus import EventBus
@@ -26,6 +27,7 @@ logger = logging.getLogger('eclms.events')
 
 DEFAULT_DRAIN_INTERVAL = 5.0
 DEFAULT_BATCH_SIZE = 100
+MAX_HANDLED_EVENT_IDS = 10_000
 
 
 class DurableEventBus(EventBus):
@@ -46,6 +48,7 @@ class DurableEventBus(EventBus):
     #: Event ids this process has already dispatched, so broker redelivery
     #: (at-least-once) cannot double-fire a handler in-process.
     self._handled: set[str] = set()
+    self._handled_order: deque[str] = deque()
 
   async def publish(self, event: Event) -> None:
     """Persist to the broker, then dispatch locally.
@@ -86,17 +89,29 @@ class DurableEventBus(EventBus):
       source_module=data['source_module'],
       payload=data.get('payload', {}),
       metadata=data.get('metadata', {}),
+      event_version=data.get('event_version', '1.0'),
       event_id=data['event_id'],
       timestamp=data.get('timestamp', ''),
     )
 
-  async def _dispatch_once(self, event: Event) -> None:
+  async def _dispatch_once(self, event: Event) -> bool:
     """Dispatch an event exactly once per process, regardless of redelivery."""
     if event.event_id in self._handled:
       logger.debug('Skipping already-handled event %s', event.event_id)
-      return
+      return True
+    # Claim the event before awaiting handlers. Recovery can run concurrently
+    # with publish, so marking only after dispatch permits duplicate delivery.
     self._handled.add(event.event_id)
-    await self._dispatch(event)
+    dispatched = await self._dispatch(event)
+    if dispatched:
+      self._handled_order.append(event.event_id)
+      while len(self._handled_order) > MAX_HANDLED_EVENT_IDS:
+        expired = self._handled_order.popleft()
+        self._handled.discard(expired)
+    else:
+      # Failed handling must remain eligible for broker redelivery.
+      self._handled.discard(event.event_id)
+    return dispatched
 
   async def _recover_loop(self) -> None:
     """Redeliver and ack messages left pending by previous workers."""
@@ -105,13 +120,17 @@ class DurableEventBus(EventBus):
         async for message_id, raw in self._broker.pending(count=self._batch_size):
           try:
             event = self._event_from_json(raw)
-            await self._dispatch_once(event)
+            dispatched = await self._dispatch_once(event)
           except Exception:
             logger.exception('Failed to process persisted event %s', message_id)
-          try:
-            await self._broker.acknowledge(message_id)
-          except Exception:
-            logger.exception('Failed to acknowledge event %s', message_id)
+            dispatched = False
+          if dispatched:
+            try:
+              await self._broker.acknowledge(message_id)
+            except Exception:
+              logger.exception('Failed to acknowledge event %s', message_id)
+          else:
+            logger.warning('Leaving persisted event %s pending after dispatch failure', message_id)
         await asyncio.sleep(self._drain_interval)
       except asyncio.CancelledError:
         raise

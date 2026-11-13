@@ -31,7 +31,7 @@ describe('OffboardingPanel', () => {
   });
 
   it('renders initial state for a tenant and loads status', async () => {
-    (api as any).mockResolvedValueOnce({
+    vi.mocked(api).mockResolvedValueOnce({
       organization_id: 'org-test-123',
       offboarding_status: null,
       legal_hold: false,
@@ -57,7 +57,7 @@ describe('OffboardingPanel', () => {
   });
 
   it('shows offboarding form and handles initiation', async () => {
-    (api as any).mockResolvedValueOnce({
+    vi.mocked(api).mockResolvedValueOnce({
       organization_id: 'org-test-123',
       offboarding_status: null,
       legal_hold: false,
@@ -70,8 +70,8 @@ describe('OffboardingPanel', () => {
       expect(screen.getByText('1 · Initiate offboarding')).toBeInTheDocument();
     });
 
-    (api as any).mockResolvedValueOnce({ success: true }); // post to offboard
-    (api as any).mockResolvedValueOnce({ organization_id: 'org-123', offboarding_status: 'pending_archive', legal_hold: false }); // refresh
+    vi.mocked(api).mockResolvedValueOnce({ success: true }); // post to offboard
+    vi.mocked(api).mockResolvedValueOnce({ organization_id: 'org-123', offboarding_status: 'pending_archive', legal_hold: false }); // refresh
 
     fireEvent.change(screen.getByPlaceholderText(/e.g. Contract ended/i), { target: { value: 'Company closed' } });
     fireEvent.click(screen.getByRole('button', { name: /Begin offboarding/i }));
@@ -88,7 +88,7 @@ describe('OffboardingPanel', () => {
   });
 
   it('shows purge and enforces legal hold', async () => {
-    (api as any).mockResolvedValueOnce({
+    vi.mocked(api).mockResolvedValueOnce({
       organization_id: 'org-456',
       offboarding_status: 'archived',
       legal_hold: true,

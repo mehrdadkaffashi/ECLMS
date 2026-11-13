@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from botocore.stub import Stubber
 
@@ -10,11 +12,20 @@ from infrastructure.storage import get_storage_provider
 from infrastructure.storage.s3 import S3StorageProvider
 
 
-@pytest.mark.anyio
+def test_local_storage_rejects_path_escape(tmp_path: Path):
+  from infrastructure.storage.local import LocalStorageProvider
+
+  provider = LocalStorageProvider(str(tmp_path))
+  assert provider._path('contracts/file.pdf').parent == (tmp_path / 'contracts').resolve()
+  with pytest.raises(StorageError, match='escapes'):
+    provider._path('../outside.bin')
+
+
+@pytest.mark.asyncio
 async def test_s3_storage_provider_roundtrip():
   provider = S3StorageProvider()
   with Stubber(provider._client) as stubber:
-    stubber.add_response('put_object', {}, {'Bucket': provider._bucket, 'Key': 'contracts/abc.pdf', 'Body': b'data', 'ContentType': 'application/pdf'})
+    stubber.add_response('put_object', {}, {'Bucket': provider._bucket, 'Key': 'contracts/abc.pdf', 'Body': b'data', 'ContentType': 'application/pdf', 'ServerSideEncryption': 'AES256'})
     stubber.add_response('head_object', {'ResponseMetadata': {}}, {'Bucket': provider._bucket, 'Key': 'contracts/abc.pdf'})
     stubber.add_response('get_object', {'Body': b'data'}, {'Bucket': provider._bucket, 'Key': 'contracts/abc.pdf'})
     stubber.add_response('delete_object', {}, {'Bucket': provider._bucket, 'Key': 'contracts/abc.pdf'})
@@ -26,7 +37,7 @@ async def test_s3_storage_provider_roundtrip():
     stubber.assert_no_pending_responses()
 
 
-@pytest.mark.anyio
+@pytest.mark.asyncio
 async def test_s3_storage_provider_missing_raises_storage_error():
   provider = S3StorageProvider()
   with Stubber(provider._client) as stubber:

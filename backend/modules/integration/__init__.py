@@ -19,7 +19,6 @@ from backend.modules.integration.application.email_service import EmailDeliveryS
 from backend.modules.integration.application.sms_service import SmsDeliveryService
 from backend.modules.integration.application.webhook_service import WebhookDeliveryService
 from backend.modules.integration.interfaces.routes import register_connector_routes
-from backend.modules.notifications.application.notification_service import NotificationRepository
 
 if TYPE_CHECKING:
   from backend.api.gateway import APIGateway
@@ -36,7 +35,9 @@ class IntegrationModule(Module):
     self._settings = container.get_service('settings')
 
   def register_services(self, container: ModuleContainer) -> None:
-    repo = NotificationRepository()
+    # Reuse the notifications module's repository so webhook delivery uses
+    # the same encryption key and connection policy as subscription APIs.
+    repo = container.get_service('notifications.repository')
     users = container.get_service('identity.users')
     settings = self._settings
     contracts = container.get_service('contracts.service')

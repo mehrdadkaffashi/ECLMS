@@ -31,7 +31,7 @@ The system is built under these principles:
 - Early validation of core systems
 - Avoid premature complexity
 
-Aligned with Enterprise First principle :contentReference[oaicite:0]{index=0}
+Aligned with Enterprise First principle
 
 ---
 

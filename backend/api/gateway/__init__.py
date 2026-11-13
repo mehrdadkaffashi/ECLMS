@@ -42,7 +42,13 @@ class APIGateway:
     async def health():
       return module.health_check()
 
-    self.mount(module.name, router)
+    canonical_prefix = module.route_prefix or module.name
+    self.mount(canonical_prefix, router)
+    # Preserve a module-name health alias when a module intentionally exposes
+    # a different public route prefix. This avoids breaking existing probes
+    # while making the declared route prefix canonical.
+    if canonical_prefix != module.name:
+      self.mount(module.name, router)
 
   def activate(self) -> None:
     """Finalize the gateway.  Mounting is eager, so this is a no-op."""

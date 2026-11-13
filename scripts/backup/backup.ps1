@@ -47,7 +47,7 @@ if (-not $PruneOnly) {
         $Port = $matches[4]
         $DbName = $matches[5]
     } else {
-        Write-Error "Could not parse ECLMS_DATABASE_URL: $DatabaseUrl"
+        Write-Error "Could not parse ECLMS_DATABASE_URL. Expected postgresql://user:password@host:port/database."
         exit 1
     }
 }
@@ -71,14 +71,6 @@ if ($PruneOnly) {
     exit 0
 }
 
-if ($PruneOnly) {
-    foreach ($ExpiredDump in $ExpiredDumps) {
-        Remove-Item -LiteralPath $ExpiredDump.FullName -Force
-    }
-    @{ retention_days = $RetentionDays; pruned_backups = @($ExpiredDumps).Count } | ConvertTo-Json -Compress
-    exit 0
-}
-
 $Timestamp = Get-Date -Format "yyyyMMdd-HHmmss"
 $DumpFile = Join-Path $OutputDir "eclms-backup-$Timestamp.dump"
 
@@ -86,6 +78,10 @@ Write-Host "Backing up database '$DbName' to '$DumpFile'..."
 
 # pg_dump with custom format (compressed, parallel-restore capable)
 $Env:PGPASSWORD = $Password
+trap {
+    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
+    throw
+}
 $ExitCode = pg_dump `
     --host $Host `
     --port $Port `
@@ -99,6 +95,7 @@ $ExitCode = pg_dump `
     2>&1
 
 if ($LASTEXITCODE -ne 0) {
+    Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
     Write-Error "pg_dump failed with exit code $LASTEXITCODE"
     exit $LASTEXITCODE
 }
@@ -106,6 +103,7 @@ if ($LASTEXITCODE -ne 0) {
 # Verify the dump
 $DumpSize = (Get-Item $DumpFile).Length / 1MB
 Write-Host "Backup complete: $DumpFile ($([math]::Round($DumpSize, 2)) MB)"
+Remove-Item Env:PGPASSWORD -ErrorAction SilentlyContinue
 
 foreach ($ExpiredDump in $ExpiredDumps) {
     Remove-Item -LiteralPath $ExpiredDump.FullName -Force

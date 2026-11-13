@@ -9,7 +9,7 @@ class ContractTemplateService:
     self._storage = storage
 
   async def upload(self, *, organization_id: str, name: str, contract_type: str, description: str | None, file_name: str, content: bytes, created_by: str) -> dict:
-    safe_name = file_name.replace('\\', '_').replace('/', '_')
+    safe_name = file_name.replace('\\', '_').replace('/', '_').replace('\x00', '')[:255] or 'contract-template.docx'
     path = f'templates/{organization_id}/{new_id()}-{safe_name}'
     await self._storage.put(path, content, content_type='application/vnd.openxmlformats-officedocument.wordprocessingml.document')
     item = await self._repository.create(organization_id=organization_id, name=name, contract_type=contract_type, description=description, storage_path=path, file_name=safe_name, created_by=created_by)

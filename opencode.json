@@ -5,5 +5,39 @@
       "*": "allow",
       "eclms-release-gate": "ask"
     }
+  },
+  "provider": {
+    "explabs": {
+      "npm": "@ai-sdk/openai-compatible",
+      "name": "Experiential Labs",
+      "options": {
+        "baseURL": "https://api.experientiallabs.ai/v1",
+        "apiKey": "{env:EXPLABS_API_KEY}"
+      },
+      "models": {
+        "deepseek-v4-flash": {
+          "name": "deepseek-v4-flash",
+          "limit": {
+            "context": 1048576,
+            "output": 384000
+          },
+          "cost": {
+            "input": 0.042448,
+            "output": 0.084896
+          }
+        },
+        "deepseek-v4.1-flash-uncensored": {
+          "name": "deepseek-v4.1-flash-uncensored",
+          "limit": {
+            "context": 1048576,
+            "output": 393216
+          },
+          "cost": {
+            "input": 0.3,
+            "output": 1.2
+          }
+        }
+      }
+    }
   }
 }

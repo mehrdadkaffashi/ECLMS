@@ -21,6 +21,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from backend.api.gateway import APIGateway
 from backend.api.middleware.distributed_rate_limit import DistributedRateLimitMiddleware
@@ -45,6 +46,65 @@ from infrastructure.database import (
 from infrastructure.messaging import RedisBroker
 
 logger = get_logger('eclms.bootstrap')
+
+
+class LLMProfilePayload(BaseModel):
+  """Validated operator-managed LLM profile input."""
+
+  model_config = ConfigDict(extra='forbid')
+
+  name: str = Field(min_length=1, max_length=100)
+  llm_api_url: str = Field(default='', max_length=2048)
+  llm_api_key: str | None = Field(default=None, max_length=4096)
+  llm_model: str = Field(default='', max_length=200)
+  llm_timeout_seconds: int = Field(default=30, ge=1, le=300)
+
+  @field_validator('llm_api_url')
+  @classmethod
+  def validate_url(cls, value: str) -> str:
+    value = value.strip()
+    if value and not value.startswith(('http://', 'https://')):
+      raise ValueError('llm_api_url must be an absolute http(s) URL')
+    return value
+
+
+class LLMTestConnectionRequest(BaseModel):
+  model_config = ConfigDict(extra='forbid')
+
+  profile_name: str | None = Field(default=None, max_length=100)
+  llm_api_url: str = Field(default='', max_length=2048)
+  llm_api_key: str = Field(default='', max_length=4096)
+  llm_model: str = Field(default='', max_length=200)
+  llm_timeout_seconds: int = Field(default=15, ge=1, le=60)
+
+  @field_validator('llm_api_url')
+  @classmethod
+  def validate_url(cls, value: str) -> str:
+    value = value.strip()
+    if value and not value.startswith(('http://', 'https://')):
+      raise ValueError('llm_api_url must be an absolute http(s) URL')
+    return value
+
+
+class LLMSettingsPatch(BaseModel):
+  model_config = ConfigDict(extra='forbid')
+
+  profiles: list[LLMProfilePayload] | None = None
+  active_llm_profile: str | None = Field(default=None, max_length=100)
+  llm_api_url: str | None = Field(default=None, max_length=2048)
+  llm_api_key: str | None = Field(default=None, max_length=4096)
+  llm_model: str | None = Field(default=None, max_length=200)
+  llm_timeout_seconds: int | None = Field(default=None, ge=1, le=300)
+
+  @field_validator('llm_api_url')
+  @classmethod
+  def validate_url(cls, value: str | None) -> str | None:
+    if value is None:
+      return None
+    value = value.strip()
+    if value and not value.startswith(('http://', 'https://')):
+      raise ValueError('llm_api_url must be an absolute http(s) URL')
+    return value
 
 
 def _mask_secret(value: str) -> str | None:
@@ -149,6 +209,13 @@ def create_app() -> FastAPI:
   async def lifespan(application: FastAPI):
     logger.info('Starting %s v%s (%s)', settings.app_name, settings.app_version, settings.environment)
     init_database()
+    runtime_settings = get_settings()
+    # Test-only SQLite runs start with an empty database.  Create the ORM
+    # schema before probing health so the probe does not prevent the schema
+    # bootstrap from running.  Deployed environments keep Alembic as the
+    # sole schema authority and leave this disabled.
+    if runtime_settings.auto_create_schema:
+      await create_schema()
     db_ok = await check_database_health()
     if db_ok:
       # Alembic is the sole schema authority in any deployed environment
@@ -157,9 +224,6 @@ def create_app() -> FastAPI:
       # migration files. Tests opt into a fast in-memory schema via
       # ECLMS_AUTO_CREATE_SCHEMA; a deployment starts after `alembic upgrade
       # head`.
-      runtime_settings = get_settings()
-      if runtime_settings.auto_create_schema:
-        await create_schema()
       await _seed_dev_admin(runtime_settings)
     logger.info('Database health: %s', 'ok' if db_ok else 'unavailable')
     if isinstance(event_bus, DurableEventBus):
@@ -171,6 +235,14 @@ def create_app() -> FastAPI:
     if isinstance(event_bus, DurableEventBus):
       await event_bus.stop()
     logger.info('Shutting down %s', settings.app_name)
+    for service_name in ('integration.webhooks', 'integration.connectors', 'integration.sms'):
+      try:
+        service = container.get_service(service_name)
+      except KeyError:
+        continue
+      close = getattr(service, 'aclose', None)
+      if close is not None:
+        await close()
     container.shutdown_all()
     await dispose_database()
 
@@ -184,6 +256,8 @@ def create_app() -> FastAPI:
       DistributedRateLimitMiddleware,
       limit=settings.rate_limit_requests,
       window_seconds=settings.rate_limit_window_seconds,
+      login_limit=settings.login_rate_limit_requests,
+      login_window_seconds=settings.login_rate_limit_window_seconds,
       redis_url=settings.rate_limit_redis_url or settings.redis_url,
       trusted_proxy=settings.trusted_proxy,
     )
@@ -192,6 +266,8 @@ def create_app() -> FastAPI:
       RateLimitMiddleware,
       limit=settings.rate_limit_requests,
       window_seconds=settings.rate_limit_window_seconds,
+      login_limit=settings.login_rate_limit_requests,
+      login_window_seconds=settings.login_rate_limit_window_seconds,
       trusted_proxy=settings.trusted_proxy,
     )
   if settings.max_request_bytes > 0:
@@ -272,7 +348,7 @@ def create_app() -> FastAPI:
     }, get_trace_id())
 
   @app.post('/api/v1/config/llm-test-connection')
-  async def test_llm_connection(request: Request, payload: dict):
+  async def test_llm_connection(request: Request, payload: LLMTestConnectionRequest):
     """Ping an LLM endpoint to verify URL/key/model before saving.
 
     Accepts either a stored ``profile_name`` (credentials resolved
@@ -289,11 +365,11 @@ def create_app() -> FastAPI:
 
     await require_permission(request, 'user.manage')
 
-    url = str(payload.get('llm_api_url') or '').strip()
-    key = str(payload.get('llm_api_key') or '')
-    model = str(payload.get('llm_model') or '').strip()
-    timeout = payload.get('llm_timeout_seconds')
-    profile_name = payload.get('profile_name')
+    url = payload.llm_api_url
+    key = payload.llm_api_key
+    model = payload.llm_model.strip()
+    timeout = payload.llm_timeout_seconds
+    profile_name = payload.profile_name
 
     if profile_name:
       stored = get_profile_credentials(settings, str(profile_name))
@@ -305,20 +381,13 @@ def create_app() -> FastAPI:
       if timeout is None:
         timeout = stored['llm_timeout_seconds']
 
-    if url and not url.startswith(('http://', 'https://')):
-      raise ValidationError('llm_api_url must be an absolute http(s) URL')
-    try:
-      timeout_value = int(timeout if timeout is not None else 15)
-    except (TypeError, ValueError) as exc:
-      raise ValidationError('llm_timeout_seconds must be an integer') from exc
-    if not 1 <= timeout_value <= 60:
-      raise ValidationError('llm_timeout_seconds must be between 1 and 60 for a connection test')
+    timeout_value = timeout
 
     result = await probe_llm_connection(api_url=url, api_key=key, model=model, timeout_seconds=timeout_value)
     return ok(result, get_trace_id())
 
   @app.patch('/api/v1/config/llm-settings')
-  async def update_llm_settings(request: Request, payload: dict):
+  async def update_llm_settings(request: Request, payload: LLMSettingsPatch):
     """Update the LLM configuration (admin only, audited).
 
     Changing ``llm_api_url`` redirects contract text to a third party, so the
@@ -336,34 +405,20 @@ def create_app() -> FastAPI:
     from backend.api.security import require_permission
     from backend.config.llm_persistence import get_active_profile, get_profiles
     from backend.core.events import Event
-    from backend.core.exceptions import ValidationError
-
     actor = await require_permission(request, 'user.manage')
     changed: list[str] = []
 
     # New-style: named LLM profiles (selectable endpoints).
-    if payload.get('profiles') is not None or payload.get('active_llm_profile') is not None:
+    if payload.profiles is not None or payload.active_llm_profile is not None:
       from backend.config.llm_persistence import save_llm_settings
 
-      profiles = payload.get('profiles')
+      profiles = [profile.model_dump() for profile in payload.profiles] if payload.profiles is not None else None
       if profiles is not None:
-        if not isinstance(profiles, list):
-          raise ValidationError('profiles must be a list of {name, llm_api_url, ...}')
         for profile in profiles:
-          if not isinstance(profile, dict) or not str(profile.get('name') or '').strip():
-            raise ValidationError('Every LLM profile requires a name')
+          profile['name'] = profile['name'].strip()
           url = str(profile.get('llm_api_url') or '').strip()
-          if url and not url.startswith(('http://', 'https://')):
-            raise ValidationError(f'Profile "{profile.get("name")}" llm_api_url must be an absolute http(s) URL')
-          if profile.get('llm_timeout_seconds') is not None:
-            try:
-              timeout = int(profile['llm_timeout_seconds'])
-            except (TypeError, ValueError) as exc:
-              raise ValidationError('llm_timeout_seconds must be an integer') from exc
-            if not 1 <= timeout <= 300:
-              raise ValidationError('llm_timeout_seconds must be between 1 and 300')
-            profile['llm_timeout_seconds'] = timeout
-      active = payload.get('active_llm_profile')
+          profile['llm_api_url'] = url
+      active = payload.active_llm_profile
       save_llm_settings(settings, profiles=profiles, active_profile=active)
       changed = ['llm_profiles'] if profiles is not None else []
       if active:
@@ -371,25 +426,18 @@ def create_app() -> FastAPI:
       settings.ai_review_provider = 'llm'
     else:
       # Legacy flat-style update.
-      if payload.get('llm_api_url') is not None:
-        url = str(payload['llm_api_url']).strip()
-        if url and not url.startswith(('http://', 'https://')):
-          raise ValidationError('llm_api_url must be an absolute http(s) URL')
+      if payload.llm_api_url is not None:
+        url = payload.llm_api_url
         settings.llm_api_url = url
         changed.append('llm_api_url')
-      if payload.get('llm_api_key') is not None:
-        settings.llm_api_key = str(payload['llm_api_key'])
+      if payload.llm_api_key is not None:
+        settings.llm_api_key = payload.llm_api_key
         changed.append('llm_api_key')
-      if payload.get('llm_model') is not None:
-        settings.llm_model = str(payload['llm_model'])
+      if payload.llm_model is not None:
+        settings.llm_model = payload.llm_model
         changed.append('llm_model')
-      if payload.get('llm_timeout_seconds') is not None:
-        try:
-          timeout = int(payload['llm_timeout_seconds'])
-        except (TypeError, ValueError) as exc:
-          raise ValidationError('llm_timeout_seconds must be an integer') from exc
-        if not 1 <= timeout <= 300:
-          raise ValidationError('llm_timeout_seconds must be between 1 and 300')
+      if payload.llm_timeout_seconds is not None:
+        timeout = payload.llm_timeout_seconds
         settings.llm_timeout_seconds = timeout
         changed.append('llm_timeout_seconds')
       if changed:

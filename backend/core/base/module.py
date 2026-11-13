@@ -30,6 +30,10 @@ class Module(ABC):
   """
 
   name: str = ''
+  #: Public API segment. Defaults to the module name; modules may declare a
+  #: plural or compatibility segment explicitly rather than duplicating it in
+  #: route registration and health wiring.
+  route_prefix: str | None = None
   version: str = '0.1.0'
   dependencies: tuple[str, ...] = ()
 

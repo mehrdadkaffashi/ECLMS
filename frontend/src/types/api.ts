@@ -285,6 +285,10 @@ export interface TemplateField {
   key: string;
   label: string;
   required?: boolean;
+  visible_when?: Record<string, string>;
+  field_type?: 'text' | 'number' | 'date' | 'select' | 'textarea';
+  help_text?: string;
+  placeholder?: string;
 }
 
 export interface ContractTemplate {

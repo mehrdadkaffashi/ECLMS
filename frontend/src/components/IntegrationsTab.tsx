@@ -1,44 +1,46 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, ExternalLink, RefreshCw, RotateCw, XCircle } from 'lucide-react';
 import { api } from '../api';
 
 interface Props { headers: Record<string, string>; }
+interface Connector { id: string; display_name: string; configured: boolean; endpoint?: string | null; }
+interface SyncRecord { id: string; connector_id: string; status: string; executed_at?: string | null; detail?: { dry_run?: boolean; status_code?: number } | null; }
+interface SyncResult { dry_run?: boolean; preview?: Record<string, unknown>; [key: string]: unknown; }
 
 const box: React.CSSProperties = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: '10px', padding: '20px', marginBottom: '18px' };
 const button: React.CSSProperties = { background: '#7c3aed', color: '#fff', border: 'none', borderRadius: '6px', padding: '8px 12px', fontWeight: 600, cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '12px' };
 const badge = (ok: boolean) => ({ background: ok ? '#dcfce7' : '#fef3c7', color: ok ? '#166534' : '#92400e', borderRadius: '12px', padding: '3px 9px', fontSize: '11px', fontWeight: 700 });
 
 export default function IntegrationsTab({ headers }: Props) {
-  const [connectors, setConnectors] = useState<any[]>([]);
-  const [syncs, setSyncs] = useState<any[]>([]);
+  const [connectors, setConnectors] = useState<Connector[]>([]);
+  const [syncs, setSyncs] = useState<SyncRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [syncing, setSyncing] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
-  const [lastSync, setLastSync] = useState<any>(null);
+  const [lastSync, setLastSync] = useState<SyncResult | null>(null);
 
 
 
-  const load = async () => {
+  const load = useCallback(async () => {
     setLoading(true); setError('');
     try {
-      const [registry, history] = await Promise.all([api<{ items: any[] }>('/api/v1/integration/connectors', {}, headers), api<{ items: any[] }>('/api/v1/integration/connectors/syncs?limit=25', {}, headers)]);
+      const [registry, history] = await Promise.all([api<{ items: Connector[] }>('/api/v1/integration/connectors', {}, headers), api<{ items: SyncRecord[] }>('/api/v1/integration/connectors/syncs?limit=25', {}, headers)]);
       setConnectors(registry.items || []); setSyncs(history.items || []);
-    } catch (e: any) { setError(e.message || 'Could not load integrations'); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Could not load integrations'); }
     finally { setLoading(false); }
-  };
+  }, [headers]);
 
-  // oxlint-disable-next-line react-hooks/exhaustive-deps
-  useEffect(() => { load(); }, []);
+  useEffect(() => { void load(); }, [load]);
 
   const sync = async (id: string) => {
     setSyncing(id); setError(''); setMessage('');
     try {
-      const data = await api<Record<string, any>>(`/api/v1/integration/connectors/${id}/sync`, { method: 'POST' }, headers);
+      const data = await api<SyncResult>(`/api/v1/integration/connectors/${id}/sync`, { method: 'POST' }, headers);
       setLastSync(data);
       setMessage(data.dry_run ? `${id} completed as a dry run. Configure an endpoint to transmit data.` : `${id} sync completed.`);
       await load();
-    } catch (e: any) { setError(e.message || 'Sync failed'); }
+    } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Sync failed'); }
     finally { setSyncing(null); }
   };
 

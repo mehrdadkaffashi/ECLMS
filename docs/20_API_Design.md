@@ -36,7 +36,7 @@ The system follows:
 - Fully auditable operations
 
 Aligned with:
-API First principle :contentReference[oaicite:0]{index=0}
+API First principle
 
 ---
 
@@ -152,8 +152,8 @@ GET /api/v1/contracts/{id}
 ### Update Contract
 PATCH /api/v1/contracts/{id}
 
-### Submit Contract for Workflow
-POST /api/v1/contracts/{id}/submit
+### Transition Contract State
+POST /api/v1/contracts/{id}/transition
 
 ### Get Contract Versions
 GET /api/v1/contracts/{id}/versions
@@ -171,12 +171,23 @@ POST /api/v1/workflows/{id}/transition
 ### Get Workflow History
 GET /api/v1/workflows/{id}/history
 
+Workflow decisions use the transition payload and permission boundary defined by
+the implementation; there is no separate `/submit` endpoint.
+
 ---
 
 ## 7.3 Document API
 
 ### Upload Document
 POST /api/v1/documents/upload
+
+## 7.4 Audit API
+
+GET /api/v1/audit
+
+GET /api/v1/audit/export.csv
+
+GET /api/v1/audit/integrity
 
 ### Get Document
 GET /api/v1/documents/{id}
@@ -230,7 +241,7 @@ They are assigned via roles.
 
 ## 9.1 Contract Reports
 
-GET /api/v1/reports/contracts
+GET /api/v1/reporting/overview
 
 Filters:
 - date range
@@ -241,13 +252,13 @@ Filters:
 
 ## 9.2 Financial Reports
 
-GET /api/v1/reports/financial
+GET /api/v1/reporting/trends
 
 ---
 
 ## 9.3 Workflow Analytics
 
-GET /api/v1/reports/workflows
+GET /api/v1/reporting/export.csv
 
 ---
 

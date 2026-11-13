@@ -30,6 +30,8 @@ from backend.modules.workflow.domain.definitions import (
 from backend.modules.workflow.domain.workflow import (
   STEP_STATUS_DELEGATED,
   STEP_STATUS_ESCALATED,
+  WORKFLOW_DECISION_APPROVE,
+  WORKFLOW_DECISION_REJECT,
   WorkflowInstance,
   WorkflowStep,
 )
@@ -49,11 +51,6 @@ from shared.constants import (
   CONTRACT_STATE_SUBMITTED,
   CONTRACT_STATE_UNDER_REVIEW,
 )
-
-WORKFLOW_DECISION_APPROVE = 'APPROVE'
-WORKFLOW_DECISION_REJECT = 'REJECT'
-WORKFLOW_DECISION_ESCALATE = 'ESCALATE'
-WORKFLOW_DECISION_DELEGATE = 'DELEGATE'
 
 # Actor used by the scheduled escalation sweep.
 SYSTEM_ACTOR_ID = 'system'

@@ -41,6 +41,7 @@ export default class ErrorBoundary extends Component<Props, State> {
           <p style={{ margin: '0 0 12px', fontSize: '13px', color: '#64748b' }}>
             An unexpected error occurred. Please retry or contact your administrator.
           </p>
+          <div style={{ display: 'flex', gap: '8px' }}>
           <button
             onClick={() => this.setState({ hasError: false, error: null })}
             style={{
@@ -56,6 +57,13 @@ export default class ErrorBoundary extends Component<Props, State> {
           >
             Try again
           </button>
+          <button
+            onClick={() => { window.location.assign('/contracts'); }}
+            style={{ background: '#fff', color: '#4338ca', border: '1px solid #c7d2fe', borderRadius: '6px', padding: '7px 14px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}
+          >
+            Back to Contracts
+          </button>
+          </div>
         </div>
       );
     }

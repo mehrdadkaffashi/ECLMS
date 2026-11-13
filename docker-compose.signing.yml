@@ -1,0 +1,53 @@
+services:
+  signing-db:
+    image: postgres:16-alpine
+    container_name: eclms-signing-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: documenso
+      POSTGRES_PASSWORD: documenso-dev-only
+      POSTGRES_DB: documenso
+    volumes:
+      - eclms-signing-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U documenso -d documenso']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  signing:
+    image: documenso/documenso:latest
+    container_name: eclms-documenso
+    restart: unless-stopped
+    ports:
+      - '3002:3000'
+    depends_on:
+      signing-db:
+        condition: service_healthy
+    environment:
+      NEXT_PUBLIC_WEBAPP_URL: http://localhost:3002
+      NEXT_PRIVATE_INTERNAL_WEBAPP_URL: http://signing:3000
+      NEXTAUTH_URL: http://localhost:3002
+      NEXTAUTH_SECRET: eclms-local-signing-secret-change-before-production
+      NEXT_PRIVATE_ENCRYPTION_KEY: eclms-local-encryption-key-change-before-production-32
+      NEXT_PRIVATE_ENCRYPTION_SECONDARY_KEY: eclms-local-secondary-key-change-before-production-32
+      DOCUMENSO_DISABLE_TELEMETRY: 'true'
+      NEXT_PRIVATE_DATABASE_URL: postgresql://documenso:documenso-dev-only@signing-db:5432/documenso
+      NEXT_PRIVATE_DIRECT_DATABASE_URL: postgresql://documenso:documenso-dev-only@signing-db:5432/documenso
+      NEXT_PRIVATE_SMTP_FROM_ADDRESS: signing@localhost
+      NEXT_PRIVATE_SMTP_FROM_NAME: ECLMS Signing
+      NEXT_PRIVATE_SMTP_HOST: mailpit
+      NEXT_PRIVATE_SMTP_PORT: 1025
+    volumes:
+      - eclms-signing-certificates:/opt/documenso/certificates
+
+  mailpit:
+    image: axllent/mailpit:latest
+    container_name: eclms-signing-mailpit
+    restart: unless-stopped
+    ports:
+      - '8025:8025'
+
+volumes:
+  eclms-signing-pgdata:
+  eclms-signing-certificates:

@@ -8,13 +8,26 @@ export function sanitizeRichHtml(value: string): string {
   const html = initialRichHtml(value);
   if (typeof DOMParser === 'undefined') return html;
   const doc = new DOMParser().parseFromString(html, 'text/html');
-  doc.querySelectorAll('script,style,iframe,object,embed,form').forEach(node => node.remove());
+  const allowedTags = new Set(['P', 'BR', 'STRONG', 'B', 'EM', 'I', 'U', 'UL', 'OL', 'LI', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TH', 'TD', 'IMG', 'H1', 'H2', 'H3', 'DIV', 'SPAN']);
+  const allowedAttrs = new Set(['alt', 'title', 'colspan', 'rowspan', 'dir']);
   doc.querySelectorAll('*').forEach(node => {
+    // DOMParser creates a complete document. Never replace its root elements;
+    // browsers reject replacing <html> with "Only one element on document allowed".
+    if (node === doc.documentElement || node === doc.body) return;
+    if (!allowedTags.has(node.tagName)) {
+      const parent = node.parentNode;
+      if (!parent) return;
+      while (node.firstChild) parent.insertBefore(node.firstChild, node);
+      parent.removeChild(node);
+      return;
+    }
     [...node.attributes].forEach(attribute => {
-      if (attribute.name.toLowerCase().startsWith('on')) node.removeAttribute(attribute.name);
-      if (attribute.name.toLowerCase() === 'href' && !attribute.value.startsWith('#')) node.removeAttribute(attribute.name);
-      if (attribute.name.toLowerCase() === 'src' && !attribute.value.startsWith('data:image/')) node.removeAttribute(attribute.name);
+      const name = attribute.name.toLowerCase();
+      const value = attribute.value.trim();
+      const safeImage = node.tagName === 'IMG' && name === 'src' && /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(value) && value.length <= 2_800_000;
+      if (!allowedAttrs.has(name) && !safeImage) node.removeAttribute(attribute.name);
     });
   });
+  doc.querySelectorAll('script,style,iframe,object,embed,form,svg,math,template').forEach(node => node.remove());
   return doc.body.innerHTML;
 }
