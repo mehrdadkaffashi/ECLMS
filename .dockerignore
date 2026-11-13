@@ -19,6 +19,12 @@ frontend/
 frontend/node_modules/
 frontend/dist/
 test-data/
+tmp/
+deploy/tls/
+*.key
+*.dump
+*.pdf
+hello.py
 docs/
 *.db
 *.sqlite
