@@ -31,7 +31,7 @@ dependencies = [
   # letterhead bands out of an uploaded Word template. It previously resolved
   # only as a transitive dependency of reportlab, so a resolver change would
   # have broken PDF export.
-  "pillow==12.3.0",
+  "pillow==13.0.0",
 ]
 
 [project.optional-dependencies]
