@@ -1,7 +1,7 @@
 # ECLMS API image (modular monolith, Python 3.11).
 # Multi-stage build for minimal attack surface.
 
-FROM python:3.11.9-slim AS builder
+FROM python:3.15.0-slim AS builder
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -22,7 +22,7 @@ COPY . .
 RUN python -m venv /venv \
     && /venv/bin/pip install --no-cache-dir -e .
 
-FROM python:3.11.9-slim AS runtime
+FROM python:3.15.0-slim AS runtime
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
