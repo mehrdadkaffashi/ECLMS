@@ -28,6 +28,6 @@ class WebhookSubscriptionModel(Base):
   organization_id: Mapped[str] = mapped_column(String(32), index=True, nullable=False)
   url: Mapped[str] = mapped_column(String(500), nullable=False)
   event_type: Mapped[str] = mapped_column(String(100), nullable=False)  # e.g. 'contract.state_changed', '*'
-  secret: Mapped[str] = mapped_column(String(100), nullable=False)
+  secret: Mapped[str] = mapped_column(String(300), nullable=False)
   is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
   created_at = mapped_column(DateTime(timezone=True), nullable=False)
