@@ -225,7 +225,7 @@ be lost or double-applied.
   complete OIDC (`state`, `nonce`, `id_token` verification, discovery) **done 9.2**,
   audit the identity module **done 9.3**, real TLS + CSP + distributed rate
   limiting **done 9.4**, route/method labels on metrics **done 9.5 (partial)**,
-  OpenTelemetry still open, `/live` + `/ready` split **done 9.5**,
+  OpenTelemetry **done 9.5 (opt-in OTLP HTTP tracing)**, `/live` + `/ready` split **done 9.5**,
   backup/restore as code **done 9.6**, container hardening **done 9.7**,
   performance pass **done 9.8**, pinned dependencies **done 9.9**.
 - **Phase 10 — Frontend rebuild.** `strict` on, OpenAPI-generated types, one

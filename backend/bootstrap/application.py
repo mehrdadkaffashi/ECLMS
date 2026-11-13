@@ -35,6 +35,7 @@ from backend.bootstrap.scheduler import start_scheduler
 from backend.config import get_settings
 from backend.core.events import DurableEventBus, EventBus
 from backend.core.logging import configure_logging, get_logger
+from backend.core.observability import configure_tracing
 from backend.modules.registry import get_modules
 from infrastructure.database import (
   check_database_health,
@@ -248,6 +249,7 @@ def create_app() -> FastAPI:
 
   # 4. API layer initialization
   app = FastAPI(title=settings.app_name, version=settings.app_version, lifespan=lifespan)
+  configure_tracing(app, settings)
   app.add_middleware(MetricsMiddleware)
   app.add_middleware(TraceContextMiddleware)
   app.add_middleware(SecurityHeadersMiddleware, trusted_proxy=settings.trusted_proxy)

@@ -47,6 +47,12 @@ class Settings(BaseSettings):
   log_level: str = 'INFO'
   json_logs: bool = True
 
+  # OpenTelemetry tracing. Disabled until an operator explicitly enables it.
+  otel_enabled: bool = False
+  otel_service_name: str = Field(default='eclms-api', min_length=1, max_length=200)
+  otel_exporter_endpoint: str = ''
+  otel_sample_rate: float = Field(default=1.0, ge=0.0, le=1.0)
+
   # Security
   jwt_secret: str = Field(default=DEV_SECRET_MARKER, repr=False)
   jwt_algorithm: str = 'HS256'
@@ -219,7 +225,7 @@ class Settings(BaseSettings):
       raise ValueError('ECLMS_S3_SERVER_SIDE_ENCRYPTION must be AES256 or aws:kms')
     if self.s3_server_side_encryption == 'aws:kms' and not self.s3_kms_key_id:
       raise ValueError('ECLMS_S3_KMS_KEY_ID is required when S3 KMS encryption is enabled')
-    for name in ('erp_endpoint', 'accounting_endpoint', 'sms_http_url', 'documenso_base_url', 'llm_api_url'):
+    for name in ('erp_endpoint', 'accounting_endpoint', 'sms_http_url', 'documenso_base_url', 'llm_api_url', 'otel_exporter_endpoint'):
       value = getattr(self, name, '') or ''
       if value:
         parsed = urlsplit(value)

@@ -73,6 +73,10 @@ values; the committed `.env.example` documents the keys.
 | `ECLMS_ENVIRONMENT` | `development` | Runtime environment label |
 | `ECLMS_LOG_LEVEL` | `INFO` | Log verbosity |
 | `ECLMS_JSON_LOGS` | `true` | Structured JSON log output |
+| `ECLMS_OTEL_ENABLED` | `false` | Enable OpenTelemetry HTTP tracing; disabled unless explicitly configured |
+| `ECLMS_OTEL_SERVICE_NAME` | `eclms-api` | Service name attached to spans |
+| `ECLMS_OTEL_EXPORTER_ENDPOINT` | empty | OTLP HTTP trace endpoint, for example `http://collector:4318/v1/traces`; empty uses the local console exporter |
+| `ECLMS_OTEL_SAMPLE_RATE` | `1.0` | Trace sampling ratio from `0.0` to `1.0` |
 | `ECLMS_JWT_SECRET` | dev-only value (must rotate) | Token signing secret |
 | `ECLMS_ACCESS_TOKEN_EXPIRE_MINUTES` | `15` | Access-token lifetime |
 | `ECLMS_REFRESH_TOKEN_EXPIRE_DAYS` | `14` | Refresh-token lifetime |
@@ -106,6 +110,15 @@ values; the committed `.env.example` documents the keys.
 **Security:** secrets must never be committed.  In development the JWT secret
 is an explicit insecure default; production must supply a strong secret
 (secret store or environment injection).
+
+### Observability
+
+The API exposes Prometheus-compatible metrics at `/metrics` and health probes at
+`/live`, `/ready`, and `/health`. OpenTelemetry tracing is opt-in. Set
+`ECLMS_OTEL_ENABLED=true` only when the deployment has a collector or when a
+local operator intentionally wants console spans. The exporter endpoint must
+be injected as deployment configuration; contract content and credentials are
+never added as application span attributes.
 
 `ECLMS_ENVIRONMENT=production` (or `staging`) activates the settings validator,
 which refuses to start when the JWT secret is missing, is the dev marker, or is

@@ -27,6 +27,10 @@ dependencies = [
   "boto3==1.43.65",
   "python-docx==1.2.0",
   "reportlab==5.0.1",
+  "opentelemetry-api>=1.30,<2",
+  "opentelemetry-sdk>=1.30,<2",
+  "opentelemetry-instrumentation-fastapi>=0.50b0,<1",
+  "opentelemetry-exporter-otlp-proto-http>=1.30,<2",
   # Imported directly by contracts/application/export_service.py to crop the
   # letterhead bands out of an uploaded Word template. It previously resolved
   # only as a transitive dependency of reportlab, so a resolver change would
