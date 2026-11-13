@@ -89,6 +89,6 @@ export default function RichTextEditor({ value, onChange, placeholder, minHeight
         <button type="button" onClick={() => setTablePickerOpen(false)} style={button}>Cancel</button>
       </div>
     )}
-    <div ref={editor} contentEditable suppressContentEditableWarning role="textbox" aria-label={placeholder || 'Rich contract text'} onInput={() => onChange(editor.current?.innerHTML || '')} data-placeholder={placeholder || 'Write contract text…'} style={{ minHeight, padding: 10, outline: 'none', fontSize: 13, lineHeight: 1.55, direction: 'ltr' }} />
+    <div ref={editor} contentEditable suppressContentEditableWarning aria-label={placeholder || 'Rich contract text'} aria-multiline="true" onInput={() => onChange(editor.current?.innerHTML || '')} data-placeholder={placeholder || 'Write contract text…'} style={{ minHeight, padding: 10, outline: 'none', fontSize: 13, lineHeight: 1.55, direction: 'ltr' }} />
   </div>;
 }
