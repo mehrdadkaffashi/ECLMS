@@ -1,7 +1,6 @@
 """Focused tests for Redis broker safety and import behavior."""
 
-from infrastructure.messaging.redis_broker import _redact_url
-from infrastructure.messaging.redis_broker import RedisBroker
+from infrastructure.messaging.redis_broker import RedisBroker, _redact_url
 
 
 def test_redis_log_url_redacts_credentials():

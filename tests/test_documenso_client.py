@@ -1,11 +1,10 @@
 import pytest
 
-from backend.modules.contracts.interfaces.routes import _valid_signature
-
 from backend.modules.contracts.application.documenso_client import (
   DocumensoClient,
   DocumensoNotConfigured,
 )
+from backend.modules.contracts.interfaces.routes import _valid_signature
 
 
 def test_documenso_client_rejects_unsafe_configuration():
