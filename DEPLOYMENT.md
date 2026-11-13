@@ -328,6 +328,18 @@ PostgreSQL while content lives on disk.
 - **Recovery order:** restore database → restore files → apply remaining
   migrations → start application → verify `/health` reports database `ok`.
 
+Run a local, non-production restore drill after creating a dump:
+
+```
+.\scripts\backup\drill.ps1 -DumpFile .\var\backups\eclms-backup-<timestamp>.dump
+```
+
+The drill restores into a timestamped scratch database, verifies the Alembic
+revision and public table count, then removes the scratch database. Use
+`-KeepDatabase` only when investigating a failed drill. This validates the
+backup artifact locally; production RTO/RPO evidence still requires a real
+deployment and an operator-owned restore schedule.
+
 The conceptual `architecture/deployment/06_Backup_Strategy.md` defines the
 retention and verification policy targets.
 
