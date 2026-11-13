@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from backend.core.events import Event
-from backend.core.exceptions import NotFoundError, ValidationError
+from backend.core.exceptions import ConflictError, NotFoundError, ValidationError
 from backend.core.utils import utc_now
 from backend.modules.contracts.domain.contract import Contract
 from backend.modules.contracts.domain.template import get_template, prepare_from_template
@@ -122,6 +122,85 @@ class ContractService:
       await self._repository.save(contract)
     return contract
 
+  async def create_renewal(self, contract_id: str, *, organization_id: str, owner_id: str) -> Contract:
+    """Create a new draft from the latest version without mutating the original."""
+    source = await self._require_scoped(contract_id, organization_id)
+    versions = await self.list_versions(contract_id, organization_id=organization_id)
+    active = next((item for item in versions if item.get('is_active')), None) or {}
+    renewal = await self.create_contract(
+      title=f'{source.title} — Renewal',
+      reference_number=f'{source.reference_number}-R1',
+      counterparty=source.counterparty,
+      organization_id=organization_id,
+      owner_id=owner_id,
+      tags=[*source.tags, f'renewal-of:{source.id}'],
+      content=active.get('content'),
+      structure=active.get('structure'),
+    )
+    renewal.template_key = source.template_key
+    renewal.template_fields = dict(source.template_fields)
+    await self._repository.save(renewal)
+    return renewal
+
+  async def prepare_signature_package(self, contract_id: str, *, organization_id: str, actor_id: str, signers: list[dict]) -> dict:
+    contract = await self._require_scoped(contract_id, organization_id)
+    versions = await self.list_versions(contract_id, organization_id=organization_id)
+    active = next((item for item in versions if item.get('is_active')), None)
+    if active is None:
+      raise ValidationError('The contract has no active version to sign')
+    package = {
+      'package_id': f'{contract.id}:{active["id"]}',
+      'contract_id': contract.id,
+      'version_id': active['id'],
+      'version_number': active['version_number'],
+      'status': 'READY_FOR_SIGNATURE',
+      'signers': signers,
+      'updated_by': actor_id,
+      'updated_at': utc_now().isoformat(),
+    }
+    contract.template_fields = {**contract.template_fields, 'signature_package': package}
+    await self._repository.save(contract)
+    return package
+
+  async def get_signature_package(self, contract_id: str, *, organization_id: str) -> dict | None:
+    contract = await self._require_scoped(contract_id, organization_id)
+    return contract.template_fields.get('signature_package')
+
+  async def update_signature_status(self, contract_id: str, *, organization_id: str, actor_id: str, status: str) -> dict:
+    allowed = {'READY_FOR_SIGNATURE', 'SENT', 'VIEWED', 'SIGNED', 'DECLINED', 'VOIDED'}
+    if status not in allowed:
+      raise ValidationError('Unsupported signature status')
+    contract = await self._require_scoped(contract_id, organization_id)
+    package = contract.template_fields.get('signature_package')
+    if not package:
+      raise NotFoundError('No signature package exists for this contract')
+    package = {**package, 'status': status, 'updated_by': actor_id, 'updated_at': utc_now().isoformat()}
+    contract.template_fields = {**contract.template_fields, 'signature_package': package}
+    await self._repository.save(contract)
+    return package
+
+  async def update_signature_callback(self, contract_id: str, *, organization_id: str, actor_id: str, status: str, provider: str, provider_envelope_id: str) -> dict:
+    package = await self.update_signature_status(contract_id, organization_id=organization_id, actor_id=actor_id, status=status)
+    contract = await self._require_scoped(contract_id, organization_id)
+    package = {**package, 'provider': provider, 'provider_envelope_id': provider_envelope_id}
+    contract.template_fields = {**contract.template_fields, 'signature_package': package}
+    await self._repository.save(contract)
+    return package
+
+  async def update_external_signature_callback(self, contract_id: str, *, actor_id: str, status: str, provider: str, provider_envelope_id: str) -> dict:
+    """Update a provider callback after the transport has authenticated it."""
+    contract = await self._repository.get_by_id(contract_id)
+    if contract is None:
+      raise NotFoundError(f'Contract not found: {contract_id}')
+    return await self.update_signature_callback(
+      contract_id,
+      organization_id=contract.organization_id,
+      actor_id=actor_id,
+      status=status,
+      provider=provider,
+      provider_envelope_id=provider_envelope_id,
+    )
+
   async def update_contract(
     self,
     contract_id: str,
@@ -136,6 +215,7 @@ class ContractService:
     ai_metadata: dict | None = None,
     event_type: str = 'contract.updated',
     actor_id: str | None = None,
+    expected_version_id: str | None = None,
   ) -> Contract:
     """Update mutable fields and snapshot a new immutable version.
 
@@ -144,6 +224,8 @@ class ContractService:
     audit event truthful about who did what.
     """
     contract = await self._require_scoped(contract_id, organization_id)
+    if expected_version_id is not None and contract.current_version_id != expected_version_id:
+      raise ConflictError('Contract changed since you opened it. Reload before saving.', details={'current_version_id': contract.current_version_id, 'expected_version_id': expected_version_id})
     if title is not None:
       contract.title = title
     if reference_number is not None:
@@ -195,11 +277,18 @@ class ContractService:
   async def get_contract(self, contract_id: str, *, organization_id: str) -> Contract:
     return await self._require_scoped(contract_id, organization_id)
 
-  async def list_contracts(self, *, organization_id: str, limit: int = 100, offset: int = 0) -> list[Contract]:
-    return await self._repository.list_all(organization_id=organization_id, limit=limit, offset=offset)
+  async def list_contracts(self, *, organization_id: str, user_id: str | None = None, is_admin: bool = False, limit: int = 100, offset: int = 0) -> list[Contract]:
+    if user_id is None:
+      return await self._repository.list_all(organization_id=organization_id, limit=limit, offset=offset)
+    return await self._repository.list_visible(organization_id=organization_id, user_id=user_id, is_admin=is_admin, limit=limit, offset=offset)
 
-  async def count_contracts(self, *, organization_id: str) -> int:
-    return await self._repository.count(organization_id=organization_id)
+  async def count_contracts(self, *, organization_id: str, user_id: str | None = None, is_admin: bool = False) -> int:
+    if user_id is None:
+      return await self._repository.count(organization_id=organization_id)
+    return await self._repository.count_visible(organization_id=organization_id, user_id=user_id, is_admin=is_admin)
+
+  async def can_read(self, contract_id: str, *, organization_id: str, user_id: str, is_admin: bool) -> bool:
+    return await self._repository.visible_to(contract_id=contract_id, organization_id=organization_id, user_id=user_id, is_admin=is_admin)
 
   async def list_versions(self, contract_id: str, *, organization_id: str) -> list[dict]:
     await self._require_scoped(contract_id, organization_id)

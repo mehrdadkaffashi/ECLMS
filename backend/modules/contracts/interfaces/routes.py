@@ -14,7 +14,13 @@ Authorization is enforced by the shared RBAC guards.
 from __future__ import annotations
 
 import asyncio
-from datetime import date
+import hashlib
+import hmac
+import logging
+from datetime import date, datetime
+from io import BytesIO
+from pathlib import PurePath
+from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, Request, UploadFile
 from fastapi.responses import Response
@@ -23,12 +29,30 @@ from pydantic import BaseModel, Field
 from backend.api.middleware.context import get_trace_id
 from backend.api.responses import err, ok
 from backend.api.security import require_abac, require_permission
+from backend.config import get_settings
+from backend.core.events import Event
+from backend.core.exceptions import ExternalServiceError, UnauthorizedError
+from backend.core.utils import new_id
 from backend.modules.contracts.application.contract_service import ContractService
+from backend.modules.contracts.application.documenso_client import (
+  DocumensoClient,
+  DocumensoDeliveryError,
+  DocumensoNotConfigured,
+)
 from backend.modules.contracts.application.export_service import build_docx, build_pdf
 from backend.modules.contracts.domain.structure import normalize_structure, numbered_structure, render_structure
 from backend.modules.contracts.domain.template import list_templates
 
 router = APIRouter(tags=['contracts'])
+logger = logging.getLogger('eclms.contracts.api')
+
+
+def _valid_signature(body: bytes, provided: str, secret: str) -> bool:
+  if not provided or not secret:
+    return False
+  supplied = provided.removeprefix('sha256=').strip()
+  expected = hmac.new(secret.encode('utf-8'), body, hashlib.sha256).hexdigest()
+  return hmac.compare_digest(supplied, expected)
 
 
 class CreateContractRequest(BaseModel):
@@ -49,7 +73,46 @@ class CreateFromTemplateRequest(BaseModel):
   tags: list[str] | None = Field(default=None, max_length=30)
 
 
+class DraftRequest(BaseModel):
+  id: str | None = Field(default=None, max_length=32)
+  template_key: str = Field(min_length=1, max_length=64)
+  payload: dict = Field(default_factory=dict)
+  expected_version: int | None = Field(default=None, ge=1)
+
+
+class SignatureSigner(BaseModel):
+  name: str = Field(min_length=1, max_length=200)
+  email: str = Field(min_length=3, max_length=320)
+  role: str = Field(min_length=1, max_length=80)
+  recipient_type: str = Field(default='SIGNER', pattern='^(SIGNER|APPROVER|WITNESS|CC)$')
+  organization_role: str = Field(default='AUTHORIZED_REPRESENTATIVE', max_length=120)
+  order: int = Field(default=1, ge=1)
+
+
+class SignaturePackageRequest(BaseModel):
+  signers: list[SignatureSigner] = Field(default_factory=list, max_length=20)
+
+
+class SignatureStatusRequest(BaseModel):
+  status: str = Field(pattern='^(READY_FOR_SIGNATURE|SENT|VIEWED|SIGNED|DECLINED|VOIDED)$')
+
+
+class SignatureCallbackRequest(BaseModel):
+  contract_id: str = Field(min_length=1, max_length=32)
+  status: str = Field(pattern='^(SENT|VIEWED|SIGNED|DECLINED|VOIDED)$')
+  provider: str = Field(min_length=1, max_length=80)
+  provider_envelope_id: str = Field(min_length=1, max_length=200)
+
+
+class ContractAccessRequest(BaseModel):
+  user_id: str = Field(min_length=1, max_length=32)
+  access_level: str = Field(pattern='^(VIEW|REVIEW|EDIT|APPROVE|SIGN)$')
+  reason: str | None = Field(default=None, max_length=1000)
+  expires_at: datetime | None = None
+
+
 class UpdateContractRequest(BaseModel):
+  expected_version_id: str | None = Field(default=None, min_length=1, max_length=32)
   title: str | None = Field(default=None, min_length=1, max_length=300)
   reference_number: str | None = Field(default=None, min_length=1, max_length=64)
   counterparty: str | None = Field(default=None, min_length=1, max_length=200)
@@ -73,6 +136,20 @@ class FeedbackRequest(BaseModel):
 
 class SendForReviewRequest(BaseModel):
   assignees: dict[str, str] | None = Field(default=None)
+
+
+class AssignmentRequest(BaseModel):
+  assignee_id: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class EditPolicyRequest(BaseModel):
+  policy: dict
+
+
+class EditScopeRequest(BaseModel):
+  subject_type: str = Field(pattern='^(ROLE|USER)$')
+  subject_id: str = Field(min_length=1, max_length=32)
+  scope: dict
 
 
 class FeedbackDecisionRequest(BaseModel):
@@ -111,6 +188,38 @@ def _template_service(request: Request):
   return request.app.state.container.get_service('contracts.template.service')
 
 
+@router.get('/edit-policies')
+async def list_edit_policies(request: Request):
+  actor = await require_permission(request, 'user.manage')
+  repo = request.app.state.container.get_service('contracts.edit-policy.repository')
+  return ok({'items': await repo.list_role_policies(actor.organization_id)}, get_trace_id())
+
+
+@router.put('/edit-policies/{role_id}')
+async def save_edit_policy(role_id: str, payload: EditPolicyRequest, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  item = await request.app.state.container.get_service('contracts.edit-policy.repository').upsert_role_policy(role_id=role_id, organization_id=actor.organization_id, policy=payload.policy, updated_by=actor.id)
+  if item is None:
+    return err('NOT_FOUND', 'Role not found', get_trace_id())
+  return ok(item, get_trace_id())
+
+
+@router.get('/{contract_id}/edit-scopes')
+async def list_edit_scopes(contract_id: str, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  await _service(request).get_contract(contract_id, organization_id=actor.organization_id)
+  items = await request.app.state.container.get_service('contracts.edit-policy.repository').list_scopes(contract_id, actor.organization_id)
+  return ok({'items': items}, get_trace_id())
+
+
+@router.put('/{contract_id}/edit-scopes')
+async def save_edit_scope(contract_id: str, payload: EditScopeRequest, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  await _service(request).get_contract(contract_id, organization_id=actor.organization_id)
+  item = await request.app.state.container.get_service('contracts.edit-policy.repository').upsert_scope(contract_id=contract_id, organization_id=actor.organization_id, subject_type=payload.subject_type, subject_id=payload.subject_id, scope=payload.scope, granted_by=actor.id)
+  return ok(item, get_trace_id())
+
+
 @router.get('/templates')
 async def get_contract_templates(request: Request):
   """Return the approved Phase 6 template library for contract preparation."""
@@ -128,12 +237,18 @@ async def upload_contract_template(
   description: str = Form(''),
 ):
   actor = await require_permission(request, 'user.manage')
-  file_name = file.filename or 'contract-template.docx'
+  file_name = PurePath(str(file.filename or 'contract-template.docx').replace('\\', '/')).name
+  file_name = file_name.replace('\x00', '').strip()[:255] or 'contract-template.docx'
   if not file_name.lower().endswith('.docx'):
     return err('INVALID_TEMPLATE', 'Only .docx Word templates are supported', get_trace_id())
-  content = await file.read()
+  max_bytes = get_settings().document_upload_max_bytes
+  content = await file.read(max_bytes + 1)
+  if len(content) > max_bytes:
+    return err('INVALID_TEMPLATE', 'The template exceeds the configured upload limit', get_trace_id())
   if not content:
     return err('INVALID_TEMPLATE', 'The template file is empty', get_trace_id())
+  if not content.startswith(b'PK\x03\x04'):
+    return err('INVALID_TEMPLATE', 'The template is not a valid DOCX package', get_trace_id())
   item = await _template_service(request).upload(organization_id=actor.organization_id, name=name, contract_type=contract_type, description=description or None, file_name=file_name, content=content, created_by=actor.id)
   return ok(item, get_trace_id())
 
@@ -153,6 +268,46 @@ async def create_contract(payload: CreateContractRequest, request: Request):
     owner_id=actor.id,
   )
   return ok({'id': contract.id, 'state': contract.state}, get_trace_id())
+
+
+@router.post('/{contract_id}/clone')
+async def clone_contract(contract_id: str, request: Request):
+  """Create a new editable draft from the source contract's current text.
+
+  A clone is intentionally a new aggregate: workflow execution, approvals,
+  review assignments, access grants, signatures, and audit history are not
+  copied. Only the current contract content/structure and basic metadata are
+  used as authoring material.
+  """
+  actor = await require_permission(request, 'contract.create')
+  service = _service(request)
+  source = await service.get_contract(contract_id, organization_id=actor.organization_id)
+  versions = await service.list_versions(contract_id, organization_id=actor.organization_id)
+  active = next((item for item in versions if item.get('is_active')), None) or (versions[-1] if versions else {})
+  source_reference = source.reference_number[:48]
+  reference_number = f'{source_reference}-COPY-{new_id()[:6].upper()}'[:64]
+  tags = list(source.tags or [])
+  if not any(tag.lower() == 'cloned' for tag in tags):
+    tags.append('cloned')
+  clone = await service.create_contract(
+    title=f'Copy of {source.title}'[:300],
+    reference_number=reference_number,
+    counterparty=source.counterparty,
+    organization_id=actor.organization_id,
+    owner_id=actor.id,
+    tags=tags,
+    content=active.get('content'),
+    structure=active.get('structure'),
+  )
+  return ok(
+    {
+      'id': clone.id,
+      'state': clone.state,
+      'reference_number': clone.reference_number,
+      'source_contract_id': source.id,
+    },
+    get_trace_id(),
+  )
 
 
 @router.post('/from-template')
@@ -180,22 +335,51 @@ async def create_contract_from_template(payload: CreateFromTemplateRequest, requ
       'state': contract.state,
       'template_key': contract.template_key,
       'template_fields': contract.template_fields,
+      'effective_date': contract.effective_date,
+      'expiry_date': contract.expiry_date,
     },
     get_trace_id(),
   )
+
+
+@router.get('/drafts')
+async def list_contract_drafts(request: Request):
+  actor = await require_permission(request, 'contract.create')
+  drafts = await request.app.state.container.get_service('contracts.draft.repository').list_for_owner(actor.organization_id, actor.id)
+  return ok({'items': drafts}, get_trace_id())
+
+
+@router.post('/drafts')
+async def save_contract_draft(payload: DraftRequest, request: Request):
+  actor = await require_permission(request, 'contract.create')
+  draft = await request.app.state.container.get_service('contracts.draft.repository').save(draft_id=payload.id, organization_id=actor.organization_id, owner_id=actor.id, template_key=payload.template_key, payload=payload.payload, expected_version=payload.expected_version)
+  if draft is None:
+    return err('DRAFT_CONFLICT', 'This draft changed elsewhere. Reload it before saving.', get_trace_id())
+  return ok(draft, get_trace_id())
+
+
+@router.get('/drafts/{draft_id}')
+async def get_contract_draft(draft_id: str, request: Request):
+  actor = await require_permission(request, 'contract.create')
+  draft = await request.app.state.container.get_service('contracts.draft.repository').get(draft_id, actor.organization_id, actor.id)
+  if draft is None:
+    return err('NOT_FOUND', 'Draft not found', get_trace_id())
+  return ok(draft, get_trace_id())
 
 
 @router.get('')
 async def list_contracts(request: Request, limit: int = 100, offset: int = 0):
   actor = await require_permission(request, 'contract.read')
   service = _service(request)
+  permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
+  is_admin = 'user.manage' in permissions
   limit = max(1, min(limit, 200))
   offset = max(0, offset)
-  items = await service.list_contracts(organization_id=actor.organization_id, limit=limit, offset=offset)
-  total = await service.count_contracts(organization_id=actor.organization_id)
+  items = await service.list_contracts(organization_id=actor.organization_id, user_id=actor.id, is_admin=is_admin, limit=limit, offset=offset)
+  total = await service.count_contracts(organization_id=actor.organization_id, user_id=actor.id, is_admin=is_admin)
   return ok(
     {
-      'items': [{'id': c.id, 'title': c.title, 'state': c.state, 'reference_number': c.reference_number, 'counterparty': c.counterparty, 'tags': c.tags} for c in items],
+      'items': [{'id': c.id, 'title': c.title, 'state': c.state, 'reference_number': c.reference_number, 'counterparty': c.counterparty, 'tags': c.tags, 'owner_id': c.owner_id, 'folder': ('SENT' if c.owner_id == actor.id else ('RETURNED' if c.state == 'REJECTED' else ('WAITING_FOR_ME' if c.state in {'SUBMITTED', 'UNDER_REVIEW'} else 'RECEIVED')))} for c in items],
       'total': total,
       'limit': limit,
       'offset': offset,
@@ -216,6 +400,19 @@ async def review_queue(request: Request, role: str | None = None):
 async def get_contract(contract_id: str, request: Request):
   actor = await require_permission(request, 'contract.read')
   service = _service(request)
+  permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
+  # ``contract.read`` is the organization-level read permission.  Item-level
+  # grants further restrict users who do not hold that permission; applying
+  # the grant filter to every authenticated reader would make the permission
+  # itself ineffective and break normal same-tenant read access.
+  if not await service.can_read(
+    contract_id,
+    organization_id=actor.organization_id,
+    user_id=actor.id,
+    is_admin=('user.manage' in permissions or 'contract.read' in permissions),
+  ):
+    from backend.core.exceptions import NotFoundError
+    raise NotFoundError(f'Contract not found: {contract_id}')
   contract = await service.get_contract(contract_id, organization_id=actor.organization_id)
   return ok(
     {
@@ -226,6 +423,7 @@ async def get_contract(contract_id: str, request: Request):
       'state': contract.state,
       'organization_id': contract.organization_id,
       'owner_id': contract.owner_id,
+      'current_version_id': contract.current_version_id,
       'tags': contract.tags,
       'template_key': contract.template_key,
       'template_fields': contract.template_fields,
@@ -239,6 +437,137 @@ async def list_review_assignments(contract_id: str, request: Request):
   actor = await require_permission(request, 'contract.read')
   items = await _review_service(request).list_assignments(contract_id, actor.organization_id)
   return ok({'items': items}, get_trace_id())
+
+
+@router.get('/{contract_id}/access')
+async def list_contract_access(contract_id: str, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  contract = await _service(request).get_contract(contract_id, organization_id=actor.organization_id)
+  items = await request.app.state.container.get_service('contracts.access.repository').list(contract.id, actor.organization_id)
+  return ok({'items': items}, get_trace_id())
+
+
+@router.put('/{contract_id}/access')
+async def grant_contract_access(contract_id: str, payload: ContractAccessRequest, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  contract = await _service(request).get_contract(contract_id, organization_id=actor.organization_id)
+  item = await request.app.state.container.get_service('contracts.access.repository').upsert(contract_id=contract.id, organization_id=actor.organization_id, user_id=payload.user_id, access_level=payload.access_level, granted_by=actor.id, reason=payload.reason, expires_at=payload.expires_at)
+  if item is None:
+    return err('NOT_FOUND', 'Contract or target user not found in this organization', get_trace_id())
+  await request.app.state.container.get_service('event_bus').publish(Event('contract.access_granted', 'contracts', {'contract_id': contract.id, 'user_id': payload.user_id, 'access_level': payload.access_level, 'reason': payload.reason}, {'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': actor.id, 'organization_id': actor.organization_id}))
+  return ok(item, get_trace_id())
+
+
+@router.delete('/{contract_id}/access/{grant_id}')
+async def revoke_contract_access(contract_id: str, grant_id: str, request: Request):
+  actor = await require_permission(request, 'user.manage')
+  await _service(request).get_contract(contract_id, organization_id=actor.organization_id)
+  revoked = await request.app.state.container.get_service('contracts.access.repository').revoke(contract_id=contract_id, organization_id=actor.organization_id, grant_id=grant_id)
+  if not revoked:
+    return err('NOT_FOUND', 'Active access grant not found', get_trace_id())
+  await request.app.state.container.get_service('event_bus').publish(Event('contract.access_revoked', 'contracts', {'contract_id': contract_id, 'grant_id': grant_id}, {'entity_type': 'contract', 'entity_id': contract_id, 'actor_id': actor.id, 'organization_id': actor.organization_id}))
+  return ok({'contract_id': contract_id, 'grant_id': grant_id, 'revoked': True}, get_trace_id())
+
+
+@router.post('/{contract_id}/renewal')
+async def create_contract_renewal(contract_id: str, request: Request):
+  actor = await require_permission(request, 'contract.create')
+  renewal = await _service(request).create_renewal(contract_id, organization_id=actor.organization_id, owner_id=actor.id)
+  return ok({'id': renewal.id, 'state': renewal.state, 'source_contract_id': contract_id, 'tags': renewal.tags}, get_trace_id())
+
+
+@router.post('/{contract_id}/signature-package')
+async def prepare_signature_package(contract_id: str, payload: SignaturePackageRequest, request: Request):
+  """Prepare an auditable handoff to an e-signature provider."""
+  actor = await require_permission(request, 'contract.update')
+  if not any(item.recipient_type == 'SIGNER' for item in payload.signers):
+    return err('At least one Signer is required to prepare a signature packet', status_code=422)
+  service = _service(request)
+  contract = await service.get_contract(contract_id, organization_id=actor.organization_id)
+  package = await service.prepare_signature_package(contract_id, organization_id=actor.organization_id, actor_id=actor.id, signers=[item.model_dump() for item in sorted(payload.signers, key=lambda item: item.order)])
+  package['document_exports'] = {'pdf': f'/api/v1/contracts/{contract.id}/export?format=pdf', 'docx': f'/api/v1/contracts/{contract.id}/export?format=docx'}
+  return ok(package, get_trace_id())
+
+
+@router.get('/{contract_id}/signature-package')
+async def get_signature_package(contract_id: str, request: Request):
+  actor = await require_permission(request, 'contract.read')
+  service = _service(request)
+  package = await service.get_signature_package(contract_id, organization_id=actor.organization_id)
+  if package is None:
+    return err('NOT_FOUND', 'No signature package exists for this contract', get_trace_id())
+  package['document_exports'] = {'pdf': f'/api/v1/contracts/{contract_id}/export?format=pdf', 'docx': f'/api/v1/contracts/{contract_id}/export?format=docx'}
+  return ok(package, get_trace_id())
+
+
+@router.post('/{contract_id}/signature-package/send')
+async def send_signature_package(contract_id: str, request: Request):
+  """Create and distribute the prepared PDF through the configured signer."""
+  actor = await require_permission(request, 'contract.update')
+  settings = get_settings()
+  if not settings.documenso_enabled:
+    return err('SIGNING_PROVIDER_DISABLED', 'Documenso signing is not enabled', get_trace_id())
+  service = _service(request)
+  contract = await service.get_contract(contract_id, organization_id=actor.organization_id)
+  package = await service.get_signature_package(contract_id, organization_id=actor.organization_id)
+  if not package:
+    return err('SIGNATURE_PACKAGE_REQUIRED', 'Prepare the signature packet before sending it', get_trace_id())
+  versions = await service.list_versions(contract_id, organization_id=actor.organization_id)
+  version = next((item for item in versions if item.get('is_active')), versions[-1] if versions else {})
+  template_bytes = await _template_service(request).active_bytes(actor.organization_id)
+  content = await asyncio.to_thread(build_pdf, title=contract.title, reference=contract.reference_number, counterparty=contract.counterparty, version=version, template_bytes=template_bytes)
+  try:
+    from pypdf import PdfReader
+    page_count = len(PdfReader(BytesIO(content)).pages)
+  except (OSError, TypeError, ValueError):
+    page_count = 1
+  try:
+    result = await DocumensoClient(base_url=settings.documenso_base_url, api_token=settings.documenso_api_token).create_and_distribute(title=contract.title, pdf_bytes=content, recipients=package['signers'], page_count=page_count)
+  except DocumensoNotConfigured:
+    return err('SIGNING_PROVIDER_NOT_CONFIGURED', 'Signing provider is not configured', get_trace_id())
+  except DocumensoDeliveryError as exc:
+    logger.warning('Signing provider delivery failed: type=%s', type(exc).__name__)
+    return err('SIGNING_PROVIDER_UNAVAILABLE', 'Signing provider is temporarily unavailable', get_trace_id())
+  updated = await service.update_signature_callback(contract_id, organization_id=actor.organization_id, actor_id=actor.id, status='SENT', provider='documenso', provider_envelope_id=result['envelope_id'])
+  return ok(updated, get_trace_id())
+
+
+@router.patch('/{contract_id}/signature-package')
+async def update_signature_package(contract_id: str, payload: SignatureStatusRequest, request: Request):
+  actor = await require_permission(request, 'contract.update')
+  package = await _service(request).update_signature_status(contract_id, organization_id=actor.organization_id, actor_id=actor.id, status=payload.status)
+  return ok(package, get_trace_id())
+
+
+@router.post('/signature-package/callback')
+async def signature_provider_callback(payload: SignatureCallbackRequest, request: Request):
+  """Accept an authenticated provider callback and update the contract package."""
+  settings = get_settings()
+  body = await request.body()
+  provided = request.headers.get('X-Documenso-Signature') or request.headers.get('X-ECLMS-Signature', '')
+  if not settings.documenso_webhook_secret:
+    raise ExternalServiceError('Signature webhook authentication is not configured')
+  if not _valid_signature(body, provided, settings.documenso_webhook_secret):
+    raise UnauthorizedError('Signature webhook authentication failed')
+  service = _service(request)
+  package = await service.update_external_signature_callback(payload.contract_id, actor_id='signature-provider:webhook', status=payload.status, provider=payload.provider, provider_envelope_id=payload.provider_envelope_id)
+  return ok(package, get_trace_id())
+
+
+@router.post('/review-assignments/{assignment_id}/claim')
+async def claim_review_assignment(assignment_id: str, request: Request):
+  actor = await require_permission(request, 'contract.review')
+  await _review_service(request).assign(assignment_id, actor.id, actor.organization_id)
+  return ok({'assignment_id': assignment_id, 'assignee_id': actor.id}, get_trace_id())
+
+
+@router.post('/review-assignments/{assignment_id}/delegate')
+async def delegate_review_assignment(assignment_id: str, payload: AssignmentRequest, request: Request):
+  actor = await require_permission(request, 'contract.review')
+  if not payload.assignee_id:
+    return err('VALIDATION_ERROR', 'An assignee is required', get_trace_id())
+  await _review_service(request).assign(assignment_id, payload.assignee_id, actor.organization_id)
+  return ok({'assignment_id': assignment_id, 'assignee_id': payload.assignee_id}, get_trace_id())
 
 
 @router.post('/{contract_id}/review-assignments')
@@ -318,6 +647,10 @@ async def merge_feedback(contract_id: str, feedback_id: str, payload: FeedbackMe
 @router.patch('/{contract_id}')
 async def update_contract(contract_id: str, payload: UpdateContractRequest, request: Request):
   actor = await require_permission(request, 'contract.update')
+  edit_policy = await request.app.state.container.get_service('contracts.edit-policy.repository').effective_policy(contract_id=contract_id, organization_id=actor.organization_id, user_id=actor.id)
+  if not edit_policy.get('can_edit'):
+    from backend.core.exceptions import ForbiddenError
+    raise ForbiddenError('This role has no edit permission for this contract')
   service = _service(request)
   update = payload.model_dump(exclude_none=True)
   if payload.structure is not None:
@@ -325,6 +658,22 @@ async def update_contract(contract_id: str, payload: UpdateContractRequest, requ
     _, _, _ = numbered_structure(normalized)
     update['structure'] = normalized
     update['content'] = render_structure(normalized)
+    versions = await service.list_versions(contract_id, organization_id=actor.organization_id)
+    active = next((item for item in versions if item.get('is_active')), versions[-1] if versions else {})
+    policy_repository = request.app.state.container.get_service('contracts.edit-policy.repository')
+    changed_ids = policy_repository.changed_node_ids(active.get('structure') or [], normalized)
+    def node_ids(nodes):
+      result = set()
+      for index, node in enumerate(nodes or []):
+        node_id = str(node.get('id') or f'root:{index}')
+        result.add(node_id)
+        result.update(node_ids(node.get('children') or []))
+      return result
+    removed_ids = node_ids(active.get('structure') or []) - node_ids(normalized)
+    permitted_ids = {str(item) for item in (edit_policy.get('article_ids') or [])}
+    if not edit_policy.get('can_publish') and (removed_ids - permitted_ids or not policy_repository.allows_structure(edit_policy, normalized, changed_ids)):
+      from backend.core.exceptions import ForbiddenError
+      raise ForbiddenError('This role may edit only explicitly classified and governed articles')
   contract = await service.update_contract(
     contract_id,
     **update,
@@ -342,7 +691,7 @@ async def list_versions(contract_id: str, request: Request):
 
 
 @router.get('/{contract_id}/export')
-async def export_contract(contract_id: str, request: Request, format: str = 'docx'):
+async def export_contract(contract_id: str, request: Request, format: str = 'docx', preview: bool = False):
   actor = await require_permission(request, 'contract.read')
   service = _service(request)
   contract = await service.get_contract(contract_id, organization_id=actor.organization_id)
@@ -376,8 +725,18 @@ async def export_contract(contract_id: str, request: Request, format: str = 'doc
       version=version,
       template_bytes=template_bytes,
     )
-    media_type = 'application/pdf'; filename = f'{contract.reference_number}.pdf'
-  return Response(content=content, media_type=media_type, headers={'Content-Disposition': f'attachment; filename="{filename}"'})
+    media_type = 'application/pdf'
+    filename = f'{contract.reference_number}.pdf'
+  safe_filename = quote(
+    str(filename).replace('\\', '_').replace('/', '_').replace('\r', '').replace('\n', ''),
+    safe='.-_()',
+  )
+  disposition = 'inline' if preview and format == 'pdf' else 'attachment'
+  return Response(
+    content=content,
+    media_type=media_type,
+    headers={'Content-Disposition': f'{disposition}; filename="{safe_filename}"'},
+  )
 
 
 @router.post('/{contract_id}/transition')
