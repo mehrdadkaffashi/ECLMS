@@ -26,6 +26,7 @@ import os
 import socket
 import uuid
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 from backend.core.events.event import Event
 from infrastructure.messaging.broker import MessageBroker
@@ -39,12 +40,29 @@ STREAM_KEY = 'eclms:events'
 RECLAIM_IDLE_MS = 30_000
 #: How many pending messages to reclaim per pass.
 RECLAIM_COUNT = 100
+# The SQL audit store is the durable history; Redis is the delivery buffer.
+# Bound the stream so transport retention cannot consume storage indefinitely.
+STREAM_MAX_LENGTH = 100_000
 
 
 def _default_consumer() -> str:
   """Stable per-process consumer name: <hostname>-<pid>."""
   host = socket.gethostname() or 'eclms'
   return f'{host}-{os.getpid()}'.replace(':', '_')[:100]
+
+
+def _redact_url(url: str) -> str:
+  """Remove credentials before a connection URL enters operational logs."""
+  parsed = urlsplit(url)
+  if not parsed.username and not parsed.password:
+    return url
+  host = parsed.hostname or ''
+  if ':' in host and not host.startswith('['):
+    host = f'[{host}]'
+  netloc = host
+  if parsed.port is not None:
+    netloc = f'{netloc}:{parsed.port}'
+  return urlunsplit((parsed.scheme, netloc, parsed.path, parsed.query, parsed.fragment))
 
 
 class RedisBroker(MessageBroker):
@@ -63,20 +81,28 @@ class RedisBroker(MessageBroker):
 
   async def connect(self) -> None:
     import redis.asyncio as aioredis
+    from redis.exceptions import ResponseError
 
     self._redis = aioredis.from_url(self._url, decode_responses=True)
     await self._redis.ping()
     try:
       await self._redis.xgroup_create(self._stream, self._group, id='0', mkstream=True)
-    except Exception as exc:  # noqa: BLE001 - group may already exist
-      logger.info('Consumer group setup skipped: %s', exc)
-    logger.info('Connected Redis event broker (%s) as consumer %s', self._url, self._consumer)
+    except ResponseError as exc:
+      if 'BUSYGROUP' not in str(exc):
+        raise
+      logger.debug('Redis consumer group already exists')
+    logger.info('Connected Redis event broker (%s) as consumer %s', _redact_url(self._url), self._consumer)
 
   async def publish(self, event: Event) -> None:
     if self._redis is None:
       await self.connect()
     assert self._redis is not None
-    await self._redis.xadd(self._stream, {'event': json.dumps(event.to_dict())})
+    await self._redis.xadd(
+      self._stream,
+      {'event': json.dumps(event.to_dict())},
+      maxlen=STREAM_MAX_LENGTH,
+      approximate=True,
+    )
 
   async def _reclaim_pending(self, count: int):
     """Redeliver messages a crashed consumer received but never acknowledged.
@@ -103,7 +129,15 @@ class RedisBroker(MessageBroker):
       for message_id, fields in reclaimed:
         yield message_id, fields['event']
     except Exception:
-      logger.exception('Pending-entry reclaim failed; continuing with new messages')
+      # Propagate broker failures so the durable bus' outer recovery loop can
+      # apply its retry interval instead of silently skipping pending events.
+      logger.exception('Pending-entry reclaim failed')
+      raise
+
+  async def pending(self, count: int = 100):
+    """Yield abandoned messages for the durable event bus recovery loop."""
+    async for message_id, raw in self._reclaim_pending(count):
+      yield message_id, raw
 
   async def listen(self, count: int = 10, block_ms: int = 5000):
     """Read reclaimed pending messages, then new messages, for this consumer."""
