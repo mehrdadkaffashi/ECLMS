@@ -481,7 +481,7 @@ async def prepare_signature_package(contract_id: str, payload: SignaturePackageR
   """Prepare an auditable handoff to an e-signature provider."""
   actor = await require_permission(request, 'contract.update')
   if not any(item.recipient_type == 'SIGNER' for item in payload.signers):
-    return err('At least one Signer is required to prepare a signature packet', status_code=422)
+    return err('SIGNER_REQUIRED', 'At least one Signer is required to prepare a signature packet', get_trace_id())
   service = _service(request)
   contract = await service.get_contract(contract_id, organization_id=actor.organization_id)
   package = await service.prepare_signature_package(contract_id, organization_id=actor.organization_id, actor_id=actor.id, signers=[item.model_dump() for item in sorted(payload.signers, key=lambda item: item.order)])
