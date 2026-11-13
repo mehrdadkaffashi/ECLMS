@@ -6,13 +6,28 @@ Coordinates tenant offboarding, archival, and purge workflow.
 from __future__ import annotations
 
 import csv
+import logging
 from io import StringIO
 from typing import TYPE_CHECKING
 
 from backend.core.events import Event
-from backend.core.exceptions import ConflictError, NotFoundError
+from backend.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from backend.core.utils import utc_now
 from backend.modules.identity.domain.organization import Organization
+
+logger = logging.getLogger(__name__)
+
+
+def _require_actor_organization(org_id: str, actor_organization_id: str | None) -> None:
+    if actor_organization_id is not None and org_id != actor_organization_id:
+        raise ForbiddenError('Organization access is restricted to the authenticated tenant')
+
+
+def _safe_csv_value(value: object) -> object:
+    """Prevent spreadsheet applications from treating exported text as a formula."""
+    if isinstance(value, str) and value.startswith(('=', '+', '-', '@')):
+        return f"'{value}"
+    return value
 
 if TYPE_CHECKING:
     from backend.core.events import EventBus
@@ -49,9 +64,11 @@ class OffboardingService:
         self,
         org_id: str,
         actor_id: str,
+        actor_organization_id: str | None = None,
         reason: str | None = None,
     ) -> Organization:
         """Initiate offboarding for an organization."""
+        _require_actor_organization(org_id, actor_organization_id)
         org = await self._repository.get_by_id(org_id)
         if org is None:
             raise NotFoundError(f"Organization not found: {org_id}")
@@ -77,8 +94,9 @@ class OffboardingService:
         )
         return org
 
-    async def complete_archive(self, org_id: str, actor_id: str, export_path: str) -> Organization:
+    async def complete_archive(self, org_id: str, actor_id: str, export_path: str, *, actor_organization_id: str | None = None) -> Organization:
         """Complete the archive export and schedule purge in 7 years."""
+        _require_actor_organization(org_id, actor_organization_id)
         org = await self._repository.get_by_id(org_id)
         if org is None:
             raise NotFoundError(f"Organization not found: {org_id}")
@@ -105,8 +123,9 @@ class OffboardingService:
         )
         return org
 
-    async def set_legal_hold(self, org_id: str, actor_id: str, hold: bool) -> Organization:
+    async def set_legal_hold(self, org_id: str, actor_id: str, hold: bool, *, actor_organization_id: str | None = None) -> Organization:
         """Set or remove legal hold on an organization."""
+        _require_actor_organization(org_id, actor_organization_id)
         org = await self._repository.get_by_id(org_id)
         if org is None:
             raise NotFoundError(f"Organization not found: {org_id}")
@@ -127,8 +146,9 @@ class OffboardingService:
         )
         return org
 
-    async def execute_purge(self, org_id: str) -> Organization:
+    async def execute_purge(self, org_id: str, *, actor_organization_id: str | None = None) -> Organization:
         """Execute the purge of an organization's data."""
+        _require_actor_organization(org_id, actor_organization_id)
         org = await self._repository.get_by_id(org_id)
         if org is None:
             raise NotFoundError(f"Organization not found: {org_id}")
@@ -175,13 +195,15 @@ class OffboardingService:
                     )
                 )
                 count += 1
-            except Exception as exc:  # noqa: BLE001 - continue with other orgs
-                # Log error but continue with other orgs
-                print(f"Failed to purge organization {org.id}: {exc}")
+            except Exception:
+                # Keep the scheduled batch moving while retaining diagnostics in
+                # the application logger instead of writing directly to stdout.
+                logger.exception('Failed to purge organization %s', org.id)
         return count
 
-    async def export_organization_data(self, org_id: str) -> dict:
+    async def export_organization_data(self, org_id: str, *, actor_organization_id: str | None = None) -> dict:
         """Export all tenant data as a structured JSON object."""
+        _require_actor_organization(org_id, actor_organization_id)
         org = await self._repository.get_by_id(org_id)
         if org is None:
             raise NotFoundError(f"Organization not found: {org_id}")
@@ -199,16 +221,16 @@ class OffboardingService:
         }
         return export
 
-    async def export_organization_csv(self, org_id: str) -> str:
+    async def export_organization_csv(self, org_id: str, *, actor_organization_id: str | None = None) -> str:
         """Export organization data as CSV."""
-        data = await self.export_organization_data(org_id)
+        data = await self.export_organization_data(org_id, actor_organization_id=actor_organization_id)
         output = StringIO()
         writer = csv.writer(output)
         writer.writerow(['field', 'value'])
         for key, value in data['organization'].items():
-            writer.writerow([key, value])
+            writer.writerow([key, _safe_csv_value(value)])
         writer.writerow([])
-        writer.writerow(['exported_at', data['exported_at']])
+        writer.writerow(['exported_at', _safe_csv_value(data['exported_at'])])
         return output.getvalue()
 
     async def _publish(self, event: Event) -> None:

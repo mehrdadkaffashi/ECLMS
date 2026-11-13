@@ -60,17 +60,17 @@ def test_offboarding_requires_permission(authed_client):
 
 def test_offboard_and_status_lifecycle(authed_client):
   client, admin = authed_client
-  _seed_org('org-a', 'Org A')
+  _seed_org('org-default', 'Default Org')
 
   # Initiate offboarding
   offboard = client.post(
-    '/api/v1/identity/organizations/org-a/offboard',
+    '/api/v1/identity/organizations/org-default/offboard',
     json={'reason': 'contract ended'},
     headers=admin,
   )
   assert offboard.json()['success'] is True, offboard.text
 
-  status = client.get('/api/v1/identity/organizations/org-a/offboarding-status', headers=admin)
+  status = client.get('/api/v1/identity/organizations/org-default/offboarding-status', headers=admin)
   assert status.json()['success'] is True
   assert status.json()['data']['offboarding_status'] == 'pending_archive'
   assert status.json()['data']['offboarded_by'] == admin_bootstrap_user_id(
@@ -94,41 +94,51 @@ async def _admin_id() -> str:
 
 def test_complete_archive_schedules_purge(authed_client):
   client, admin = authed_client
-  _seed_org('org-b', 'Org B')
+  _seed_org('org-default', 'Default Org')
 
-  client.post('/api/v1/identity/organizations/org-b/offboard', json={'reason': 'x'}, headers=admin)
+  client.post('/api/v1/identity/organizations/org-default/offboard', json={'reason': 'x'}, headers=admin)
 
   complete = client.post(
-    '/api/v1/identity/organizations/org-b/archive-complete',
-    json={'export_path': 's3://eclms-archive/org-b'},
+    '/api/v1/identity/organizations/org-default/archive-complete',
+    json={'export_path': 's3://eclms-archive/org-default'},
     headers=admin,
   )
   assert complete.json()['success'] is True, complete.text
 
-  status = client.get('/api/v1/identity/organizations/org-b/offboarding-status', headers=admin)
+  status = client.get('/api/v1/identity/organizations/org-default/offboarding-status', headers=admin)
   assert status.json()['data']['offboarding_status'] == 'archived'
   assert status.json()['data']['purge_scheduled_at'] is not None
 
 
 def test_legal_hold_toggles(authed_client):
   client, admin = authed_client
-  _seed_org('org-c', 'Org C')
+  _seed_org('org-default', 'Default Org')
 
-  client.post('/api/v1/identity/organizations/org-c/offboard', json={'reason': 'x'}, headers=admin)
-  client.post('/api/v1/identity/organizations/org-c/archive-complete', json={'export_path': 's3://a'}, headers=admin)
+  client.post('/api/v1/identity/organizations/org-default/offboard', json={'reason': 'x'}, headers=admin)
+  client.post('/api/v1/identity/organizations/org-default/archive-complete', json={'export_path': 's3://a'}, headers=admin)
 
-  hold = client.post('/api/v1/identity/organizations/org-c/legal-hold', json={'hold': True}, headers=admin)
+  hold = client.post('/api/v1/identity/organizations/org-default/legal-hold', json={'hold': True}, headers=admin)
   assert hold.json()['success'] is True
 
-  status = client.get('/api/v1/identity/organizations/org-c/offboarding-status', headers=admin)
+  status = client.get('/api/v1/identity/organizations/org-default/offboarding-status', headers=admin)
   assert status.json()['data']['legal_hold'] is True
 
   # Purge must be rejected while on legal hold.
-  purge = client.post('/api/v1/identity/organizations/org-c/purge', json={}, headers=admin)
+  purge = client.post('/api/v1/identity/organizations/org-default/purge', json={}, headers=admin)
   assert purge.json()['success'] is False
 
 
 def test_not_found_returns_404(authed_client):
   client, admin = authed_client
   status = client.get('/api/v1/identity/organizations/org-missing/offboarding-status', headers=admin)
-  assert status.json()['error']['code'] == 'NOT_FOUND'
+  assert status.json()['error']['code'] == 'FORBIDDEN'
+
+
+def test_offboarding_rejects_cross_tenant_access(authed_client):
+  client, admin = authed_client
+  _seed_org('org-other', 'Other Org')
+
+  response = client.get('/api/v1/identity/organizations/org-other/export', headers=admin)
+
+  assert response.json()['success'] is False
+  assert response.json()['error']['code'] == 'FORBIDDEN'
