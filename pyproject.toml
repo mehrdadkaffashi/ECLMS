@@ -9,24 +9,24 @@ description = "Enterprise Contract Lifecycle Management System - Modular Monolit
 readme = "backend/README.md"
 requires-python = ">=3.11"
 dependencies = [
-  "fastapi==0.141.1",
-  "uvicorn[standard]==0.52.0",
-  "pydantic==2.13.4",
-  "pydantic-settings==2.14.2",
-  "sqlalchemy[asyncio]==2.0.51",
-  "alembic==1.18.5",
-  "asyncpg==0.31.0",
+  "fastapi==0.162.6",
+  "uvicorn[standard]==0.54.0",
+  "pydantic==2.14.3",
+  "pydantic-settings==2.16.3",
+  "sqlalchemy[asyncio]==2.1.8",
+  "alembic==1.20.1",
+  "asyncpg==0.32.0",
   "bcrypt==5.0.0",
   "cryptography==50.0.2",
   "pyjwt==2.15.1",
-  "python-multipart==0.0.32",
-  "simpleeval==1.0.7",
+  "python-multipart==0.0.33",
+  "simpleeval==1.0.8",
   "apscheduler==3.11.3",
   "redis==8.1.0",
   "httpx==0.28.1",
-  "boto3==1.43.65",
+  "boto3==1.44.2",
   "python-docx==1.2.0",
-  "reportlab==5.0.1",
+  "reportlab==5.1.0",
   "opentelemetry-api>=1.30,<2",
   "opentelemetry-sdk>=1.30,<2",
   "opentelemetry-instrumentation-fastapi>=0.50b0,<1",
@@ -40,11 +40,11 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = [
-  "pytest==9.1.1",
-  "pytest-asyncio==1.4.0",
+  "pytest==9.2.0",
+  "pytest-asyncio==1.5.0",
   "pytest-cov==7.1.0",
   "httpx==0.28.1",
-  "ruff==0.16.1",
+  "ruff==0.17.5",
   "aiosqlite==0.22.1",
 ]
 
