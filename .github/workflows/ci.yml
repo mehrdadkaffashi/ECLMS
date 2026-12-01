@@ -276,7 +276,7 @@ jobs:
       # Neither image was ever built in CI, so a broken Dockerfile shipped
       # undetected.
       - name: Build API image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: false
@@ -286,7 +286,7 @@ jobs:
           cache-to: type=gha,mode=max
 
       - name: Build proxy image (frontend + nginx)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@v7
         with:
           context: ./frontend
           file: ./deploy/proxy/Dockerfile
