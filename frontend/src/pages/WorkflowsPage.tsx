@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { CheckCircle2, XCircle } from 'lucide-react';
+import { AlertTriangle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { toast } from '../toast';
 import { api } from '../api';
 import { useApp } from '../context/AppContext';
 import type { Workflow, WorkflowHistoryItem } from '../types/api';
@@ -18,6 +20,7 @@ export default function WorkflowsPage() {
   const [pauseReason, setPauseReason] = useState('');
   const [delegateToUser, setDelegateToUser] = useState('');
   const [escalateRole, setEscalateRole] = useState('ADMIN');
+  const [escalatingOverdue, setEscalatingOverdue] = useState(false);
 
   const selectedWorkflowId = workflowContractId;
 
@@ -126,6 +129,22 @@ export default function WorkflowsPage() {
     }
   };
 
+  const handleEscalateOverdue = async () => {
+    setEscalatingOverdue(true);
+    try {
+      const res = await api<{ escalated: number }>('/api/v1/workflows/escalate-overdue', { method: 'POST', headers }, headers);
+      toast.success(t('page.contracts.escalateOverdueResult', { count: res.escalated ?? 0 }));
+      if (selectedWorkflowId) {
+        await Promise.all([loadWorkflow(selectedWorkflowId), fetchWorkflowHistory(selectedWorkflowId)]);
+      }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : t('page.contracts.escalateOverdueError');
+      toast.error(msg);
+    } finally {
+      setEscalatingOverdue(false);
+    }
+  };
+
   const current = selectedWorkflowId ? workflows[selectedWorkflowId] : null;
 
   return (
@@ -146,6 +165,13 @@ export default function WorkflowsPage() {
             style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
           >
             {t('page.contracts.loadWorkflow')}
+          </button>
+          <button
+            onClick={handleEscalateOverdue}
+            disabled={escalatingOverdue}
+            style={{ background: '#fff7ed', color: '#c2410c', border: '1px solid #fdba74', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '13px', cursor: escalatingOverdue ? 'not-allowed' : 'pointer', opacity: escalatingOverdue ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '6px' }}
+          >
+            <AlertTriangle size={14} /> {escalatingOverdue ? t('page.contracts.escalatingOverdue') : t('page.contracts.escalateOverdue')}
           </button>
         </div>
       </div>

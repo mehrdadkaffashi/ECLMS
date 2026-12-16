@@ -31,7 +31,7 @@ from backend.api.responses import err, ok
 from backend.api.security import require_abac, require_permission
 from backend.config import get_settings
 from backend.core.events import Event
-from backend.core.exceptions import ExternalServiceError, UnauthorizedError
+from backend.core.exceptions import ExternalServiceError, NotFoundError, UnauthorizedError
 from backend.core.utils import new_id
 from backend.modules.contracts.application.contract_service import ContractService
 from backend.modules.contracts.application.documenso_client import (
@@ -370,6 +370,8 @@ async def get_contract_draft(draft_id: str, request: Request):
 @router.get('')
 async def list_contracts(request: Request, limit: int = 100, offset: int = 0):
   actor = await require_permission(request, 'contract.read')
+  if get_settings().environment in {'production', 'staging'}:
+    raise NotFoundError('Route not available in this environment')
   service = _service(request)
   permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
   is_admin = 'user.manage' in permissions

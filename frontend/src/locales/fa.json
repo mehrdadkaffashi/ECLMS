@@ -234,7 +234,6 @@
     "overduePaymentCount": "پرداخت‌های سررسید گذشته",
     "contractsAssessed": "قراردادهای ارزیابی‌شده",
     "highCritical": "پرریسک/بحرانی",
-    "highRiskContracts": "قراردادهای پرریسک",
     "portfolioSnapshot": "نمای کلی پرتفوی",
     "snapshotDescription": "نگاهی سریع به وضعیت عملیاتی سازمان شما.",
     "criticalAlerts": "هشدارهای بحرانی",
@@ -322,7 +321,11 @@
       "delegate": "واگذاری",
       "escalateTo": "ارجاع مرحله به نقش",
       "escalate": "ارجاع",
-      "loadWorkflowHistory": "بارگذاری تاریخچه گردش کار"
+      "loadWorkflowHistory": "بارگذاری تاریخچه گردش کار",
+      "escalateOverdue": "ارجاع موارد معوق",
+      "escalatingOverdue": "در حال ارجاع...",
+      "escalateOverdueResult": "{{count}} مرحله گردش کار معوق ارجاع داده شد",
+      "escalateOverdueError": "خطا در ارجاع گردش کارهای معوق"
     },
     "users": {
       "orgUsersTitle": "کاربران و نقش‌های سازمان",
@@ -385,7 +388,17 @@
       "module": "ماژول",
       "entity": "موجودیت",
       "actor": "شناسه کاربر",
-      "system": "سیستم"
+      "system": "سیستم",
+      "verifyIntegrity": "بررسی زنجیره هش",
+      "verifyingIntegrity": "در حال بررسی...",
+      "integrityValid": "زنجیره هش ممیزی تایید شد — هیچ دستکاری مشاهده نشد",
+      "integrityInvalid": "عدم تطابق در یکپارچگی ممیزی شناسایی شد",
+      "integrityValidToast": "{{count}} رویداد ممیزی بدون خطا تایید شد",
+      "integrityInvalidToast": "{{count}} مورد عدم تطابق هش شناسایی شد",
+      "integrityError": "خطا در بررسی یکپارچگی ممیزی",
+      "checkedCount": "بررسی‌شده",
+      "mismatchesCount": "عدم تطابق",
+      "legacyCount": "قدیمی بدون هش"
     },
     "reporting": {
       "title": "هوش اجرایی و تحلیل (RPT-022)",
@@ -407,10 +420,17 @@
       "obligationStatuses": "وضعیت‌های تعهد:",
       "financialExposure": "در معرض مالی و پرداخت‌ها",
       "totalPaid": "کل پرداخت‌شده",
-      "activeExposure": "در معرض فعال",
+      "activeExposure": "تعهد فعال",
       "completionRate": "نرخ تکمیل",
       "scheduledInstallments": "کل اقساط برنامه‌ریزی‌شده",
-      "overduePayments": "پرداخت‌های سررسید گذشته"
+      "overduePayments": "پرداخت‌های سررسید گذشته",
+      "financialBreakdown": "تفکیک تعهدات مالی",
+      "paidAmount": "پرداخت‌شده",
+      "overdueAmount": "معوق",
+      "monthlyTrends": "روند ماهانه قراردادها",
+      "contractsCreated": "قراردادهای ایجادشده",
+      "obligationsDue": "تعهدات سررسید",
+      "noChartData": "هنوز داده‌ای موجود نیست"
     },
     "intelligence": {
       "title": "هوش و بهینه‌سازی",

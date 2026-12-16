@@ -1,20 +1,57 @@
-import { Download, RefreshCw } from 'lucide-react';
+import { useState } from 'react';
+import { Download, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { api } from '../api';
 import { useApp } from '../context/AppContext';
 import { downloadAuthenticated } from '../download';
+import { toast } from '../toast';
+
+interface AuditIntegrityResult {
+  checked: number;
+  legacy_unhashed: number;
+  hash_mismatches: number;
+  valid: boolean;
+}
 
 export default function AuditPage() {
   const { t } = useTranslation();
-  const { token, auditLogs, refreshAudit } = useApp();
+  const { token, headers, auditLogs, refreshAudit } = useApp();
+  const [integrity, setIntegrity] = useState<AuditIntegrityResult | null>(null);
+  const [verifying, setVerifying] = useState(false);
+
+  const handleVerifyIntegrity = async () => {
+    setVerifying(true);
+    try {
+      const result = await api<AuditIntegrityResult>('/api/v1/audit/integrity', {}, headers);
+      setIntegrity(result);
+      if (result.valid) {
+        toast.success(t('page.audit.integrityValidToast', { count: result.checked }));
+      } else {
+        toast.error(t('page.audit.integrityInvalidToast', { count: result.hash_mismatches }));
+      }
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : t('page.audit.integrityError');
+      toast.error(msg);
+    } finally {
+      setVerifying(false);
+    }
+  };
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '12px', flexWrap: 'wrap' }}>
         <div>
           <h2 style={{ fontSize: '18px', margin: 0 }}>{t('page.audit.title')}</h2>
           <p style={{ fontSize: '13px', color: '#64748b', margin: '4px 0 0' }}>{t('page.audit.subtitle')}</p>
         </div>
-        <div style={{ display: 'flex', gap: '8px' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <button
+            onClick={handleVerifyIntegrity}
+            disabled={verifying}
+            style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: verifying ? 'not-allowed' : 'pointer', opacity: verifying ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}
+          >
+            <ShieldCheck size={14} /> {verifying ? t('page.audit.verifyingIntegrity') : t('page.audit.verifyIntegrity')}
+          </button>
           <button onClick={refreshAudit} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
             <RefreshCw size={14} /> {t('common.refresh')}
           </button>
@@ -23,6 +60,35 @@ export default function AuditPage() {
           </button>
         </div>
       </div>
+
+      {integrity && (
+        <output
+          style={{
+            marginBottom: '16px',
+            padding: '12px 16px',
+            borderRadius: '8px',
+            border: `1px solid ${integrity.valid ? '#86efac' : '#fca5a5'}`,
+            background: integrity.valid ? '#f0fdf4' : '#fef2f2',
+            color: integrity.valid ? '#166534' : '#991b1b',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+            fontSize: '13px',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600 }}>
+            {integrity.valid ? <ShieldCheck size={16} /> : <ShieldAlert size={16} />}
+            <span>{integrity.valid ? t('page.audit.integrityValid') : t('page.audit.integrityInvalid')}</span>
+          </div>
+          <div style={{ display: 'flex', gap: '16px', fontSize: '12px' }}>
+            <span>{t('page.audit.checkedCount')}: <strong>{integrity.checked}</strong></span>
+            <span>{t('page.audit.mismatchesCount')}: <strong>{integrity.hash_mismatches}</strong></span>
+            <span>{t('page.audit.legacyCount')}: <strong>{integrity.legacy_unhashed}</strong></span>
+          </div>
+        </output>
+      )}
 
       <div style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px', textAlign: 'left' }}>

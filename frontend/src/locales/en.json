@@ -234,7 +234,6 @@
     "overduePaymentCount": "Overdue Payments",
     "contractsAssessed": "Contracts Assessed",
     "highCritical": "High/Critical",
-    "highRiskContracts": "high-risk contracts",
     "portfolioSnapshot": "Portfolio snapshot",
     "snapshotDescription": "A quick read on the operating state of your organization.",
     "criticalAlerts": "Critical alerts",
@@ -322,7 +321,11 @@
       "delegate": "Delegate",
       "escalateTo": "Escalate Step to Role",
       "escalate": "Escalate",
-      "loadWorkflowHistory": "Load Workflow History"
+      "loadWorkflowHistory": "Load Workflow History",
+      "escalateOverdue": "Escalate Overdue",
+      "escalatingOverdue": "Escalating...",
+      "escalateOverdueResult": "Escalated {{count}} overdue workflow step(s)",
+      "escalateOverdueError": "Failed to escalate overdue workflows"
     },
     "users": {
       "orgUsersTitle": "Organization Users & Roles",
@@ -385,7 +388,17 @@
       "module": "Module",
       "entity": "Entity",
       "actor": "Actor ID",
-      "system": "system"
+      "system": "system",
+      "verifyIntegrity": "Verify Hash Chain",
+      "verifyingIntegrity": "Verifying...",
+      "integrityValid": "Audit hash chain verified — no tampering detected",
+      "integrityInvalid": "Audit integrity mismatch detected",
+      "integrityValidToast": "Verified {{count}} audit events with zero mismatches",
+      "integrityInvalidToast": "Detected {{count}} audit hash mismatches",
+      "integrityError": "Failed to verify audit integrity",
+      "checkedCount": "Checked",
+      "mismatchesCount": "Mismatches",
+      "legacyCount": "Legacy Unhashed"
     },
     "reporting": {
       "title": "Executive Intelligence & Analytics (RPT-022)",
@@ -410,7 +423,14 @@
       "activeExposure": "Active Exposure",
       "completionRate": "Completion Rate",
       "scheduledInstallments": "Total Scheduled Installments",
-      "overduePayments": "Overdue Payments"
+      "overduePayments": "Overdue Payments",
+      "financialBreakdown": "Financial Exposure Breakdown",
+      "paidAmount": "Paid",
+      "overdueAmount": "Overdue",
+      "monthlyTrends": "Monthly Portfolio Trends",
+      "contractsCreated": "Contracts Created",
+      "obligationsDue": "Obligations Due",
+      "noChartData": "No data available yet"
     },
     "intelligence": {
       "title": "Intelligence & Optimization",

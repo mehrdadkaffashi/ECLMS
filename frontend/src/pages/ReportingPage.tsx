@@ -2,6 +2,7 @@ import { Activity, CheckCircle2, Download, FileText, GitBranch, RefreshCw } from
 import { useTranslation } from 'react-i18next';
 import { useApp } from '../context/AppContext';
 import { downloadAuthenticated } from '../download';
+import { DonutChart, HorizontalBarChart, TrendBarChart } from '../components/Charts';
 import type { ReportingOverview } from '../types/api';
 
 export default function ReportingPage() {
@@ -30,7 +31,10 @@ export default function ReportingPage() {
           {t('page.reporting.loadingReport')}
         </div>
       ) : (
-        <ReportingCards reporting={reporting} t={t} />
+        <>
+          <ReportingCharts reporting={reporting} t={t} />
+          <ReportingCards reporting={reporting} t={t} />
+        </>
       )}
     </div>
   );
@@ -154,6 +158,46 @@ function ReportingCards({ reporting, t }: { reporting: ReportingOverview; t: (ke
           <span>{t('page.reporting.overduePayments')}: <strong style={{ color: reporting.finances?.overdue_payments ? '#dc2626' : '#166534' }}>{reporting.finances?.overdue_payments || 0}</strong></span>
         </div>
       </div>
+    </div>
+  );
+}
+
+
+function ReportingCharts({ reporting, t }: { reporting: ReportingOverview; t: (key: string) => string }) {
+  const contractStateData = Object.entries(reporting.contracts?.by_state || {}).map(([label, value]) => ({
+    label,
+    value: Number(value) || 0,
+  }));
+  const financialData = [
+    { label: t('page.reporting.paidAmount'), value: Number(reporting.finances?.paid_amount ?? reporting.finances?.paid ?? 0), color: '#059669' },
+    { label: t('page.reporting.activeExposure'), value: Number(reporting.finances?.active_exposure ?? 0), color: '#2563eb' },
+    { label: t('page.reporting.overdueAmount'), value: Number(reporting.finances?.overdue_amount ?? 0), color: '#dc2626' },
+  ];
+
+  return (
+    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px', marginBottom: '24px' }}>
+      <div style={{ background: '#fff', padding: '20px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+        <h3 style={{ fontSize: '15px', margin: '0 0 14px', color: '#0f172a' }}>{t('page.reporting.distributionByState')}</h3>
+        <DonutChart data={contractStateData} title={t('page.reporting.distributionByState')} emptyLabel={t('page.reporting.noChartData')} />
+      </div>
+
+      <div style={{ background: '#fff', padding: '20px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)' }}>
+        <h3 style={{ fontSize: '15px', margin: '0 0 14px', color: '#0f172a' }}>{t('page.reporting.financialBreakdown')}</h3>
+        <HorizontalBarChart data={financialData} title={t('page.reporting.financialBreakdown')} emptyLabel={t('page.reporting.noChartData')} />
+      </div>
+
+      {reporting.trends && reporting.trends.length > 0 && (
+        <div style={{ background: '#fff', padding: '20px', borderRadius: '10px', border: '1px solid #e2e8f0', boxShadow: '0 1px 3px rgba(0,0,0,0.05)', gridColumn: '1 / -1' }}>
+          <h3 style={{ fontSize: '15px', margin: '0 0 14px', color: '#0f172a' }}>{t('page.reporting.monthlyTrends')}</h3>
+          <TrendBarChart
+            trends={reporting.trends}
+            title={t('page.reporting.monthlyTrends')}
+            emptyLabel={t('page.reporting.noChartData')}
+            contractsLabel={t('page.reporting.contractsCreated')}
+            obligationsLabel={t('page.reporting.obligationsDue')}
+          />
+        </div>
+      )}
     </div>
   );
 }

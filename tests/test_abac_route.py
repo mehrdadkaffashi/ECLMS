@@ -62,3 +62,15 @@ def test_abac_demo_requires_authentication():
   with TestClient(app) as client:
     r = client.get('/api/v1/contracts/unknown/abac-demo')
     assert r.json()['error']['code'] == 'UNAUTHORIZED'
+
+
+def test_abac_demo_disabled_in_production(authed_client, monkeypatch):
+  from backend.config import get_settings
+
+  client, admin_headers = authed_client
+  contract_id = _create_contract(client, admin_headers)
+  monkeypatch.setattr(get_settings(), 'environment', 'production')
+
+  r = client.get(f'/api/v1/contracts/{contract_id}/abac-demo', headers=admin_headers)
+  assert r.status_code == 404, r.text
+  assert r.json()['success'] is False
