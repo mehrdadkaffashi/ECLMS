@@ -551,3 +551,32 @@ async def test_termination_rule_ignores_payment_day_terms():
   termination = next((f for f in findings if f.category == 'TERMINATION'), None)
   assert termination is not None
   assert termination.severity == 'LOW'
+
+
+@pytest.mark.asyncio
+async def test_semantic_search_single_pass_rebuild_and_empty_query():
+  from types import SimpleNamespace
+
+  from backend.modules.intelligence.application.semantic_service import SemanticSearchService
+
+  calls = {'list_versions': 0}
+
+  class _StubContracts:
+    async def list_contracts(self, *, organization_id: str, limit: int = 5000):
+      return [SimpleNamespace(id='c-1', title='Master Services Agreement')]
+
+    async def list_versions(self, contract_id: str, *, organization_id: str):
+      calls['list_versions'] += 1
+      return [{'id': 'v-1', 'is_active': True, 'content': 'Indemnification and liability cap clause'}]
+
+  svc = SemanticSearchService(_StubContracts())
+  assert await svc.search('   ', organization_id='org-1') == []
+  assert calls['list_versions'] == 0
+
+  hits = await svc.search('indemnification liability', organization_id='org-1')
+  assert len(hits) == 1
+  assert calls['list_versions'] == 1
+
+  svc.invalidate('org-1')
+  await svc.search('indemnification', organization_id='org-1')
+  assert calls['list_versions'] == 2
