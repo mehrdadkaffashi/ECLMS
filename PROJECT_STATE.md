@@ -1008,3 +1008,15 @@ dirty tree that no session log explained.
   evidence in `quality/Release_Readiness.md` stands as recorded.
 - **Head (alembic):** single head `h5i6j7k8l9m0`. Dev compose config validates;
   prod overlay correctly refuses without secrets.
+
+
+### ✅ Enterprise Finish — Milestones 1–5 (2026-12-17, branch `feat/enterprise-finish`)
+
+Includes:
+
+- **Milestone 1 (Security, Hygiene & P0 Features)**: Guarded `/abac-demo` in production/staging, patched `react-router-dom` to `^7.18.8` (`npm audit --audit-level=high` = 0 vulnerabilities), removed dead/clutter files, wired audit hash-chain verification (`AuditPage`), workflow overdue escalation (`WorkflowsPage`), and SVG charts (`ReportingPage`), and fixed double N+1 in `SemanticSearchService`.
+- **Milestone 2 (Frontend Modularity & Pagination)**: Extracted `ContractAnalysisGrid`, `ContractDocumentsSection`, and `ContractFeedbackSection` from `ContractPanel.tsx` and added `limit=50`/`offset` pagination to `AuditPage.tsx` with 100% EN/FA i18n parity (`512` keys).
+- **Milestone 3 (Test Depth & Coverage)**: Configured Vitest V8 coverage, expanded frontend unit tests to 16 files, added Playwright E2E specs (`enterprise-flows.spec.ts`, `contract-lifecycle.spec.ts`), and added backend intelligence unit tests.
+- **Milestone 4 (Intelligence Persistence)**: Added optional org-scoped disk snapshot persistence (`ECLMS_SEMANTIC_SNAPSHOT_DIR`) to `SemanticSearchService` with atomic writes and cold-start hydration on matching version fingerprints.
+- **Milestone 5 (Release Readiness)**: Added `scripts/load_test.py` async HTTP smoke/load benchmark and updated `CHANGELOG.md` and `PROJECT_STATE.md`.
+- **Local Verification Gates**: `ruff check` (0 errors), `oxlint src e2e` (0 warnings, 0 errors), `tsc --noEmit -p tsconfig.app.json` (0 errors), `npm audit --audit-level=high` (0 vulnerabilities), EN/FA i18n parity (`512 == 512`), and runtime verification of `SemanticSearchService` snapshot persistence. Full `pytest --cov`, PostgreSQL migration cycle, Redis integration, Vitest, Playwright, and Trivy container scans run in GitHub Actions CI upon PR creation.

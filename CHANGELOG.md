@@ -2,6 +2,26 @@
 
 All notable changes to ECLMS are documented here. Dates are YYYY-MM-DD.
 
+## 2026-12-17 - Enterprise Finish (Milestones 1-5)
+
+- **Security & Production Hardening**:
+  - Guarded `GET /api/v1/contracts/{contract_id}/abac-demo` to return `404` in `production`/`staging` environments with regression test coverage.
+  - Upgraded `react-router-dom` from `6.30.6` to `^7.18.8`, clearing all high-severity `npm audit` advisories (`0` vulnerabilities).
+  - Removed tracked legacy clutter (`AdminCenterTab.tsx`, `hello.py`, `tree_of_project.txt`).
+- **Enterprise UI & Modularity**:
+  - Added reusable SVG visualization components (`Charts.tsx`: `DonutChart`, `HorizontalBarChart`, `TrendBarChart`) to `ReportingPage.tsx`.
+  - Wired `GET /api/v1/audit/integrity` hash-chain verification and `limit=50`/`offset` pagination in `AuditPage.tsx`.
+  - Wired `POST /api/v1/workflows/escalate-overdue` overdue escalation trigger in `WorkflowsPage.tsx`.
+  - Decomposed `ContractPanel.tsx` by extracting `ContractAnalysisGrid.tsx`, `ContractDocumentsSection.tsx`, and `ContractFeedbackSection.tsx`.
+  - Maintained 100% EN/FA i18n parity (`512` keys in both locales).
+- **Intelligence Performance & Persistence**:
+  - Fixed double N+1 `list_versions()` query in `SemanticSearchService`, added empty-query short-circuit and `invalidate()`.
+  - Added optional org-scoped disk snapshot persistence (`ECLMS_SEMANTIC_SNAPSHOT_DIR`) with atomic writes and cold-start fingerprint hydration.
+- **Testing & Release Tooling**:
+  - Enabled V8 coverage in `frontend/vitest.config.ts` and expanded frontend unit tests to 16 Vitest files (`Charts`, `AuditPage`, `ReportingPage`, `WorkflowsPage`, `LoginPage`, `DashboardTab`, `ContractAnalysisGrid`, `ContractDocumentsSection`, `ContractFeedbackSection`, `ContractAccessPanel`, `FinancesTab`, `ObligationsTab`, plus existing suites).
+  - Added Playwright E2E specs (`enterprise-flows.spec.ts`, `contract-lifecycle.spec.ts`) and expanded backend intelligence unit tests.
+  - Added `scripts/load_test.py` for async API concurrency and p50/p95/p99 latency verification.
+
 ## 2026-09-28 - Persian i18n (FR-0210)
 
 - **FR-0210 closed**: All new page components now use `t()` with full en/fa locale coverage
