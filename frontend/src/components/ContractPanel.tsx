@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Save, History, Upload, FileText, AlertTriangle, FileSearch, CheckCircle2, AlertCircle, ShieldAlert, Download, Eye, X } from 'lucide-react';
+import { ArrowLeft, Save, Upload, FileText, FileSearch, CheckCircle2, AlertCircle, ShieldAlert, Download, Eye, X } from 'lucide-react';
 import { api, ApiError, raw } from '../api';
 import { downloadAuthenticated } from '../download';
 import ContractStructureEditor from './ContractStructureEditor';
 import type { ContractNode } from './ContractStructureEditor';
 import { sanitizeRichHtml } from './richTextUtils';
 import ContractAccessPanel from './ContractAccessPanel';
+import ContractAnalysisGrid from './ContractAnalysisGrid';
 
 interface Props {
   contractId: string;
@@ -48,14 +49,6 @@ const stateSt = (s: string) => {
   }
 };
 
-const riskSt = (s: string) => {
-  switch (s) {
-    case 'CRITICAL': return { bg: '#fee2e2', color: '#991b1b' };
-    case 'HIGH': return { bg: '#ffedd5', color: '#9a3412' };
-    case 'MEDIUM': return { bg: '#fef3c7', color: '#92400e' };
-    default: return { bg: '#dcfce7', color: '#166534' };
-  }
-};
 
 const LIFECYCLE_STATES = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'EXECUTED', 'ACTIVE'];
 const MAX_DOCUMENT_BYTES = 10 * 1024 * 1024;
@@ -497,94 +490,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
       </div>
 
       {/* Versions + AI review + clauses */}
-      <div className="contract-workspace__analysis" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '24px' }}>
-        <div>
-          <h3 style={{ fontSize: '15px', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <History size={16} color="#7c3aed" /> Versions
-          </h3>
-          {versions.length === 0 ? (
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>No versions yet.</div>
-          ) : (
-            versions.map(v => (
-              <div key={v.id} style={{ ...docBox(), display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '13px', color: '#0f172a' }}>v{v.version_number}{v.is_active ? ' (active)' : ''}</div>
-                  <div style={{ fontSize: '11px', color: '#64748b' }}>{new Date(v.created_at).toLocaleString()}</div>
-                </div>
-                {v.content && <div style={{ fontSize: '11px', color: '#7c3aed', fontWeight: 600 }}>{v.content.length.toLocaleString()} chars</div>}
-              </div>
-            ))
-          )}
-        </div>
-
-        <div>
-          <h3 style={{ fontSize: '15px', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <AlertTriangle size={16} color="#d97706" /> AI Review
-          </h3>
-          {!review ? (
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>Run "AI Review" to analyze the active version's content.</div>
-          ) : (
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
-                <span style={pill(review.overall_risk_level)}>{review.overall_risk_level}</span>
-                <span style={{ fontSize: '12px', color: '#64748b' }}>provider {review.provider} · v{review.version_number}</span>
-              </div>
-              {review.warnings && review.warnings.length > 0 && (
-                <div style={{ fontSize: '11px', color: '#92400e', background: '#fef3c7', padding: '6px 10px', borderRadius: '6px', marginBottom: '10px' }}>
-                  The LLM reviewer was unavailable (rate limit or outage). Showing deterministic rules findings instead. Retry shortly or check <code>ECLMS_LLM_API_URL</code> / <code>ECLMS_LLM_API_KEY</code>.
-                </div>
-              )}
-              {(review.findings || []).length === 0 ? (
-                <div style={{ fontSize: '12px', color: '#94a3b8' }}>No findings.</div>
-              ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
-                  {(review.findings || []).map((f: ReviewFinding, i: number) => (
-                    <div key={i} style={{ padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0', borderLeft: '4px solid ' + riskSt(f.severity).color, background: '#f8fafc' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                        <span style={{ fontWeight: 600, fontSize: '12px', color: '#0f172a' }}>{f.title}</span>
-                        <span style={pill(f.severity)}>{f.severity}</span>
-                      </div>
-                      <div style={{ fontSize: '11px', color: '#64748b' }}>{f.message}</div>
-                      {f.suggestion && <div style={{ fontSize: '11px', color: '#166534', marginTop: '4px' }}>→ {f.suggestion}</div>}
-                    </div>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div>
-          <h3 style={{ fontSize: '15px', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <FileSearch size={16} color="#7c3aed" /> Clause Analysis
-          </h3>
-          {!clauses ? (
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>Run "Analyze Clauses" to parse typed clauses from the text.</div>
-          ) : (
-            <div>
-              {(clauses.missing_recommended_types || []).length > 0 && (
-                <div style={{ marginBottom: '10px', fontSize: '12px' }}>
-                  <span style={{ fontWeight: 600, color: '#92400e' }}>Missing:</span>{' '}
-                  {(clauses.missing_recommended_types || []).map((m: string) => (
-                    <span key={m} style={{ background: '#fef3c7', color: '#92400e', padding: '2px 8px', borderRadius: '10px', fontWeight: 600, marginRight: '4px', fontSize: '11px' }}>{m}</span>
-                  ))}
-                </div>
-              )}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '280px', overflowY: 'auto' }}>
-                {(clauses.clauses || []).map((cl: ClauseFinding, i: number) => (
-                  <div key={i} style={{ padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '4px' }}>
-                      <span style={{ fontWeight: 600, fontSize: '12px', color: '#0f172a' }}>{cl.title}</span>
-                      <span style={pill(cl.risk_level)}>{cl.risk_level}</span>
-                    </div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>{cl.analysis_notes}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
+      <ContractAnalysisGrid versions={versions} review={review} clauses={clauses} />
 
       <div style={{ marginTop: '24px', borderTop: '1px solid #e2e8f0', paddingTop: '18px' }}>
         <h3 style={{ fontSize: '15px', margin: '0 0 12px' }}>Review feedback and manager merge</h3>
@@ -627,4 +533,3 @@ const label = (): React.CSSProperties => ({ display: 'block', fontSize: '12px', 
 const banner = (bg: string, color: string): React.CSSProperties => ({ background: bg, color, padding: '10px', borderRadius: '6px', marginBottom: '16px', fontSize: '14px', display: 'flex', alignItems: 'center', gap: '8px' });
 const emptyBox = (): React.CSSProperties => ({ background: '#fff', padding: '40px', textAlign: 'center', borderRadius: '10px', border: '1px solid #e2e8f0', color: '#64748b' });
 const kv = (): React.CSSProperties => ({ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #f1f5f9', fontSize: '13px' });
-const docBox = (): React.CSSProperties => ({ padding: '10px 12px', borderRadius: '6px', border: '1px solid #e2e8f0', background: '#f8fafc', marginBottom: '6px' });
