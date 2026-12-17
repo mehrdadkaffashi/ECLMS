@@ -580,3 +580,38 @@ async def test_semantic_search_single_pass_rebuild_and_empty_query():
   svc.invalidate('org-1')
   await svc.search('indemnification', organization_id='org-1')
   assert calls['list_versions'] == 2
+
+
+@pytest.mark.asyncio
+async def test_semantic_search_invalidate_all_and_cache_hit():
+  from types import SimpleNamespace
+
+  from backend.modules.intelligence.application.semantic_service import SemanticSearchService
+
+  calls = {'list_versions': 0}
+
+  class _StubContracts:
+    async def list_contracts(self, *, organization_id: str, limit: int = 5000):
+      return [SimpleNamespace(id=f'{organization_id}-c1', title='NDA Agreement')]
+
+    async def list_versions(self, contract_id: str, *, organization_id: str):
+      calls['list_versions'] += 1
+      return [{'id': f'{contract_id}-v1', 'is_active': True, 'content': 'Confidentiality and non-disclosure terms'}]
+
+  svc = SemanticSearchService(_StubContracts())
+  await svc.search('confidentiality', organization_id='org-a')
+  await svc.search('confidentiality', organization_id='org-b')
+  assert svc.indexed_at is not None
+
+  svc.invalidate()  # clears all organizations
+  hits = await svc.search('non-disclosure', organization_id='org-a')
+  assert len(hits) == 1
+  assert calls['list_versions'] == 3
+
+
+@pytest.mark.asyncio
+async def test_rule_based_review_provider_empty_and_missing_clauses():
+  provider = RuleBasedReviewProvider()
+  findings = await provider.review('Short bare agreement with no standard protections.')
+  assert isinstance(findings, list)
+  assert len(findings) >= 1
