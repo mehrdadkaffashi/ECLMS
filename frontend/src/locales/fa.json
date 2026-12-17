@@ -398,7 +398,10 @@
       "integrityError": "خطا در بررسی یکپارچگی ممیزی",
       "checkedCount": "بررسی‌شده",
       "mismatchesCount": "عدم تطابق",
-      "legacyCount": "قدیمی بدون هش"
+      "legacyCount": "قدیمی بدون هش",
+      "pageIndicator": "صفحه {{page}}",
+      "previousPage": "قبلی",
+      "nextPage": "بعدی"
     },
     "reporting": {
       "title": "هوش اجرایی و تحلیل (RPT-022)",

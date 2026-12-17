@@ -398,7 +398,10 @@
       "integrityError": "Failed to verify audit integrity",
       "checkedCount": "Checked",
       "mismatchesCount": "Mismatches",
-      "legacyCount": "Legacy Unhashed"
+      "legacyCount": "Legacy Unhashed",
+      "pageIndicator": "Page {{page}}",
+      "previousPage": "Previous",
+      "nextPage": "Next"
     },
     "reporting": {
       "title": "Executive Intelligence & Analytics (RPT-022)",

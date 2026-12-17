@@ -1,10 +1,11 @@
-import { useState } from 'react';
-import { Download, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ChevronLeft, ChevronRight, Download, RefreshCw, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { api } from '../api';
 import { useApp } from '../context/AppContext';
 import { downloadAuthenticated } from '../download';
 import { toast } from '../toast';
+import type { AuditItem } from '../types/api';
 
 interface AuditIntegrityResult {
   checked: number;
@@ -13,11 +14,40 @@ interface AuditIntegrityResult {
   valid: boolean;
 }
 
+const PAGE_SIZE = 50;
+
 export default function AuditPage() {
   const { t } = useTranslation();
   const { token, headers, auditLogs, refreshAudit } = useApp();
   const [integrity, setIntegrity] = useState<AuditIntegrityResult | null>(null);
   const [verifying, setVerifying] = useState(false);
+  const [page, setPage] = useState(0);
+  const [pagedLogs, setPagedLogs] = useState<AuditItem[] | null>(null);
+  const [loadingPage, setLoadingPage] = useState(false);
+
+  const displayedLogs = page === 0 && pagedLogs === null ? auditLogs : (pagedLogs ?? []);
+
+  useEffect(() => {
+    if (page === 0) {
+      setPagedLogs(null);
+      return;
+    }
+    let cancelled = false;
+    setLoadingPage(true);
+    api<{ items: AuditItem[] }>(`/api/v1/audit?limit=${PAGE_SIZE}&offset=${page * PAGE_SIZE}`, {}, headers)
+      .then(res => {
+        if (!cancelled) setPagedLogs(res.items || []);
+      })
+      .catch(e => {
+        if (!cancelled) toast.error(e instanceof Error ? e.message : t('page.audit.integrityError'));
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingPage(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [page, headers, t]);
 
   const handleVerifyIntegrity = async () => {
     setVerifying(true);
@@ -52,10 +82,19 @@ export default function AuditPage() {
           >
             <ShieldCheck size={14} /> {verifying ? t('page.audit.verifyingIntegrity') : t('page.audit.verifyIntegrity')}
           </button>
-          <button onClick={refreshAudit} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+          <button
+            onClick={() => {
+              setPage(0);
+              refreshAudit();
+            }}
+            style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}
+          >
             <RefreshCw size={14} /> {t('common.refresh')}
           </button>
-          <button onClick={() => downloadAuthenticated('/api/v1/audit/export.csv?limit=500', { Authorization: `Bearer ${token}` }, `audit_export_${Date.now()}.csv`)} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
+          <button
+            onClick={() => downloadAuthenticated('/api/v1/audit/export.csv?limit=500', { Authorization: `Bearer ${token}` }, `audit_export_${Date.now()}.csv`)}
+            style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}
+          >
             <Download size={14} /> {t('page.audit.exportCsv')}
           </button>
         </div>
@@ -102,11 +141,13 @@ export default function AuditPage() {
             </tr>
           </thead>
           <tbody>
-            {auditLogs.length === 0 ? (
+            {displayedLogs.length === 0 ? (
               <tr>
-                <td colSpan={5} style={{ padding: '32px', textAlign: 'center', color: '#94a3b8' }}>{t('page.audit.noRecords')}</td>
+                <td colSpan={5} style={{ padding: '32px', textAlign: 'center', color: '#94a3b8' }}>
+                  {loadingPage ? t('common.loading') : t('page.audit.noRecords')}
+                </td>
               </tr>
-            ) : auditLogs.map(a => (
+            ) : displayedLogs.map(a => (
               <tr key={a.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                 <td style={{ padding: '12px 16px', color: '#64748b', whiteSpace: 'nowrap' }}>{new Date(a.created_at).toLocaleString()}</td>
                 <td style={{ padding: '12px 16px' }}><code style={{ background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px', color: '#7c3aed', fontWeight: 600 }}>{a.event_type}</code></td>
@@ -117,6 +158,26 @@ export default function AuditPage() {
             ))}
           </tbody>
         </table>
+      </div>
+
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '12px', fontSize: '13px', color: '#64748b' }}>
+        <span>{t('page.audit.pageIndicator', { page: page + 1 })}</span>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button
+            onClick={() => setPage(p => Math.max(0, p - 1))}
+            disabled={page === 0 || loadingPage}
+            style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '5px 10px', borderRadius: '6px', cursor: page === 0 ? 'not-allowed' : 'pointer', opacity: page === 0 ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}
+          >
+            <ChevronLeft size={14} /> {t('page.audit.previousPage')}
+          </button>
+          <button
+            onClick={() => setPage(p => p + 1)}
+            disabled={displayedLogs.length < PAGE_SIZE || loadingPage}
+            style={{ background: '#fff', border: '1px solid #cbd5e1', padding: '5px 10px', borderRadius: '6px', cursor: displayedLogs.length < PAGE_SIZE ? 'not-allowed' : 'pointer', opacity: displayedLogs.length < PAGE_SIZE ? 0.5 : 1, display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: '12px' }}
+          >
+            {t('page.audit.nextPage')} <ChevronRight size={14} />
+          </button>
+        </div>
       </div>
     </div>
   );

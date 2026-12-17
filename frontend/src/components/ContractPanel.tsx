@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeft, Save, Upload, FileText, FileSearch, CheckCircle2, AlertCircle, ShieldAlert, Download, Eye, X } from 'lucide-react';
+import { ArrowLeft, Save, FileSearch, CheckCircle2, AlertCircle, ShieldAlert, Eye, X } from 'lucide-react';
 import { api, ApiError, raw } from '../api';
 import { downloadAuthenticated } from '../download';
 import ContractStructureEditor from './ContractStructureEditor';
@@ -7,6 +7,8 @@ import type { ContractNode } from './ContractStructureEditor';
 import { sanitizeRichHtml } from './richTextUtils';
 import ContractAccessPanel from './ContractAccessPanel';
 import ContractAnalysisGrid from './ContractAnalysisGrid';
+import ContractDocumentsSection from './ContractDocumentsSection';
+import ContractFeedbackSection, { type ContractFeedbackItem } from './ContractFeedbackSection';
 
 interface Props {
   contractId: string;
@@ -32,7 +34,6 @@ interface ContractDetail {
 interface Version { id: string; version_number: number; title: string; counterparty: string; content: string | null; structure?: ContractNode[] | null; is_active: boolean; created_at: string; }
 interface DocumentItem { id: string; contract_id: string; doc_type: string; title: string; created_at: string; version_count?: number; }
 interface WorkflowSummary { id: string; contract_id: string; status: string; current_step?: string; current_step_role?: string; steps: { name: string; status: string; assigned_role: string }[]; }
-interface Feedback { id: string; version_id: string; reviewer_id: string; reviewer_role: string; kind: string; body: string; proposed_text?: string; assignment_id?: string; status: string; created_at: string; }
 interface Obligation { id: string; description: string; due_date: string; status: string; }
 interface SignatureRecipient { name: string; email: string; role: string; recipient_type: 'SIGNER' | 'APPROVER' | 'WITNESS' | 'CC'; organization_role: string; order: number; }
 interface ReviewFinding { severity: string; title: string; message: string; suggestion?: string; }
@@ -90,10 +91,10 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
   // default. Explicit Rules/LLM choices remain available as overrides.
   const [reviewProvider, setReviewProvider] = useState('default');
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState<Feedback[]>([]);
+  const [feedback, setFeedback] = useState<ContractFeedbackItem[]>([]);
   const [obligations, setObligations] = useState<Obligation[]>([]);
   const [mergeContent, setMergeContent] = useState('');
-  const [mergeTarget, setMergeTarget] = useState<Feedback | null>(null);
+  const [mergeTarget, setMergeTarget] = useState<ContractFeedbackItem | null>(null);
   const [exporting, setExporting] = useState('');
   const [pdfPreviewUrl, setPdfPreviewUrl] = useState('');
   const [signaturePackage, setSignaturePackage] = useState<{ package_id: string; version_number: number; status: string; signers: SignatureRecipient[] } | null>(null);
@@ -120,7 +121,7 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
         setWorkflow((running.items || []).find((item: WorkflowSummary) => item.contract_id === contractId) || null);
       } catch { setWorkflow(null); }
       try {
-        const reviewItems = await api<{ items: Feedback[] }>(`/api/v1/contracts/${contractId}/feedback`, options, headers);
+        const reviewItems = await api<{ items: ContractFeedbackItem[] }>(`/api/v1/contracts/${contractId}/feedback`, options, headers);
         setFeedback(reviewItems.items || []);
       } catch { setFeedback([]); }
       try {
@@ -135,13 +136,13 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
     finally { if (!signal?.aborted) setLoading(false); }
   };
 
-  const decideFeedback = async (item: Feedback, status: 'ACCEPTED' | 'REJECTED') => {
+  const decideFeedback = async (item: ContractFeedbackItem, status: 'ACCEPTED' | 'REJECTED') => {
     setError(''); setMsg('');
     try {
       await api<unknown>(`/api/v1/contracts/feedback/${item.id}/decision`, {
         method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ status }),
       }, headers);
-      setMsg(`Feedback ${status.toLowerCase()}`);
+      setMsg(`ContractFeedbackItem ${status.toLowerCase()}`);
       await load();
     } catch (e: unknown) { if (e instanceof ApiError && e.status === 409) { setConflictOpen(true); await load(); } setError(errorMessage(e, 'Save failed')); }
   };
@@ -446,74 +447,31 @@ export default function ContractPanel({ contractId, headers, onClose, onUpdated 
         </div>
 
         {/* Documents */}
-        <div>
-          <h3 style={{ fontSize: '15px', margin: '0 0 14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <Upload size={16} color="#7c3aed" /> Documents ({documents.length})
-          </h3>
-          <form onSubmit={uploadDoc} style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '14px' }}>
-            <div className="contract-workspace__upload" style={{ display: 'flex', gap: '8px' }}>
-              <select value={docType} onChange={e => setDocType(e.target.value)} style={{ ...input(), width: '160px', background: '#fff' }}>
-                <option value="attachment">Attachment</option>
-                <option value="contract">Contract</option>
-                <option value="amendment">Amendment</option>
-                {signaturePackage?.status === 'SIGNED' && <option value="signed_contract">Executed signed contract</option>}
-              </select>
-              <input type="file" onChange={e => setFile(e.target.files?.[0] || null)} style={{ flex: 1, fontSize: '12px' }} />
-              <button type="submit" disabled={uploading || !file} style={btn('primary')}>{uploading ? 'Uploading…' : 'Upload'}</button>
-            </div>
-          </form>
-          {signaturePackage?.status === 'SIGNED' && <div style={{ marginBottom: '12px', background: '#ecfdf5', color: '#166534', border: '1px solid #86efac', borderRadius: '7px', padding: '9px', fontSize: '11px' }}>Signature recorded. Upload the executed signed contract above to complete the repository record.</div>}
-          {documents.length === 0 ? (
-            <div style={{ fontSize: '12px', color: '#94a3b8' }}>No documents uploaded for this contract.</div>
-          ) : (
-            documents.map(d => (
-              <div key={d.id} className="contract-workspace__document" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '6px', background: '#f8fafc' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <FileText size={14} color="#7c3aed" />
-                  <div>
-                    <div style={{ fontSize: '13px', fontWeight: 600, color: '#0f172a' }}>{d.title}</div>
-                    <div style={{ fontSize: '11px', color: '#64748b' }}>{d.doc_type} · {d.version_count || 1} version(s)</div>
-                  </div>
-                </div>
-                <span style={{ fontSize: '11px', color: '#64748b' }}>{new Date(d.created_at).toLocaleDateString()}</span>
-                <button
-                  onClick={() => downloadAuthenticated(`/api/v1/documents/${d.id}/download`, headers, d.title)}
-                  style={btn('outline')}
-                  title="Download latest version"
-                >
-                  <Download size={14} /> Download
-                </button>
-              </div>
-            ))
-          )}
-        </div>
+        <ContractDocumentsSection
+          documents={documents}
+          headers={headers}
+          docType={docType}
+          setDocType={setDocType}
+          file={file}
+          setFile={setFile}
+          uploading={uploading}
+          isSigned={signaturePackage?.status === 'SIGNED'}
+          onUpload={uploadDoc}
+        />
       </div>
 
       {/* Versions + AI review + clauses */}
       <ContractAnalysisGrid versions={versions} review={review} clauses={clauses} />
 
-      <div style={{ marginTop: '24px', borderTop: '1px solid #e2e8f0', paddingTop: '18px' }}>
-        <h3 style={{ fontSize: '15px', margin: '0 0 12px' }}>Review feedback and manager merge</h3>
-        {feedback.length === 0 ? <div style={{ fontSize: '12px', color: '#94a3b8' }}>No legal or financial feedback has been submitted.</div> : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            {feedback.map(item => <div key={item.id} style={{ border: '1px solid #e2e8f0', borderRadius: '8px', padding: '10px', background: item.status === 'OPEN' ? '#fff' : '#f8fafc' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', gap: '10px' }}><strong>{item.reviewer_role} · {item.kind}</strong><span style={pill(item.status)}>{item.status}</span></div>
-              <div style={{ fontSize: '12px', color: '#475569', margin: '6px 0' }}>{item.body}</div>
-              {item.proposed_text && <pre style={{ whiteSpace: 'pre-wrap', fontSize: '11px', background: '#f1f5f9', padding: '8px', borderRadius: '5px' }}>{item.proposed_text}</pre>}
-              {item.status === 'OPEN' && <div style={{ display: 'flex', gap: '6px' }}>
-                {item.kind === 'SUGGESTION' && <button onClick={() => { setMergeTarget(item); setMergeContent(item.proposed_text || ''); }} style={btn('primary')}>Merge as new version</button>}
-                <button onClick={() => decideFeedback(item, 'ACCEPTED')} style={btn('outline')}>Accept</button>
-                <button onClick={() => decideFeedback(item, 'REJECTED')} style={btn('ghost')}>Reject</button>
-              </div>}
-            </div>)}
-          </div>
-        )}
-        {mergeTarget && <form onSubmit={mergeFeedback} style={{ marginTop: '14px', padding: '12px', background: '#f5f3ff', borderRadius: '8px' }}>
-          <strong style={{ fontSize: '13px' }}>Review the official version before publishing</strong>
-          <textarea value={mergeContent} onChange={e => setMergeContent(e.target.value)} rows={8} required style={{ ...input(), margin: '10px 0', fontFamily: 'monospace', fontSize: '12px' }} />
-          <div style={{ display: 'flex', gap: '8px' }}><button type="submit" style={btn('primary')}>Publish new official version</button><button type="button" onClick={() => setMergeTarget(null)} style={btn('ghost')}>Cancel</button></div>
-        </form>}
-      </div>
+      <ContractFeedbackSection
+        feedback={feedback}
+        mergeTarget={mergeTarget}
+        mergeContent={mergeContent}
+        setMergeTarget={setMergeTarget}
+        setMergeContent={setMergeContent}
+        onDecide={decideFeedback}
+        onMerge={mergeFeedback}
+      />
     </div>
   );
 }
