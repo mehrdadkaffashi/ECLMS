@@ -129,3 +129,31 @@ class InMemoryVectorIndex:
   @property
   def size(self) -> int:
     return len(self._documents)
+
+  def export_documents(self, organization_id: str) -> list[dict]:
+    return [
+      {
+        'document_id': d.document_id,
+        'contract_id': d.contract_id,
+        'title': d.title,
+        'text': d.text,
+        'organization_id': d.organization_id,
+        'vector': d.vector,
+      }
+      for d in self._documents
+      if d.organization_id == organization_id
+    ]
+
+  def load_documents(self, organization_id: str, items: list[dict]) -> None:
+    self.clear(organization_id)
+    for item in items:
+      self.upsert(
+        IndexedDocument(
+          document_id=str(item['document_id']),
+          contract_id=str(item['contract_id']),
+          title=str(item['title']),
+          text=str(item['text']),
+          organization_id=organization_id,
+          vector=[float(x) for x in item['vector']],
+        )
+      )

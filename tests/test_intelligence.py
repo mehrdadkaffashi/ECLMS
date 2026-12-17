@@ -615,3 +615,32 @@ async def test_rule_based_review_provider_empty_and_missing_clauses():
   findings = await provider.review('Short bare agreement with no standard protections.')
   assert isinstance(findings, list)
   assert len(findings) >= 1
+
+
+@pytest.mark.asyncio
+async def test_semantic_search_snapshot_persistence_and_invalidation(tmp_path):
+  from types import SimpleNamespace
+
+  from backend.modules.intelligence.application.semantic_service import SemanticSearchService
+
+  class _StubContracts:
+    async def list_contracts(self, *, organization_id: str, limit: int = 5000):
+      return [SimpleNamespace(id='c-snap', title='Master Data Processing Agreement')]
+
+    async def list_versions(self, contract_id: str, *, organization_id: str):
+      return [{'id': 'v-snap', 'is_active': True, 'content': 'GDPR subprocessor audit rights and breach notice'}]
+
+  svc1 = SemanticSearchService(_StubContracts(), snapshot_dir=tmp_path)
+  hits1 = await svc1.search('GDPR breach notice', organization_id='org-snap')
+  assert len(hits1) == 1
+  snapshot_file = tmp_path / 'org-snap.json'
+  assert snapshot_file.is_file()
+
+  # Fresh service instance hydrates directly from snapshot on matching fingerprint
+  svc2 = SemanticSearchService(_StubContracts(), snapshot_dir=tmp_path)
+  hits2 = await svc2.search('subprocessor audit', organization_id='org-snap')
+  assert len(hits2) == 1
+  assert hits2[0]['contract_id'] == 'c-snap'
+
+  svc2.invalidate('org-snap')
+  assert not snapshot_file.exists()
