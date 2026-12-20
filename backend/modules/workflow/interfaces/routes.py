@@ -124,7 +124,7 @@ async def list_workflows(
     limit=limit,
     offset=offset,
   )
-  total = await _service(request).count_for_organization(organization_id=actor.organization_id)
+  total = await _service(request).count_for_organization(organization_id=actor.organization_id, status=status)
   return ok(
     {
       'items': [_serialize(workflow) for workflow in workflows],

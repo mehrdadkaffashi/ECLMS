@@ -125,7 +125,14 @@
     "commentReason": "Comment / Reason",
     "workflowHistory": "Execution History Log",
     "loadHistory": "Load Workflow History",
-    "historyPrompt": "Click \"Load Workflow History\" below to view audit trail."
+    "historyPrompt": "Click \"Load Workflow History\" below to view audit trail.",
+    "statusAll": "All",
+    "contractColumn": "Contract",
+    "currentStepColumn": "Current Step",
+    "actionsColumn": "Actions",
+    "backToList": "All workflows",
+    "noWorkflowsYet": "No workflows yet",
+    "loadError": "Unable to load workflows"
   },
   "obligations": {
     "title": "Obligations",
@@ -273,6 +280,7 @@
     "portfolioMomentum": "Portfolio momentum",
     "momentumDescription": "Monthly activity across contracts, obligations, and scheduled cash.",
     "trendData": "Trend data will appear as portfolio activity accumulates.",
+    "reportingUnavailable": "Reporting data is temporarily unavailable",
     "contractsCreated": "Contracts created",
     "obligationsDue": "Obligations due",
     "paymentValue": "Payment value",
@@ -437,6 +445,7 @@
       "refreshAnalytics": "Refresh Analytics",
       "downloadCsv": "Download CSV",
       "loadingReport": "Loading analytics report...",
+      "loadError": "Unable to load analytics report",
       "contractAnalytics": "Contract Analytics",
       "activeContracts": "Active Contracts",
       "avgLifecycle": "Avg Lifecycle (Days)",

@@ -11,6 +11,7 @@ row with ``current_version_id = NULL``.
 
 from __future__ import annotations
 
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING
 
 from backend.core.events import Event
@@ -22,6 +23,20 @@ from infrastructure.database import unit_of_work
 
 if TYPE_CHECKING:
   from backend.core.events import EventBus
+
+
+def _parse_iso_datetime(value: str | None) -> datetime | None:
+  if not value:
+    return None
+  try:
+    raw = value.strip()
+    if len(raw) == 10:
+      parsed_date = date.fromisoformat(raw)
+      return datetime(parsed_date.year, parsed_date.month, parsed_date.day, tzinfo=UTC)
+    dt = datetime.fromisoformat(raw)
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+  except ValueError:
+    return None
 
 
 class ContractService:
@@ -53,7 +68,11 @@ class ContractService:
     tags: list[str] | None = None,
     content: str | None = None,
     structure: list[dict] | None = None,
+    effective_date: datetime | None = None,
+    expiry_date: datetime | None = None,
   ) -> Contract:
+    if effective_date is not None and expiry_date is not None and expiry_date < effective_date:
+      raise ValidationError('Expiry date cannot be earlier than effective date')
     contract = Contract(
       title=title,
       reference_number=reference_number,
@@ -62,6 +81,8 @@ class ContractService:
       owner_id=owner_id,
     )
     contract.tags = self._normalize_tags(tags)
+    contract.effective_date = effective_date
+    contract.expiry_date = expiry_date
     # The contract row and its first version are one unit: a contract with no
     # version is not a valid aggregate.
     async with unit_of_work():
@@ -92,6 +113,8 @@ class ContractService:
     organization_id: str,
     owner_id: str,
     tags: list[str] | None = None,
+    effective_date: datetime | None = None,
+    expiry_date: datetime | None = None,
   ) -> Contract:
     """Prepare a contract from an approved template (Phase 6 slice 1).
 
@@ -105,6 +128,8 @@ class ContractService:
       content, normalized_fields = prepare_from_template(template, field_values)
     except ValueError as exc:
       raise ValidationError(str(exc)) from exc
+    resolved_effective = effective_date or _parse_iso_datetime(normalized_fields.get('effective_date'))
+    resolved_expiry = expiry_date or _parse_iso_datetime(normalized_fields.get('expiry_date'))
     # One transaction spanning creation and provenance, so `contract.created`
     # is not observable before `template_key` is persisted.
     async with unit_of_work():
@@ -116,6 +141,8 @@ class ContractService:
         owner_id=owner_id,
         tags=tags,
         content=content,
+        effective_date=resolved_effective,
+        expiry_date=resolved_expiry,
       )
       contract.template_key = template.key
       contract.template_fields = normalized_fields
@@ -212,6 +239,8 @@ class ContractService:
     content: str | None = None,
     structure: list[dict] | None = None,
     tags: list[str] | None = None,
+    effective_date: datetime | None = None,
+    expiry_date: datetime | None = None,
     ai_metadata: dict | None = None,
     event_type: str = 'contract.updated',
     actor_id: str | None = None,
@@ -226,6 +255,10 @@ class ContractService:
     contract = await self._require_scoped(contract_id, organization_id)
     if expected_version_id is not None and contract.current_version_id != expected_version_id:
       raise ConflictError('Contract changed since you opened it. Reload before saving.', details={'current_version_id': contract.current_version_id, 'expected_version_id': expected_version_id})
+    next_effective = effective_date if effective_date is not None else contract.effective_date
+    next_expiry = expiry_date if expiry_date is not None else contract.expiry_date
+    if next_effective is not None and next_expiry is not None and next_expiry < next_effective:
+      raise ValidationError('Expiry date cannot be earlier than effective date')
     if title is not None:
       contract.title = title
     if reference_number is not None:
@@ -234,6 +267,10 @@ class ContractService:
       contract.counterparty = counterparty
     if tags is not None:
       contract.tags = self._normalize_tags(tags)
+    if effective_date is not None:
+      contract.effective_date = effective_date
+    if expiry_date is not None:
+      contract.expiry_date = expiry_date
     contract.updated_at = utc_now()
     if content is None or structure is None:
       # A metadata-only update (title/reference/counterparty/tags) must not

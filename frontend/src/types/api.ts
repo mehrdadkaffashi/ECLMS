@@ -276,6 +276,8 @@ export interface Contract {
   organization_id?: string;
   current_version_id?: string;
   created_at?: string;
+  effective_date?: string | null;
+  expiry_date?: string | null;
   tags?: string[];
 }
 

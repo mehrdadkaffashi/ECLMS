@@ -125,7 +125,14 @@
     "commentReason": "توضیح / دلیل",
     "workflowHistory": "تاریخچه اجرا",
     "loadHistory": "بارگذاری تاریخچه",
-    "historyPrompt": "برای مشاهده ردیف حساب، روی \"بارگذاری تاریخچه\" کلیک کنید."
+    "historyPrompt": "برای مشاهده ردیف حساب، روی \"بارگذاری تاریخچه\" کلیک کنید.",
+    "statusAll": "همه",
+    "contractColumn": "قرارداد",
+    "currentStepColumn": "مرحله فعلی",
+    "actionsColumn": "عملیات",
+    "backToList": "همه گردش‌کارها",
+    "noWorkflowsYet": "هنوز گردش‌کاری وجود ندارد",
+    "loadError": "بارگذاری گردش‌کارها ناموفق بود"
   },
   "obligations": {
     "title": "تعهدات",
@@ -273,6 +280,7 @@
     "portfolioMomentum": "روند پرتفوی",
     "momentumDescription": "فعالیت ماهانه قراردادها، تعهدات و جریان نقدی برنامه‌ریزی‌شده.",
     "trendData": "با افزایش فعالیت پرتفوی، داده‌های روند نمایش داده می‌شوند.",
+    "reportingUnavailable": "داده‌های گزارش در حال حاضر در دسترس نیست",
     "contractsCreated": "قراردادهای ایجادشده",
     "obligationsDue": "تعهدات سررسیدشده",
     "paymentValue": "ارزش پرداخت‌ها",
@@ -437,6 +445,7 @@
       "refreshAnalytics": "تازه‌سازی تحلیل",
       "downloadCsv": "دانلود CSV",
       "loadingReport": "در حال بارگذاری گزارش تحلیل...",
+      "loadError": "بارگذاری گزارش تحلیل ناموفق بود",
       "contractAnalytics": "تحلیل قراردادها",
       "activeContracts": "قراردادهای فعال",
       "avgLifecycle": "میانگین چرخه حیات (روز)",

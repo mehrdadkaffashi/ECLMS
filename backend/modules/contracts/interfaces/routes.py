@@ -62,6 +62,8 @@ class CreateContractRequest(BaseModel):
   content: str | None = Field(default=None, max_length=200_000)
   structure: list[dict] | None = None
   tags: list[str] | None = Field(default=None, max_length=30)
+  effective_date: datetime | None = None
+  expiry_date: datetime | None = None
 
 
 class CreateFromTemplateRequest(BaseModel):
@@ -71,6 +73,8 @@ class CreateFromTemplateRequest(BaseModel):
   counterparty: str = Field(min_length=1, max_length=200)
   field_values: dict[str, str] = Field(default_factory=dict)
   tags: list[str] | None = Field(default=None, max_length=30)
+  effective_date: datetime | None = None
+  expiry_date: datetime | None = None
 
 
 class DraftRequest(BaseModel):
@@ -119,6 +123,8 @@ class UpdateContractRequest(BaseModel):
   content: str | None = Field(default=None, max_length=200_000)
   structure: list[dict] | None = None
   tags: list[str] | None = Field(default=None, max_length=30)
+  effective_date: datetime | None = None
+  expiry_date: datetime | None = None
 
 
 class TransitionRequest(BaseModel):
@@ -326,6 +332,8 @@ async def create_contract_from_template(payload: CreateFromTemplateRequest, requ
     counterparty=payload.counterparty,
     field_values=payload.field_values,
     tags=payload.tags,
+    effective_date=payload.effective_date,
+    expiry_date=payload.expiry_date,
     organization_id=actor.organization_id,
     owner_id=actor.id,
   )
@@ -335,8 +343,8 @@ async def create_contract_from_template(payload: CreateFromTemplateRequest, requ
       'state': contract.state,
       'template_key': contract.template_key,
       'template_fields': contract.template_fields,
-      'effective_date': contract.effective_date,
-      'expiry_date': contract.expiry_date,
+      'effective_date': contract.effective_date.isoformat() if contract.effective_date else None,
+      'expiry_date': contract.expiry_date.isoformat() if contract.expiry_date else None,
     },
     get_trace_id(),
   )
@@ -379,7 +387,7 @@ async def list_contracts(request: Request, limit: int = 100, offset: int = 0):
   total = await service.count_contracts(organization_id=actor.organization_id, user_id=actor.id, is_admin=is_admin)
   return ok(
     {
-      'items': [{'id': c.id, 'title': c.title, 'state': c.state, 'reference_number': c.reference_number, 'counterparty': c.counterparty, 'tags': c.tags, 'owner_id': c.owner_id, 'folder': ('SENT' if c.owner_id == actor.id else ('RETURNED' if c.state == 'REJECTED' else ('WAITING_FOR_ME' if c.state in {'SUBMITTED', 'UNDER_REVIEW'} else 'RECEIVED')))} for c in items],
+      'items': [{'id': c.id, 'title': c.title, 'state': c.state, 'reference_number': c.reference_number, 'counterparty': c.counterparty, 'tags': c.tags, 'owner_id': c.owner_id, 'effective_date': c.effective_date.isoformat() if c.effective_date else None, 'expiry_date': c.expiry_date.isoformat() if c.expiry_date else None, 'folder': ('SENT' if c.owner_id == actor.id else ('RETURNED' if c.state == 'REJECTED' else ('WAITING_FOR_ME' if c.state in {'SUBMITTED', 'UNDER_REVIEW'} else 'RECEIVED')))} for c in items],
       'total': total,
       'limit': limit,
       'offset': offset,
@@ -427,9 +435,22 @@ async def get_contract(contract_id: str, request: Request):
       'tags': contract.tags,
       'template_key': contract.template_key,
       'template_fields': contract.template_fields,
+      'effective_date': contract.effective_date.isoformat() if contract.effective_date else None,
+      'expiry_date': contract.expiry_date.isoformat() if contract.expiry_date else None,
     },
     get_trace_id(),
   )
+
+
+@router.get('/{contract_id}/workflow')
+async def get_contract_workflow(contract_id: str, request: Request):
+  """Return the active (or most recent) workflow instance for a contract."""
+  from backend.modules.workflow.interfaces.routes import _serialize as serialize_workflow
+
+  actor = await require_permission(request, 'contract.read')
+  workflow_service = request.app.state.container.get_service('workflow.service')
+  workflow = await workflow_service.latest_for_contract(contract_id, organization_id=actor.organization_id)
+  return ok({'workflow': serialize_workflow(workflow) if workflow is not None else None}, get_trace_id())
 
 
 @router.get('/{contract_id}/review-assignments')

@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Copy, FileText, Plus, RefreshCw } from 'lucide-react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useApp } from '../context/AppContext';
 import ContractPanel from '../components/ContractPanel';
 import ContractStructureEditor from '../components/ContractStructureEditor';
@@ -9,12 +9,41 @@ import type { ContractNode } from '../components/ContractStructureEditor';
 import { api } from '../api';
 import { toast } from '../toast';
 import { useTranslation } from 'react-i18next';
-import type { Contract, ContractTemplate } from '../types/api';
+import { formatLocaleDate } from '../utils/date';
+import type { Contract, ContractTemplate, Workflow } from '../types/api';
 
 export default function ContractsPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const navigate = useNavigate();
+  const { contractId: routeContractId } = useParams<{ contractId?: string }>();
   const { headers, contracts, refreshContracts, templates, refreshTemplates, selectedContractId, setSelectedContractId, startWorkflow, user } = useApp();
+  const activeContractId = routeContractId || selectedContractId;
+
+  useEffect(() => {
+    if (routeContractId && routeContractId !== selectedContractId) {
+      setSelectedContractId(routeContractId);
+    }
+  }, [routeContractId, selectedContractId, setSelectedContractId]);
+
+  const openContractDetail = (id: string) => {
+    setSelectedContractId(id);
+    navigate(`/contracts/${id}`);
+  };
+
+  const closeContractDetail = () => {
+    setSelectedContractId(null);
+    navigate('/contracts');
+  };
+
+  const openContractWorkflow = async (id: string) => {
+    try {
+      const data = await api<{ workflow: Workflow | null }>(`/api/v1/contracts/${id}/workflow`, {}, headers);
+      if (data.workflow?.id) navigate(`/workflows/${data.workflow.id}`);
+      else navigate('/workflows');
+    } catch {
+      navigate('/workflows');
+    }
+  };
 
   // Prepare-from-template state
   const [prepTemplate, setPrepTemplate] = useState<ContractTemplate | null>(null);
@@ -132,7 +161,7 @@ export default function ContractsPage() {
         headers,
       );
       await refreshContracts();
-      setSelectedContractId(result.id);
+      openContractDetail(result.id);
       toast.success('Contract cloned as a new draft. You can edit it now.');
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Unable to clone contract');
@@ -141,12 +170,12 @@ export default function ContractsPage() {
     }
   };
 
-  if (selectedContractId) {
+  if (activeContractId) {
     return (
       <ContractPanel
-        contractId={selectedContractId}
+        contractId={activeContractId}
         headers={headers}
-        onClose={() => setSelectedContractId(null)}
+        onClose={closeContractDetail}
         onUpdated={refreshContracts}
       />
     );
@@ -229,7 +258,10 @@ export default function ContractsPage() {
                   <tr key={c.id} style={{ borderBottom: '1px solid #f1f5f9' }}>
                     <td style={{ padding: '14px 16px' }}>
                       <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.title}</div>
-                      <div style={{ fontSize: '12px', color: '#64748b' }}>{c.reference_number}</div>
+                      <div style={{ fontSize: '12px', color: '#64748b' }}>
+                        {c.reference_number}
+                        {c.expiry_date && <> · {formatLocaleDate(c.expiry_date, i18n.language, 'yyyy/MM/dd')}</>}
+                      </div>
                       {(c.tags || []).length > 0 && <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', marginTop: '5px' }}>{c.tags!.map(tag => <span key={tag} style={{ background: '#ede9fe', color: '#5b21b6', borderRadius: '999px', padding: '2px 7px', fontSize: '10px' }}>{tag}</span>)}</div>}
                     </td>
                     <td style={{ padding: '14px 16px', color: '#334155' }}>{c.counterparty}</td>
@@ -244,7 +276,7 @@ export default function ContractsPage() {
                     </td>
                     <td style={{ padding: '14px 16px', textAlign: 'right', whiteSpace: 'nowrap' }}>
                       <button
-                        onClick={() => setSelectedContractId(c.id)}
+                        onClick={() => openContractDetail(c.id)}
                         style={{ background: '#f1f5f9', color: '#7c3aed', border: '1px solid #e9d5ff', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer', marginRight: '6px' }}
                       >
                         {t('page.contracts.manage')}
@@ -268,7 +300,7 @@ export default function ContractsPage() {
                       )}
                       {c.state !== 'DRAFT' && (
                         <button
-                          onClick={() => navigate('/workflows')}
+                          onClick={() => void openContractWorkflow(c.id)}
                           style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '6px 12px', borderRadius: '6px', fontSize: '13px', fontWeight: 600, cursor: 'pointer' }}
                         >
                           {t('page.contracts.viewWorkflow')}

@@ -380,8 +380,12 @@ class WorkflowService:
       organization_id, status=status, limit=limit, offset=offset
     )
 
-  async def count_for_organization(self, *, organization_id: str) -> int:
-    return await self._repository.count_for_organization(organization_id=organization_id)
+  async def latest_for_contract(self, contract_id: str, *, organization_id: str) -> WorkflowInstance | None:
+    await self._contracts.get_contract(contract_id, organization_id=organization_id)
+    return await self._repository.find_latest_for_contract(contract_id)
+
+  async def count_for_organization(self, *, organization_id: str, status: str | None = None) -> int:
+    return await self._repository.count_for_organization(organization_id=organization_id, status=status)
 
   async def history(self, workflow_id: str, *, organization_id: str) -> list[dict]:
     await self._require_scoped_workflow(workflow_id, organization_id)

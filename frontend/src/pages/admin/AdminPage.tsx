@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   ArrowRight,
@@ -27,11 +26,18 @@ type Section = 'overview' | 'roles' | 'governance' | 'users' | 'offboarding' | '
 const card: React.CSSProperties = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px' };
 const button: React.CSSProperties = { border: 'none', borderRadius: '7px', padding: '9px 12px', fontWeight: 700, fontSize: '12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '7px' };
 
+const VALID_SECTIONS: Section[] = ['overview', 'roles', 'governance', 'users', 'offboarding', 'templates', 'intelligence', 'system'];
+
 export default function AdminPage() {
   const { user, users, can, headers } = useApp();
   const navigate = useNavigate();
+  const params = useParams();
   const { t } = useTranslation();
-  const [section, setSection] = useState<Section>('overview');
+  const rawSection = params['*']?.split('/')[0] || 'overview';
+  const section: Section = VALID_SECTIONS.includes(rawSection as Section) ? (rawSection as Section) : 'overview';
+  const setSection = (next: Section) => {
+    navigate(next === 'overview' ? '/admin' : `/admin/${next}`);
+  };
 
   const sections: Array<{ id: Section; label: string; icon: typeof Shield }> = [
     { id: 'overview', label: t('page.admin.workspace.adminOverview'), icon: Shield },

@@ -4,10 +4,11 @@ import DashboardTab from '../components/DashboardTab';
 
 export default function DashboardPage() {
   const navigate = useNavigate();
-  const { reporting, riskOverview, alerts, notifications, contracts, can, openContract } = useApp();
+  const { reporting, reportingError, riskOverview, alerts, notifications, contracts, can, openContract } = useApp();
   return (
     <DashboardTab
       reporting={reporting}
+      reportingError={reportingError}
       riskOverview={riskOverview}
       alerts={alerts}
       notifications={notifications}

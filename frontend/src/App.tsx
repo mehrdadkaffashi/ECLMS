@@ -239,9 +239,12 @@ export default function App() {
                 <Route path="/login" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/contracts" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
+                <Route path="/contracts/:contractId" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
+                <Route path="/contracts/:contractId/:tab" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
                 <Route path="/approvals" element={<RequirePermission permission="contract.read"><ApprovalsPage /></RequirePermission>} />
                 <Route path="/review-center" element={<RequirePermission permission="contract.review"><ReviewCenterPage /></RequirePermission>} />
                 <Route path="/workflows" element={<RequirePermission permission="contract.read"><WorkflowsPage /></RequirePermission>} />
+                <Route path="/workflows/:workflowId" element={<RequirePermission permission="contract.read"><WorkflowsPage /></RequirePermission>} />
                 <Route path="/obligations" element={<RequirePermission permission="obligation.read"><ObligationsPage /></RequirePermission>} />
                 <Route path="/guarantees" element={<RequirePermission permission="contract.read"><GuaranteesPage /></RequirePermission>} />
                 <Route path="/finances" element={<RequirePermission permission="finance.read"><FinancesPage /></RequirePermission>} />

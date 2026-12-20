@@ -1,18 +1,48 @@
-import { useEffect, useState } from 'react';
-import { CheckCircle2, XCircle } from 'lucide-react';
-import { AlertTriangle } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import { AlertTriangle, ArrowLeft, CheckCircle2, GitBranch, RefreshCw, XCircle } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from '../toast';
 import { api } from '../api';
 import { useApp } from '../context/AppContext';
+import { Card, EmptyState, PageHeader, StatusBadge } from '../components/ui';
+import type { BadgeTone } from '../components/ui';
 import type { Workflow, WorkflowHistoryItem } from '../types/api';
 
-const roleLabel: Record<string, string> = { ADMIN: 'Administrator', EXECUTIVE_AUTHORITY: 'Executive authority / authorized signatory', CONTRACT_MANAGER: 'Contract Manager', LEGAL: 'Legal Counsel / Legal Advisor', FINANCE: 'Finance Controller / ذیحساب', CONTRACT_ADVISOR: 'Contract Advisor', VIEWER: 'Viewer' };
-const stepAction = (name: string) => name.toLowerCase().includes('authorization') || name.toLowerCase().includes('sign') ? 'Authorize / sign' : 'Review and approve';
+const roleLabel: Record<string, string> = {
+  ADMIN: 'Administrator',
+  EXECUTIVE_AUTHORITY: 'Executive authority',
+  CONTRACT_MANAGER: 'Contract Manager',
+  LEGAL: 'Legal Counsel',
+  FINANCE: 'Finance Controller',
+  CONTRACT_ADVISOR: 'Contract Advisor',
+  VIEWER: 'Viewer',
+};
+
+const statusTone = (status: string): BadgeTone => {
+  switch (status) {
+    case 'APPROVED': return 'success';
+    case 'REJECTED': return 'danger';
+    case 'PAUSED': return 'warning';
+    case 'RUNNING': return 'info';
+    case 'ESCALATED': return 'warning';
+    default: return 'neutral';
+  }
+};
+
+const STATUS_FILTERS = ['ALL', 'RUNNING', 'PAUSED', 'APPROVED', 'REJECTED'] as const;
 
 export default function WorkflowsPage() {
   const { t } = useTranslation();
-  const { headers, workflowContractId, setWorkflowContractId, refreshContracts } = useApp();
+  const navigate = useNavigate();
+  const { workflowId: routeWorkflowId } = useParams<{ workflowId?: string }>();
+  const { headers, contracts, workflowContractId, setWorkflowContractId, refreshContracts } = useApp();
+
+  const [workflowList, setWorkflowList] = useState<Workflow[]>([]);
+  const [listLoading, setListLoading] = useState(true);
+  const [listError, setListError] = useState('');
+  const [statusFilter, setStatusFilter] = useState<string>('ALL');
+
   const [workflows, setWorkflows] = useState<Record<string, Workflow>>({});
   const [workflowHistory, setWorkflowHistory] = useState<WorkflowHistoryItem[]>([]);
   const [transitionComment, setTransitionComment] = useState('');
@@ -22,33 +52,76 @@ export default function WorkflowsPage() {
   const [escalateRole, setEscalateRole] = useState('ADMIN');
   const [escalatingOverdue, setEscalatingOverdue] = useState(false);
 
-  const selectedWorkflowId = workflowContractId;
+  const selectedWorkflowId = routeWorkflowId || workflowContractId || '';
 
-  const fetchWorkflowHistory = async (workflowId: string) => {
+  const contractMap = useMemo(
+    () => new Map(contracts.map(c => [c.id, c])),
+    [contracts],
+  );
+
+  const loadWorkflowList = useCallback(async () => {
+    setListLoading(true);
+    setListError('');
+    try {
+      const data = await api<{ items: Workflow[]; total: number }>('/api/v1/workflows?limit=100', {}, headers);
+      const items = data.items || [];
+      setWorkflowList(items);
+      setWorkflows(prev => {
+        const next = { ...prev };
+        for (const item of items) next[item.id] = item;
+        return next;
+      });
+    } catch (e: unknown) {
+      setListError(e instanceof Error ? e.message : t('workflows.loadError'));
+    } finally {
+      setListLoading(false);
+    }
+  }, [headers, t]);
+
+  const fetchWorkflowHistory = useCallback(async (workflowId: string) => {
     try {
       const data = await api<{ items: WorkflowHistoryItem[] }>(`/api/v1/workflows/${workflowId}/history`, {}, headers);
       setWorkflowHistory(data.items || []);
-    } catch (e) {
-      console.error(e);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : t('workflows.loadError'));
     }
-  };
+  }, [headers, t]);
 
-  const loadWorkflow = async (workflowId: string) => {
+  const loadWorkflow = useCallback(async (workflowId: string) => {
     try {
       const data = await api<Workflow>(`/api/v1/workflows/${workflowId}`, {}, headers);
       setWorkflows(prev => ({ ...prev, [workflowId]: data }));
-    } catch (e) {
-      console.error(e);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : t('workflows.loadError'));
     }
-  };
+  }, [headers, t]);
 
   useEffect(() => {
-    if (workflowContractId) {
-      fetchWorkflowHistory(workflowContractId);
-      loadWorkflow(workflowContractId);
+    void loadWorkflowList();
+  }, [loadWorkflowList]);
+
+  useEffect(() => {
+    if (routeWorkflowId && routeWorkflowId !== workflowContractId) {
+      setWorkflowContractId(routeWorkflowId);
     }
-    // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [workflowContractId]);
+  }, [routeWorkflowId, setWorkflowContractId, workflowContractId]);
+
+  useEffect(() => {
+    if (selectedWorkflowId) {
+      void fetchWorkflowHistory(selectedWorkflowId);
+      void loadWorkflow(selectedWorkflowId);
+    }
+  }, [fetchWorkflowHistory, loadWorkflow, selectedWorkflowId]);
+
+  const openWorkflowDetail = (id: string) => {
+    setWorkflowContractId(id);
+    navigate(`/workflows/${id}`);
+  };
+
+  const closeWorkflowDetail = () => {
+    setWorkflowContractId(null);
+    navigate('/workflows');
+  };
 
   const handleWorkflowTransition = async (workflowId: string, decision: 'APPROVE' | 'REJECT') => {
     try {
@@ -62,15 +135,15 @@ export default function WorkflowsPage() {
       setWorkflows(prev => ({ ...prev, [workflowId]: data }));
       setTransitionComment('');
       setTransitionStepName('');
-      await refreshContracts();
-      fetchWorkflowHistory(workflowId);
-    } catch (e) {
-      console.error(e);
+      toast.success(decision === 'APPROVE' ? t('page.contracts.approve') : t('page.contracts.reject'));
+      await Promise.all([refreshContracts(), fetchWorkflowHistory(workflowId), loadWorkflowList()]);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : t('admin.transitionFailed'));
     }
   };
 
   const handleWorkflowPause = async (workflowId: string) => {
-    if (!pauseReason) return;
+    if (!pauseReason.trim()) return;
     try {
       const data = await api<Workflow>(`/api/v1/workflows/${workflowId}/pause`, {
         method: 'POST',
@@ -79,9 +152,9 @@ export default function WorkflowsPage() {
       }, headers);
       setWorkflows(prev => ({ ...prev, [workflowId]: data }));
       setPauseReason('');
-      fetchWorkflowHistory(workflowId);
-    } catch (e) {
-      console.error(e);
+      await Promise.all([fetchWorkflowHistory(workflowId), loadWorkflowList()]);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : t('admin.transitionFailed'));
     }
   };
 
@@ -89,14 +162,14 @@ export default function WorkflowsPage() {
     try {
       const data = await api<Workflow>(`/api/v1/workflows/${workflowId}/resume`, { method: 'POST', headers }, headers);
       setWorkflows(prev => ({ ...prev, [workflowId]: data }));
-      fetchWorkflowHistory(workflowId);
-    } catch (e) {
-      console.error(e);
+      await Promise.all([fetchWorkflowHistory(workflowId), loadWorkflowList()]);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : t('admin.transitionFailed'));
     }
   };
 
   const handleWorkflowDelegate = async (workflowId: string, stepName?: string) => {
-    if (!delegateToUser) return;
+    if (!delegateToUser.trim()) return;
     try {
       const payload: { delegated_to: string; comment: string; step_name?: string } = { delegated_to: delegateToUser, comment: transitionComment };
       if (stepName) payload.step_name = stepName;
@@ -107,9 +180,9 @@ export default function WorkflowsPage() {
       }, headers);
       setWorkflows(prev => ({ ...prev, [workflowId]: data }));
       setDelegateToUser('');
-      fetchWorkflowHistory(workflowId);
-    } catch (e) {
-      console.error(e);
+      await Promise.all([fetchWorkflowHistory(workflowId), loadWorkflowList()]);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : t('admin.transitionFailed'));
     }
   };
 
@@ -123,9 +196,9 @@ export default function WorkflowsPage() {
         body: JSON.stringify(payload),
       }, headers);
       setWorkflows(prev => ({ ...prev, [workflowId]: data }));
-      fetchWorkflowHistory(workflowId);
-    } catch (e) {
-      console.error(e);
+      await Promise.all([fetchWorkflowHistory(workflowId), loadWorkflowList()]);
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : t('admin.transitionFailed'));
     }
   };
 
@@ -134,179 +207,280 @@ export default function WorkflowsPage() {
     try {
       const res = await api<{ escalated: number }>('/api/v1/workflows/escalate-overdue', { method: 'POST', headers }, headers);
       toast.success(t('page.contracts.escalateOverdueResult', { count: res.escalated ?? 0 }));
+      await loadWorkflowList();
       if (selectedWorkflowId) {
         await Promise.all([loadWorkflow(selectedWorkflowId), fetchWorkflowHistory(selectedWorkflowId)]);
       }
     } catch (e: unknown) {
-      const msg = e instanceof Error ? e.message : t('page.contracts.escalateOverdueError');
-      toast.error(msg);
+      toast.error(e instanceof Error ? e.message : t('page.contracts.escalateOverdueError'));
     } finally {
       setEscalatingOverdue(false);
     }
   };
 
+  const filteredList = useMemo(
+    () => workflowList.filter(item => statusFilter === 'ALL' || item.status === statusFilter),
+    [statusFilter, workflowList],
+  );
+
   const current = selectedWorkflowId ? workflows[selectedWorkflowId] : null;
+  const currentContract = current ? contractMap.get(current.contract_id) : undefined;
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', gap: '12px', flexWrap: 'wrap' }}>
-        <h2 style={{ fontSize: '18px', margin: 0 }}>{t('page.contracts.workflowEngine')}</h2>
-        <div style={{ display: 'flex', gap: '10px', alignItems: 'center' }}>
-          <input
-            type="text"
-            placeholder={t('page.contracts.enterWorkflowId')}
-            aria-label="Workflow ID"
-            value={selectedWorkflowId || ''}
-            onChange={e => setWorkflowContractId(e.target.value)}
-            style={{ padding: '6px 12px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', width: '280px' }}
-          />
-          <button
-            onClick={() => { if (selectedWorkflowId) { fetchWorkflowHistory(selectedWorkflowId); loadWorkflow(selectedWorkflowId); } }}
-            style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 14px', borderRadius: '6px', fontWeight: 600, fontSize: '13px', cursor: 'pointer' }}
-          >
-            {t('page.contracts.loadWorkflow')}
-          </button>
-          <button
-            onClick={handleEscalateOverdue}
-            disabled={escalatingOverdue}
-            style={{ background: '#fff7ed', color: '#c2410c', border: '1px solid #fdba74', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '13px', cursor: escalatingOverdue ? 'not-allowed' : 'pointer', opacity: escalatingOverdue ? 0.7 : 1, display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <AlertTriangle size={14} /> {escalatingOverdue ? t('page.contracts.escalatingOverdue') : t('page.contracts.escalateOverdue')}
-          </button>
-        </div>
-      </div>
+      <PageHeader
+        title={t('page.contracts.workflowEngine')}
+        subtitle={currentContract ? `${currentContract.title} · ${currentContract.reference_number}` : undefined}
+        actions={
+          <>
+            {current && (
+              <button type="button" className="topbar-btn" onClick={closeWorkflowDetail}>
+                <ArrowLeft size={14} /> {t('workflows.backToList')}
+              </button>
+            )}
+            <button type="button" className="topbar-btn" onClick={() => void loadWorkflowList()}>
+              <RefreshCw size={14} /> {t('common.refresh')}
+            </button>
+            <button
+              type="button"
+              onClick={() => void handleEscalateOverdue()}
+              disabled={escalatingOverdue}
+              className="topbar-btn"
+              style={{
+                background: 'var(--color-warning-bg)',
+                color: 'var(--color-warning-fg)',
+                borderColor: 'var(--color-border-strong)',
+                opacity: escalatingOverdue ? 0.7 : 1,
+                fontWeight: 600,
+              }}
+            >
+              <AlertTriangle size={14} /> {escalatingOverdue ? t('page.contracts.escalatingOverdue') : t('page.contracts.escalateOverdue')}
+            </button>
+          </>
+        }
+      />
 
       {current ? (
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 380px', gap: '32px' }}>
-          <div style={{ background: '#fff', padding: '24px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid #f1f5f9', paddingBottom: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(300px, 380px)', gap: '20px', alignItems: 'start' }}>
+          <Card>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', borderBottom: '1px solid var(--color-border)', paddingBottom: '14px', gap: '12px', flexWrap: 'wrap' }}>
               <div>
-                <div style={{ fontSize: '12px', color: '#64748b', fontWeight: 600 }}>WORKFLOW INSTANCE</div>
-                <div style={{ fontFamily: 'monospace', fontSize: '15px', fontWeight: 600, color: '#0f172a' }}>{current.id}</div>
+                <div style={{ fontSize: '11px', color: 'var(--color-text-muted)', fontWeight: 700, textTransform: 'uppercase' }}>
+                  {current.definition_id}
+                </div>
+                {currentContract ? (
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/contracts/${currentContract.id}`)}
+                    style={{ background: 'none', border: 0, padding: 0, color: 'var(--color-accent)', fontSize: '16px', fontWeight: 700, cursor: 'pointer', textAlign: 'start' }}
+                  >
+                    {currentContract.title}
+                  </button>
+                ) : (
+                  <div style={{ fontFamily: 'var(--font-mono)', fontSize: '14px', fontWeight: 600, color: 'var(--color-text-strong)' }}>{current.id}</div>
+                )}
               </div>
-              <span style={{
-                padding: '6px 14px', borderRadius: '20px', fontSize: '13px', fontWeight: 600,
-                background: current.status === 'APPROVED' ? '#dcfce7' : current.status === 'REJECTED' ? '#fee2e2' : current.status === 'PAUSED' ? '#fef3c7' : '#e0e7ff',
-                color: current.status === 'APPROVED' ? '#166534' : current.status === 'REJECTED' ? '#991b1b' : current.status === 'PAUSED' ? '#92400e' : '#3730a3',
-              }}>
-                {current.status}
-              </span>
+              <StatusBadge tone={statusTone(current.status)}>{current.status}</StatusBadge>
             </div>
 
-            <h3 style={{ fontSize: '15px', marginBottom: '16px' }}>{t('page.contracts.approvalSteps')}</h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '24px' }}>
+            <h3 style={{ fontSize: '15px', marginBottom: '14px' }}>{t('page.contracts.approvalSteps')}</h3>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', marginBottom: '22px' }}>
               {current.steps.map((s, idx) => (
-                <div key={idx} style={{ padding: '14px 16px', borderRadius: '8px', border: '1px solid #e2e8f0', background: s.name === current.current_step ? '#faf5ff' : '#f8fafc', borderColor: s.name === current.current_step ? '#d8b4fe' : '#e2e8f0' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontWeight: 600, fontSize: '14px', color: '#0f172a' }}>{idx + 1}. {s.name}</span>
-                      {s.parallel_group_id && <span style={{ background: '#e0e7ff', color: '#3730a3', fontSize: '11px', padding: '2px 6px', borderRadius: '4px' }}>{t('page.contracts.parallel', { group: s.parallel_group_id })}</span>}
+                <div
+                  key={`${s.name}-${idx}`}
+                  style={{
+                    padding: '13px 15px',
+                    borderRadius: 'var(--radius-md)',
+                    border: s.name === current.current_step ? '1px solid var(--color-accent-border)' : '1px solid var(--color-border)',
+                    background: s.name === current.current_step ? 'var(--color-accent-soft)' : 'var(--color-bg)',
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px', gap: '8px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span style={{ fontWeight: 600, fontSize: '13.5px', color: 'var(--color-text-strong)' }}>{idx + 1}. {s.name}</span>
+                      {s.parallel_group_id && <StatusBadge tone="info">{t('page.contracts.parallel', { group: s.parallel_group_id })}</StatusBadge>}
                     </div>
-                    <span style={{ fontSize: '12px', fontWeight: 600, color: s.status === 'APPROVED' ? '#166534' : s.status === 'REJECTED' ? '#991b1b' : s.status === 'SKIPPED' ? '#64748b' : '#7c3aed' }}>
-                      {s.status}
-                    </span>
+                    <StatusBadge tone={statusTone(s.status)}>{s.status}</StatusBadge>
                   </div>
-                  <div style={{ fontSize: '13px', color: '#64748b', display: 'flex', gap: '16px' }}>
-                    <span>{t('page.contracts.role', { role: s.assigned_role })}<strong>{roleLabel[s.assigned_role] || s.assigned_role}</strong></span>
-                    <span><strong>{stepAction(s.name)}</strong></span>
-                    {s.delegated_to && <span>{t('page.contracts.delegatedTo', { user: s.delegated_to })}<code>{s.delegated_to}</code></span>}
-                    {s.decided_by && <span>{t('page.contracts.decidedBy', { user: s.decided_by })}<code>{s.decided_by}</code></span>}
+                  <div style={{ fontSize: '12.5px', color: 'var(--color-text-muted)', display: 'flex', gap: '14px', flexWrap: 'wrap' }}>
+                    <span><strong>{roleLabel[s.assigned_role] || s.assigned_role}</strong></span>
+                    {s.delegated_to && <span><code>{s.delegated_to}</code></span>}
+                    {s.decided_by && <span><code>{s.decided_by}</code></span>}
                   </div>
-                  {s.comment && <div style={{ marginTop: '8px', fontSize: '13px', background: '#fff', padding: '6px 10px', borderRadius: '4px', border: '1px solid #cbd5e1', color: '#334155' }}>"{s.comment}"</div>}
+                  {s.comment && (
+                    <div style={{ marginTop: '8px', fontSize: '12.5px', background: 'var(--color-surface)', padding: '6px 10px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}>
+                      “{s.comment}”
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
 
-            <h3 style={{ fontSize: '15px', marginBottom: '12px' }}>{t('workflows.workflowHistory')}</h3>
-            <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', maxHeight: '200px', overflowY: 'auto', fontSize: '13px' }}>
+            <h3 style={{ fontSize: '15px', marginBottom: '10px' }}>{t('workflows.workflowHistory')}</h3>
+            <div style={{ background: 'var(--color-bg)', padding: '12px', borderRadius: 'var(--radius-md)', border: '1px solid var(--color-border)', maxHeight: '220px', overflowY: 'auto', fontSize: '12.5px' }}>
               {workflowHistory.length === 0 ? (
-                <div style={{ color: '#94a3b8', textAlign: 'center', padding: '10px' }}>{t('workflows.historyPrompt')}</div>
+                <div style={{ color: 'var(--color-text-muted)', textAlign: 'center', padding: '10px' }}>{t('workflows.historyPrompt')}</div>
               ) : workflowHistory.map((h, i) => (
-                <div key={i} style={{ padding: '6px 0', borderBottom: '1px solid #e2e8f0', display: 'flex', justifyContent: 'space-between' }}>
+                <div key={i} style={{ padding: '7px 0', borderBottom: '1px solid var(--color-border)', display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
                   <span><strong>{h.from_state}</strong> → <strong>{h.to_state}</strong> ({h.reason || t('page.contracts.noComment')})</span>
-                  <span style={{ color: '#64748b', fontSize: '11px' }}>{h.actor_id}</span>
+                  <span style={{ color: 'var(--color-text-muted)', fontSize: '11px' }}>{h.actor_id}</span>
                 </div>
               ))}
             </div>
-          </div>
+          </Card>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             {current.status === 'RUNNING' && (
-              <div style={{ background: '#fff', padding: '20px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-                <h3 style={{ fontSize: '15px', margin: '0 0 14px' }}>{t('page.contracts.stepDecision')}</h3>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div>
-                    <label htmlFor="targetStep" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('workflows.targetStepName')}
-                      <input id="targetStep" type="text" placeholder={t('page.contracts.targetStepPlaceholder')} value={transitionStepName} onChange={e => setTransitionStepName(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
-                    </label>
-                  </div>
-                  <div>
-                    <label htmlFor="decisionComment" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('workflows.commentReason')}
-                      <input id="decisionComment" type="text" placeholder={t('page.contracts.commentPlaceholder')} value={transitionComment} onChange={e => setTransitionComment(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '13px', boxSizing: 'border-box', marginTop: '4px' }} />
-                    </label>
-                  </div>
-                  <div style={{ display: 'flex', gap: '10px', marginTop: '4px' }}>
-                    <button onClick={() => handleWorkflowTransition(current.id, 'APPROVE')} style={{ flex: 1, background: '#16a34a', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 600, cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}>
-                      <CheckCircle2 size={16} /> {t('page.contracts.approve')}
+              <Card>
+                <h3 style={{ fontSize: '15px', marginBottom: '12px' }}>{t('page.contracts.stepDecision')}</h3>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                  <label htmlFor="targetStep" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
+                    {t('workflows.targetStepName')}
+                    <input id="targetStep" type="text" placeholder={t('page.contracts.targetStepPlaceholder')} value={transitionStepName} onChange={e => setTransitionStepName(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border-strong)', fontSize: '13px', marginTop: '4px' }} />
+                  </label>
+                  <label htmlFor="decisionComment" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
+                    {t('workflows.commentReason')}
+                    <input id="decisionComment" type="text" placeholder={t('page.contracts.commentPlaceholder')} value={transitionComment} onChange={e => setTransitionComment(e.target.value)} style={{ display: 'block', width: '100%', padding: '8px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border-strong)', fontSize: '13px', marginTop: '4px' }} />
+                  </label>
+                  <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                    <button type="button" onClick={() => void handleWorkflowTransition(current.id, 'APPROVE')} style={{ flex: 1, background: '#16a34a', color: '#fff', border: 'none', padding: '9px', borderRadius: 'var(--radius-sm)', fontWeight: 600, cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}>
+                      <CheckCircle2 size={15} /> {t('page.contracts.approve')}
                     </button>
-                    <button onClick={() => handleWorkflowTransition(current.id, 'REJECT')} style={{ flex: 1, background: '#dc2626', color: '#fff', border: 'none', padding: '10px', borderRadius: '6px', fontWeight: 600, cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}>
-                      <XCircle size={16} /> {t('page.contracts.reject')}
+                    <button type="button" onClick={() => void handleWorkflowTransition(current.id, 'REJECT')} style={{ flex: 1, background: '#dc2626', color: '#fff', border: 'none', padding: '9px', borderRadius: 'var(--radius-sm)', fontWeight: 600, cursor: 'pointer', display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6px' }}>
+                      <XCircle size={15} /> {t('page.contracts.reject')}
                     </button>
                   </div>
                 </div>
-              </div>
+              </Card>
             )}
 
-            <div style={{ background: '#fff', padding: '20px', borderRadius: '10px', border: '1px solid #e2e8f0' }}>
-              <h3 style={{ fontSize: '15px', margin: '0 0 14px' }}>{t('page.contracts.advancedControls')}</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <Card>
+              <h3 style={{ fontSize: '15px', marginBottom: '12px' }}>{t('page.contracts.advancedControls')}</h3>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
                 {current.status === 'RUNNING' && (
-                  <div>
-                    <label htmlFor="pauseReason" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('workflows.pauseReason')}
-                      <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                        <input id="pauseReason" type="text" placeholder={t('page.contracts.pauseReasonPlaceholder')} value={pauseReason} onChange={e => setPauseReason(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }} />
-                        <button onClick={() => handleWorkflowPause(current.id)} style={{ background: '#d97706', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>{t('page.contracts.pause')}</button>
-                      </span>
-                    </label>
-                  </div>
+                  <label htmlFor="pauseReason" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
+                    {t('workflows.pauseReason')}
+                    <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                      <input id="pauseReason" type="text" placeholder={t('page.contracts.pauseReasonPlaceholder')} value={pauseReason} onChange={e => setPauseReason(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border-strong)', fontSize: '12px' }} />
+                      <button type="button" onClick={() => void handleWorkflowPause(current.id)} style={{ background: '#d97706', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 'var(--radius-sm)', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>{t('page.contracts.pause')}</button>
+                    </span>
+                  </label>
                 )}
                 {current.status === 'PAUSED' && (
-                  <button onClick={() => handleWorkflowResume(current.id)} style={{ background: '#2563eb', color: '#fff', border: 'none', padding: '8px', borderRadius: '6px', fontWeight: 600, fontSize: '13px', cursor: 'pointer', width: '100%' }}>
+                  <button type="button" onClick={() => void handleWorkflowResume(current.id)} style={{ background: 'var(--color-accent)', color: '#fff', border: 'none', padding: '8px', borderRadius: 'var(--radius-sm)', fontWeight: 600, fontSize: '13px', cursor: 'pointer', width: '100%' }}>
                     {t('page.contracts.resumeWorkflow')}
                   </button>
                 )}
-                <div>
-                  <label htmlFor="delegateUser" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('workflows.delegateStepTo')}
-                    <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                      <input id="delegateUser" type="text" placeholder={t('page.contracts.delegateUserPlaceholder')} value={delegateToUser} onChange={e => setDelegateToUser(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px' }} />
-                      <button onClick={() => handleWorkflowDelegate(current.id)} style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>{t('page.contracts.delegate')}</button>
-                    </span>
-                  </label>
-                </div>
-                <div>
-                  <label htmlFor="escalateRole" style={{ display: 'block', fontSize: '12px', fontWeight: 600, color: '#475569', marginBottom: '4px' }}>{t('page.contracts.escalateTo')}
-                    <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-                      <select id="escalateRole" value={escalateRole} onChange={e => setEscalateRole(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: '6px', border: '1px solid #cbd5e1', fontSize: '12px', background: '#fff' }}>
-                        <option value="ADMIN">Administrator</option>
-                        <option value="EXECUTIVE_AUTHORITY">Executive authority / authorized signatory</option>
-                        <option value="CONTRACT_MANAGER">Contract Manager</option>
-                        <option value="LEGAL">Legal Counsel</option>
-                        <option value="FINANCE">Finance Controller / ذیحساب</option>
-                      </select>
-                      <button onClick={() => handleWorkflowEscalate(current.id)} style={{ background: '#475569', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>{t('page.contracts.escalate')}</button>
-                    </span>
-                  </label>
-                </div>
-                <button onClick={() => fetchWorkflowHistory(current.id)} style={{ background: '#f1f5f9', color: '#334155', border: '1px solid #cbd5e1', padding: '8px', borderRadius: '6px', fontWeight: 600, fontSize: '13px', cursor: 'pointer', width: '100%', marginTop: '4px' }}>
-                  {t('page.contracts.loadWorkflowHistory')}
-                </button>
+                <label htmlFor="delegateUser" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
+                  {t('workflows.delegateStepTo')}
+                  <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                    <input id="delegateUser" type="text" placeholder={t('page.contracts.delegateUserPlaceholder')} value={delegateToUser} onChange={e => setDelegateToUser(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border-strong)', fontSize: '12px' }} />
+                    <button type="button" onClick={() => void handleWorkflowDelegate(current.id)} style={{ background: 'var(--color-accent)', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 'var(--radius-sm)', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>{t('page.contracts.delegate')}</button>
+                  </span>
+                </label>
+                <label htmlFor="escalateRole" style={{ fontSize: '12px', fontWeight: 600, color: 'var(--color-text-muted)' }}>
+                  {t('page.contracts.escalateTo')}
+                  <span style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
+                    <select id="escalateRole" value={escalateRole} onChange={e => setEscalateRole(e.target.value)} style={{ flex: 1, padding: '6px 8px', borderRadius: 'var(--radius-sm)', border: '1px solid var(--color-border-strong)', fontSize: '12px' }}>
+                      <option value="ADMIN">Administrator</option>
+                      <option value="EXECUTIVE_AUTHORITY">Executive authority</option>
+                      <option value="CONTRACT_MANAGER">Contract Manager</option>
+                      <option value="LEGAL">Legal Counsel</option>
+                      <option value="FINANCE">Finance Controller</option>
+                    </select>
+                    <button type="button" onClick={() => void handleWorkflowEscalate(current.id)} style={{ background: '#475569', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: 'var(--radius-sm)', fontWeight: 600, fontSize: '12px', cursor: 'pointer' }}>{t('page.contracts.escalate')}</button>
+                  </span>
+                </label>
               </div>
-            </div>
+            </Card>
           </div>
         </div>
       ) : (
-        <div style={{ background: '#fff', padding: '48px', textAlign: 'center', borderRadius: '10px', border: '1px solid #e2e8f0', color: '#64748b' }}>
-          {t('page.contracts.selectWorkflow')}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {STATUS_FILTERS.map(filter => {
+              const active = statusFilter === filter;
+              const count = filter === 'ALL' ? workflowList.length : workflowList.filter(item => item.status === filter).length;
+              return (
+                <button
+                  key={filter}
+                  type="button"
+                  onClick={() => setStatusFilter(filter)}
+                  className="topbar-btn"
+                  style={{
+                    borderRadius: '999px',
+                    background: active ? 'var(--color-accent-soft)' : 'var(--color-surface)',
+                    borderColor: active ? 'var(--color-accent-border)' : 'var(--color-border)',
+                    color: active ? 'var(--color-accent)' : 'var(--color-text)',
+                    fontWeight: active ? 600 : 500,
+                  }}
+                >
+                  {filter === 'ALL' ? t('workflows.statusAll') : filter} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          {listError && (
+            <div role="alert" style={{ padding: '12px 14px', borderRadius: 'var(--radius-md)', background: 'var(--color-danger-bg)', color: 'var(--color-danger-fg)', fontSize: '13px' }}>
+              {listError}
+            </div>
+          )}
+
+          {listLoading ? (
+            <Card><div className="app-loading">{t('common.loading')}</div></Card>
+          ) : filteredList.length === 0 ? (
+            <EmptyState
+              icon={<GitBranch size={28} color="var(--color-text-subtle)" />}
+              title={t('workflows.noWorkflowsYet')}
+              description={t('workflows.noWorkflows')}
+            />
+          ) : (
+            <Card style={{ padding: 0, overflowX: 'auto' }}>
+              <table style={{ fontSize: '13px' }}>
+                <thead>
+                  <tr style={{ background: 'var(--color-surface-subtle)', borderBottom: '1px solid var(--color-border)', color: 'var(--color-text-muted)', fontSize: '11.5px', textTransform: 'uppercase' }}>
+                    <th scope="col" style={{ padding: '12px 16px', textAlign: 'start' }}>{t('workflows.contractColumn')}</th>
+                    <th scope="col" style={{ padding: '12px 16px', textAlign: 'start' }}>{t('workflows.currentStepColumn')}</th>
+                    <th scope="col" style={{ padding: '12px 16px', textAlign: 'start' }}>{t('common.status')}</th>
+                    <th scope="col" style={{ padding: '12px 16px', textAlign: 'end' }}>{t('workflows.actionsColumn')}</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filteredList.map(item => {
+                    const contract = contractMap.get(item.contract_id);
+                    const doneSteps = item.steps.filter(s => s.status === 'APPROVED' || s.status === 'SKIPPED').length;
+                    return (
+                      <tr key={item.id} style={{ borderBottom: '1px solid var(--color-border)' }}>
+                        <td style={{ padding: '12px 16px' }}>
+                          <div style={{ fontWeight: 600, color: 'var(--color-text-strong)' }}>{contract?.title || item.contract_id}</div>
+                          <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
+                            {contract?.reference_number || item.definition_id} · {doneSteps}/{item.steps.length}
+                          </div>
+                        </td>
+                        <td style={{ padding: '12px 16px', color: 'var(--color-text)' }}>
+                          {item.current_step || '—'}
+                          {item.current_step_role && (
+                            <div style={{ fontSize: '11.5px', color: 'var(--color-text-muted)' }}>
+                              {roleLabel[item.current_step_role] || item.current_step_role}
+                            </div>
+                          )}
+                        </td>
+                        <td style={{ padding: '12px 16px' }}>
+                          <StatusBadge tone={statusTone(item.status)}>{item.status}</StatusBadge>
+                        </td>
+                        <td style={{ padding: '12px 16px', textAlign: 'end', whiteSpace: 'nowrap' }}>
+                          <button type="button" className="topbar-btn" onClick={() => openWorkflowDetail(item.id)}>
+                            {t('common.viewDetails')}
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </Card>
+          )}
         </div>
       )}
     </div>

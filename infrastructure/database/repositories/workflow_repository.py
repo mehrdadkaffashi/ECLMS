@@ -285,11 +285,30 @@ class SqlWorkflowRepository:
           workflows.append(_to_domain(model, definition))
       return workflows
 
-  async def count_for_organization(self, *, organization_id: str) -> int:
+  async def find_latest_for_contract(self, contract_id: str) -> WorkflowInstance | None:
+    from backend.modules.workflow.domain.definitions import get_definition
+
+    async with unit_of_work() as session:
+      stmt = (
+        select(WorkflowInstanceModel)
+        .where(WorkflowInstanceModel.contract_id == contract_id)
+        .options(selectinload(WorkflowInstanceModel.steps), selectinload(WorkflowInstanceModel.history))
+      )
+      models = (await session.execute(stmt)).scalars().all()
+    if not models:
+      return None
+    running = next((m for m in models if m.status == 'RUNNING'), None)
+    chosen = running or models[-1]
+    definition = get_definition(chosen.definition_id)
+    return _to_domain(chosen, definition) if definition is not None else None
+
+  async def count_for_organization(self, *, organization_id: str, status: str | None = None) -> int:
     async with unit_of_work() as session:
       stmt = (
         select(func.count(WorkflowInstanceModel.id))
         .join(ContractModel, ContractModel.id == WorkflowInstanceModel.contract_id)
         .where(ContractModel.organization_id == organization_id)
       )
+      if status is not None:
+        stmt = stmt.where(WorkflowInstanceModel.status == status)
       return (await session.execute(stmt)).scalar_one()

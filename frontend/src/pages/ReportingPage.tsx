@@ -1,5 +1,6 @@
 import { Activity, CheckCircle2, Download, FileText, GitBranch, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { toast } from '../toast';
 import { useApp } from '../context/AppContext';
 import { downloadAuthenticated } from '../download';
 import { DonutChart, HorizontalBarChart, TrendBarChart } from '../components/Charts';
@@ -7,7 +8,15 @@ import type { ReportingOverview } from '../types/api';
 
 export default function ReportingPage() {
   const { t } = useTranslation();
-  const { headers, reporting, refreshReporting } = useApp();
+  const { headers, reporting, reportingError, refreshReporting } = useApp();
+
+  const handleDownloadCsv = async () => {
+    try {
+      await downloadAuthenticated('/api/v1/reporting/export.csv', headers, 'eclms-report.csv');
+    } catch (e: unknown) {
+      toast.error(e instanceof Error ? e.message : t('page.reporting.loadError'));
+    }
+  };
 
   return (
     <div>
@@ -20,15 +29,21 @@ export default function ReportingPage() {
           <button onClick={refreshReporting} style={{ background: 'none', border: '1px solid #cbd5e1', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
             <RefreshCw size={14} /> {t('page.reporting.refreshAnalytics')}
           </button>
-          <button onClick={() => downloadAuthenticated('/api/v1/reporting/export.csv', headers, 'eclms-report.csv')} style={{ background: '#7c3aed', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
+          <button onClick={() => void handleDownloadCsv()} style={{ background: 'var(--color-accent)', color: '#fff', border: 'none', padding: '6px 10px', borderRadius: '6px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px', fontWeight: 600 }}>
             <Download size={14} /> {t('page.reporting.downloadCsv')}
           </button>
         </div>
       </div>
 
+      {reportingError && (
+        <div role="alert" style={{ background: 'var(--color-danger-bg)', color: 'var(--color-danger-fg)', padding: '12px 14px', borderRadius: '8px', marginBottom: '16px', fontSize: '13px' }}>
+          {reportingError}
+        </div>
+      )}
+
       {!reporting ? (
-        <div style={{ background: '#fff', padding: '48px', textAlign: 'center', borderRadius: '10px', border: '1px solid #e2e8f0', color: '#64748b' }}>
-          {t('page.reporting.loadingReport')}
+        <div style={{ background: 'var(--color-surface)', padding: '48px', textAlign: 'center', borderRadius: '10px', border: '1px solid var(--color-border)', color: 'var(--color-text-muted)' }}>
+          {reportingError ? t('page.reporting.loadError') : t('page.reporting.loadingReport')}
         </div>
       ) : (
         <>

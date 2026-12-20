@@ -10,6 +10,7 @@ import type {
 
 interface Props {
   reporting: ReportingOverview | null;
+  reportingError?: string | null;
   riskOverview: OrganizationRiskSummary | null;
   alerts: AlertItem[];
   notifications: NotificationItem[];
@@ -31,7 +32,7 @@ const severityStyle = (severity: string) => {
 
 const titleCase = (value?: string) => (value || '').toLowerCase().replace(/(^|_)./g, match => match.toUpperCase()).replaceAll('_', ' ');
 
-export default function DashboardTab({ reporting, riskOverview, alerts, notifications, contracts, onNavigate, onOpenContract, canImport = false, canIntegrate = false }: Props) {
+export default function DashboardTab({ reporting, reportingError = null, riskOverview, alerts, notifications, contracts, onNavigate, onOpenContract, canImport = false, canIntegrate = false }: Props) {
   const { t } = useTranslation();
   const contractReport = reporting?.contracts ?? { total_contracts: 0, by_state: {}, active: 0, avg_lifecycle_days: 0 };
   const workflowReport = reporting?.workflows ?? { total: 0, total_workflows: 0, by_status: {}, active: 0, avg_step_days: 0, avg_completion_days: 0 };
@@ -56,6 +57,11 @@ export default function DashboardTab({ reporting, riskOverview, alerts, notifica
 
   return (
     <div>
+      {reportingError && (
+        <div role="alert" style={{ background: 'var(--color-danger-bg)', color: 'var(--color-danger-fg)', padding: '10px 14px', borderRadius: '8px', marginBottom: '14px', fontSize: '13px' }}>
+          {t('dashboard.reportingUnavailable')}: {reportingError}
+        </div>
+      )}
       <section className="dashboard-hero" style={{ background: 'linear-gradient(135deg, #312e81 0%, #7c3aed 58%, #a855f7 100%)', borderRadius: '16px', padding: '28px 30px', color: '#fff', marginBottom: '22px', display: 'flex', justifyContent: 'space-between', gap: '24px', alignItems: 'center', boxShadow: '0 12px 28px rgba(91, 33, 182, .18)' }}>
         <div>
           <div style={{ fontSize: '12px', fontWeight: 700, letterSpacing: '.08em', textTransform: 'uppercase', opacity: .8, marginBottom: '8px' }}>{t('dashboard.commandCenter')}</div>

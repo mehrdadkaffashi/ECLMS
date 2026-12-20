@@ -40,6 +40,7 @@ interface AppContextValue {
   auditLogs: AuditItem[];
   refreshAudit: () => Promise<void>;
   reporting: ReportingOverview | null;
+  reportingError: string | null;
   refreshReporting: () => Promise<void>;
   riskOverview: OrganizationRiskSummary | null;
   alerts: AlertItem[];
@@ -86,6 +87,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [auditLogs, setAuditLogs] = useState<AuditItem[]>([]);
   const [reporting, setReporting] = useState<ReportingOverview | null>(null);
+  const [reportingError, setReportingError] = useState<string | null>(null);
   const [riskOverview, setRiskOverview] = useState<OrganizationRiskSummary | null>(null);
   const [alerts, setAlerts] = useState<AlertItem[]>([]);
 
@@ -220,10 +222,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, [headers]);
 
   const refreshReporting = useCallback(async () => {
+    setReportingError(null);
     try {
-      const data = await api<ReportingOverview>('/api/v1/reporting/overview', {}, headers);
-      setReporting(data);
+      const [overview, trendRes] = await Promise.all([
+        api<ReportingOverview>('/api/v1/reporting/overview', {}, headers),
+        api<{ months?: ReportingOverview['trends'] }>('/api/v1/reporting/trends?months=6', {}, headers).catch(() => ({ months: [] })),
+      ]);
+      setReporting({ ...overview, trends: trendRes?.months || overview.trends || [] });
     } catch (e) {
+      const message = e instanceof Error ? e.message : 'Unable to load reporting data';
+      setReportingError(message);
       console.error(e);
     }
   }, [headers]);
@@ -250,7 +258,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       }, headers);
       setWorkflowContractId(data.id);
       await refreshContracts();
-      navigate('/workflows');
+      navigate(`/workflows/${data.id}`);
     } catch (e) {
       console.error(e);
     }
@@ -258,12 +266,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const openContract = useCallback((id: string) => {
     setSelectedContractId(id);
-    navigate('/contracts');
+    navigate(`/contracts/${id}`);
   }, [navigate]);
 
   const openWorkflow = useCallback((id: string) => {
     setWorkflowContractId(id);
-    navigate('/workflows');
+    navigate(`/workflows/${id}`);
   }, [navigate]);
 
   const openSettings = useCallback(() => setSettingsOpen(true), []);
@@ -341,6 +349,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
       auditLogs,
       refreshAudit,
       reporting,
+      reportingError,
       refreshReporting,
       riskOverview,
       alerts,
@@ -360,7 +369,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     // and pages read from it directly. Exhaustive deps would list ~20 members;
     // narrowing is acceptable for this provider.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-    [token, user, permissions, headers, can, contracts, templates, users, roleOptions, notifications, auditLogs, reporting, riskOverview, alerts, selectedContractId, workflowContractId, settingsOpen],
+    [token, user, permissions, headers, can, contracts, templates, users, roleOptions, notifications, auditLogs, reporting, reportingError, riskOverview, alerts, selectedContractId, workflowContractId, settingsOpen],
   );
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
