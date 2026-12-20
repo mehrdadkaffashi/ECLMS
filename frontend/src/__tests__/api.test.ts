@@ -74,6 +74,23 @@ describe('api()', () => {
     });
     await expect(api('/unavailable')).rejects.toMatchObject({ status: 503 });
   });
+
+  it('strips Content-Type headers when sending FormData', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      status: 200,
+      ok: true,
+      text: async () => JSON.stringify({ success: true, data: { uploaded: true } }),
+    });
+    globalThis.fetch = fetchMock;
+    const fd = new FormData();
+    fd.append('file', new Blob(['hello'], { type: 'text/plain' }), 'a.txt');
+
+    await api('/upload', { method: 'POST', body: fd, headers: { 'content-type': 'application/json' } }, { Authorization: 'Bearer tok', 'Content-Type': 'application/json' });
+    const sentHeaders = fetchMock.mock.calls[0][1].headers as Record<string, string>;
+    expect(sentHeaders.Authorization).toBe('Bearer tok');
+    expect(sentHeaders['Content-Type']).toBeUndefined();
+    expect(sentHeaders['content-type']).toBeUndefined();
+  });
 });
 
 describe('raw()', () => {

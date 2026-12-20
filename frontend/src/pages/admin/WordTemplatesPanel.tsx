@@ -23,10 +23,9 @@ export default function WordTemplatesPanel({ headers }: Props) {
 
   const load = async () => {
     try {
-      const data = await api<{ items: ContractTemplate[] }>('/api/v1/contracts/templates', {}, headers);
+      const data = await api<{ items: ContractTemplate[]; word_templates?: WordTemplate[] }>('/api/v1/contracts/templates', {}, headers);
       setContractTemplates(data.items || []);
-      const word = (data.items || []).flatMap(t => (t as ContractTemplate & { word_templates?: WordTemplate[] }).word_templates || []);
-      setWordTemplates(word);
+      setWordTemplates(data.word_templates || []);
     } catch (e) {
       console.error(e);
     }
@@ -49,8 +48,6 @@ export default function WordTemplatesPanel({ headers }: Props) {
       form.append('description', templateDescription);
       const data = await api<WordTemplate>('/api/v1/contracts/templates/upload', {
         method: 'POST',
-        // FormData must set its own multipart boundary — never merge Content-Type.
-        headers: { Authorization: headers.Authorization ?? '' },
         body: form,
       }, headers);
       setWordTemplates([data, ...wordTemplates]);

@@ -302,7 +302,7 @@ function ClarifySection({ clarifying, questions, error, provider, onClarify, onR
   }
 
   if (questions.length === 0) {
-    if (provider === 'llm' || !onClarify) return null;
+    if (provider !== 'llm' || !onClarify) return null;
     return (
       <div className="ai-review-panel__clarify">
         <button type="button" className="ai-review-panel__clarify-btn" onClick={onClarify} disabled={!onClarify}>

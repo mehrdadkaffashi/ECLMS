@@ -32,6 +32,7 @@ describe('ContractAccessPanel', () => {
     mockApi.mockResolvedValue({ items: [] });
     const { container } = render(<ContractAccessPanel contractId="c-1" />);
     expect(container.firstChild).toBeNull();
+    expect(mockApi).not.toHaveBeenCalled();
   });
 
   it('loads grants, edit scopes, and contract structure for managers', async () => {

@@ -58,7 +58,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             Try again
           </button>
           <button
-            onClick={() => { window.location.assign('/contracts'); }}
+            onClick={() => { this.setState({ hasError: false, error: null }); window.location.assign('/#/contracts'); }}
             style={{ background: '#fff', color: '#4338ca', border: '1px solid #c7d2fe', borderRadius: '6px', padding: '7px 14px', cursor: 'pointer', fontSize: '13px', fontWeight: 600 }}
           >
             Back to Contracts

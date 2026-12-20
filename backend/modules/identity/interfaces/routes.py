@@ -22,11 +22,17 @@ from pydantic import BaseModel, Field
 from backend.api.middleware.context import get_trace_id
 from backend.api.responses import err, ok
 from backend.api.security import current_user_id, require_permission
-from backend.core.exceptions import ECLMSError
+from backend.core.exceptions import ForbiddenError
 from backend.modules.identity.application.auth_service import AuthService
 from backend.modules.identity.application.user_service import UserService
 
 router = APIRouter(tags=['identity'])
+
+
+def _guard_error(code: str, message: str) -> ForbiddenError:
+  exc = ForbiddenError(message)
+  exc.code = code
+  return exc
 
 
 class LoginRequest(BaseModel):
@@ -101,9 +107,9 @@ async def login(payload: LoginRequest, request: Request):
 
 
 @router.post('/auth/refresh')
-async def refresh_token(payload: RefreshTokenRequest, request: Request):
+async def refresh_token(request: Request, payload: RefreshTokenRequest | None = None):
   """Rotate a refresh token for a fresh access/refresh pair (roadmap item 9.1)."""
-  refresh = payload.refresh_token or request.cookies.get('eclms_refresh')
+  refresh = (payload.refresh_token if payload else None) or request.cookies.get('eclms_refresh')
   if not refresh:
     return err('UNAUTHORIZED', 'Refresh session is missing', get_trace_id())
   result = await _auth(request).refresh_token(refresh)
@@ -112,9 +118,9 @@ async def refresh_token(payload: RefreshTokenRequest, request: Request):
 
 
 @router.post('/auth/logout')
-async def logout(payload: LogoutRequest, request: Request):
+async def logout(request: Request, payload: LogoutRequest | None = None):
   """Revoke the presented refresh token (roadmap item 9.1)."""
-  refresh = payload.refresh_token or request.cookies.get('eclms_refresh')
+  refresh = (payload.refresh_token if payload else None) or request.cookies.get('eclms_refresh')
   if refresh:
     await _auth(request).revoke_token(refresh)
   response = JSONResponse(content=ok({'success': True}, get_trace_id()))
@@ -214,7 +220,7 @@ async def role_permissions(role_name: str, request: Request):
 async def replace_role_permissions(role_name: str, payload: RolePermissionsRequest, request: Request):
   await require_permission(request, 'user.manage')
   if role_name == 'ADMIN':
-    raise ECLMSError('ROLE_PROTECTED', 'The ADMIN role cannot be reduced through this screen')
+    raise _guard_error('ROLE_PROTECTED', 'The ADMIN role cannot be reduced through this screen')
   if not await _users(request).replace_role_permissions(role_name, set(payload.permissions)):
     return err('NOT_FOUND', f'Role not found: {role_name}', get_trace_id())
   return ok({'role': role_name, 'permissions': sorted(set(payload.permissions))}, get_trace_id())
@@ -258,7 +264,7 @@ async def reset_user_password(user_id: str, payload: UserPasswordRequest, reques
 async def set_user_status(user_id: str, payload: UserStatusRequest, request: Request):
   actor = await require_permission(request, 'user.manage')
   if user_id == actor.id and not payload.is_active:
-    raise ECLMSError('SELF_DEACTIVATION', 'Administrators cannot deactivate their own account')
+    raise _guard_error('SELF_DEACTIVATION', 'Administrators cannot deactivate their own account')
   user = await _users(request).set_active(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, is_active=payload.is_active)
   return ok({**AuthService._public(user), 'roles': user.roles, 'is_active': user.is_active}, get_trace_id())
 
@@ -267,7 +273,7 @@ async def set_user_status(user_id: str, payload: UserStatusRequest, request: Req
 async def deactivate_user(user_id: str, request: Request):
   actor = await require_permission(request, 'user.manage')
   if user_id == actor.id:
-    raise ECLMSError('SELF_DEACTIVATION', 'Administrators cannot delete their own account')
+    raise _guard_error('SELF_DEACTIVATION', 'Administrators cannot delete their own account')
   user = await _users(request).set_active(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, is_active=False)
   return ok({'user_id': user.id, 'deleted': False, 'deactivated': True}, get_trace_id())
 
@@ -284,6 +290,6 @@ async def replace_user_roles(user_id: str, payload: UserRolesRequest, request: R
   actor = await require_permission(request, 'user.manage')
   roles = list(dict.fromkeys(payload.roles))
   if user_id == actor.id and 'ADMIN' not in roles:
-    raise ECLMSError('SELF_DEMOTION', 'Administrators cannot remove their own ADMIN role')
+    raise _guard_error('SELF_DEMOTION', 'Administrators cannot remove their own ADMIN role')
   user = await _users(request).replace_roles(user_id=user_id, organization_id=actor.organization_id, actor_id=actor.id, roles=roles)
   return ok({**AuthService._public(user), 'roles': user.roles, 'is_active': user.is_active}, get_trace_id())

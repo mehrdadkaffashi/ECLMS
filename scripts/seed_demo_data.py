@@ -32,8 +32,8 @@ async def main() -> None:
     for username, full_name, role in (
       ('demo-manager-1', 'Demo Contract Manager One', 'CONTRACT_MANAGER'),
       ('demo-manager-2', 'Demo Contract Manager Two', 'CONTRACT_MANAGER'),
-      ('demo-legal', 'Demo Legal Advisor', 'CONTRACT_MANAGER'),
-      ('demo-finance', 'Demo Finance Head', 'CONTRACT_MANAGER'),
+      ('demo-legal', 'Demo Legal Advisor', 'LEGAL'),
+      ('demo-finance', 'Demo Finance Head', 'FINANCE'),
       ('demo-viewer', 'Demo Read Only User', 'VIEWER'),
     ):
       user = (await session.execute(select(UserModel).where(UserModel.username == username))).scalar_one_or_none()

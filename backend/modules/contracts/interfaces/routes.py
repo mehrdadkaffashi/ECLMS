@@ -370,8 +370,6 @@ async def get_contract_draft(draft_id: str, request: Request):
 @router.get('')
 async def list_contracts(request: Request, limit: int = 100, offset: int = 0):
   actor = await require_permission(request, 'contract.read')
-  if get_settings().environment in {'production', 'staging'}:
-    raise NotFoundError('Route not available in this environment')
   service = _service(request)
   permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
   is_admin = 'user.manage' in permissions
@@ -760,6 +758,8 @@ async def read_contract_abac(contract_id: str, request: Request):
   unless they own the contract.
   """
   actor = await require_permission(request, 'contract.read')
+  if get_settings().environment in {'production', 'staging'}:
+    raise NotFoundError('Route not available in this environment')
   service = _service(request)
   contract = await service.get_contract(contract_id, organization_id=actor.organization_id)
   await require_abac(request, resource=contract, action='contract:read')

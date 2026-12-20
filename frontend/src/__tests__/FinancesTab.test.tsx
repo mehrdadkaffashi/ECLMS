@@ -21,14 +21,17 @@ describe('FinancesTab', () => {
     mockApi.mockResolvedValue({
       items: [
         { id: 'cm-1', contract_id: 'c-1', description: 'Annual Cloud License', amount: 12000, currency: 'USD', status: 'OPEN' },
-        { id: 'cm-2', contract_id: 'c-1', description: 'Hardware Maintenance', amount: 4500, currency: 'USD', status: 'OPEN' },
+        { id: 'cm-2', contract_id: 'c-2', description: 'Hardware Maintenance', amount: 4500, currency: 'USD', status: 'OPEN' },
       ],
     });
 
     render(
       <FinancesTab
         headers={{ Authorization: 'Bearer test' }}
-        contracts={[{ id: 'c-1', title: 'Master Cloud Agreement' }]}
+        contracts={[
+          { id: 'c-1', title: 'Master Cloud Agreement' },
+          { id: 'c-2', title: 'Hardware Support Agreement' },
+        ]}
       />,
     );
 

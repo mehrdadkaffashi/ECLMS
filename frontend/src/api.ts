@@ -35,6 +35,20 @@ export function setUnauthorizedHandler(handler: (() => Promise<string | null>) |
  * take precedence over the base auth headers.
  */
 
+function buildHeaders(
+  body: BodyInit | null | undefined,
+  optionsHeaders?: Record<string, string>,
+  authHeaders?: Record<string, string>,
+): Record<string, string> {
+  const merged: Record<string, string> = { ...authHeaders, ...optionsHeaders };
+  if (typeof FormData !== 'undefined' && body instanceof FormData) {
+    for (const key of Object.keys(merged)) {
+      if (key.toLowerCase() === 'content-type') delete merged[key];
+    }
+  }
+  return merged;
+}
+
 export async function api<T = unknown>(
   path: string,
   options: RequestInit & { headers?: Record<string, string> } = {},
@@ -48,7 +62,7 @@ export async function api<T = unknown>(
     ...options,
     credentials: 'include' as RequestCredentials,
     signal: controller.signal,
-    headers: { ...authHeaders, ...options.headers },
+    headers: buildHeaders(options.body, options.headers, authHeaders),
   };
   let res: Response;
   try {
@@ -104,7 +118,7 @@ export async function raw(
     ...options,
     credentials: 'include' as RequestCredentials,
     signal: controller.signal,
-    headers: { ...authHeaders, ...options.headers },
+    headers: buildHeaders(options.body, options.headers, authHeaders),
   };
   try {
     let response = await fetch(path, request);

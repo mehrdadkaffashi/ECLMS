@@ -13,13 +13,12 @@ describe('DashboardTab', () => {
         riskOverview={{ total_contracts: 2, average_score: 40, distribution: { HIGH: 1 }, high_or_critical_risk_contracts: 1 }}
         alerts={[
           {
-            id: 'a-1',
-            type: 'EXPIRATION',
+            alert_type: 'EXPIRATION',
             severity: 'CRITICAL',
             entity_type: 'contract',
             entity_id: 'c-1',
-            title: 'MSA expires soon',
-            message: 'Expires in 5 days',
+            message: 'MSA expires soon',
+            details: {},
           },
         ]}
         notifications={[]}

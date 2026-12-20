@@ -1,10 +1,9 @@
 import { useTranslation } from 'react-i18next';
 import { useApp } from '../../context/AppContext';
-import SettingsModal from '../../components/SettingsModal';
 
 export default function IntelligencePanel() {
   const { t } = useTranslation();
-  const { headers, settingsOpen, openSettings, closeSettings } = useApp();
+  const { openSettings } = useApp();
   return (
     <div>
       <div style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '24px' }}>
@@ -20,7 +19,6 @@ export default function IntelligencePanel() {
           {t('page.admin.intelligence.openLlmConfig')}
         </button>
       </div>
-      <SettingsModal isOpen={settingsOpen} onClose={closeSettings} headers={headers} />
     </div>
   );
 }

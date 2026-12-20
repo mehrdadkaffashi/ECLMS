@@ -24,7 +24,7 @@ def _percentile(sorted_values: list[float], pct: float) -> float:
 
 
 async def _authenticate(client: httpx.AsyncClient, username: str, password: str) -> dict[str, str]:
-  resp = await client.post('/api/v1/auth/login', json={'username': username, 'password': password})
+  resp = await client.post('/api/v1/identity/auth/login', json={'username': username, 'password': password})
   resp.raise_for_status()
   payload = resp.json()
   token = (payload.get('data') or payload).get('access_token')

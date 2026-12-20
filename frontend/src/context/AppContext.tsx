@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, setUnauthorizedHandler } from '../api';
@@ -92,6 +92,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
   const [workflowContractId, setWorkflowContractId] = useState<string | null>(null);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const refreshPromiseRef = useRef<Promise<string | null> | null>(null);
+  const hasBootstrappedRef = useRef(false);
+  const attemptedHydrationRef = useRef(false);
 
   const headers = useMemo(
     (): Record<string, string> => (token ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' } : { 'Content-Type': 'application/json' }),
@@ -108,33 +111,48 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(() => {
-    void api('/api/v1/identity/auth/logout', { method: 'POST' });
+    hasBootstrappedRef.current = false;
+    void api('/api/v1/identity/auth/logout', { method: 'POST' }, headers).catch(() => undefined);
     setToken(null);
     setUser(null);
     setPermissions([]);
-  }, []);
+  }, [headers]);
 
-  const refreshAccessToken = useCallback(async () => {
-    try {
-      const data = await api<{ access_token: string; refresh_token: string }>('/api/v1/identity/auth/refresh', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-      });
-      setToken(data.access_token);
-      return data.access_token;
-    } catch {
-      setToken(null);
-      setUser(null);
-      setPermissions([]);
-      navigate('/login');
-      return null;
-    }
+  const refreshAccessToken = useCallback(async (redirectOnFail = true): Promise<string | null> => {
+    if (refreshPromiseRef.current) return refreshPromiseRef.current;
+    const task = (async () => {
+      try {
+        const data = await api<{ access_token: string; refresh_token?: string }>('/api/v1/identity/auth/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+        });
+        setToken(data.access_token);
+        return data.access_token;
+      } catch {
+        hasBootstrappedRef.current = false;
+        setToken(null);
+        setUser(null);
+        setPermissions([]);
+        if (redirectOnFail) navigate('/login');
+        return null;
+      } finally {
+        refreshPromiseRef.current = null;
+      }
+    })();
+    refreshPromiseRef.current = task;
+    return task;
   }, [navigate]);
 
   useEffect(() => {
-    setUnauthorizedHandler(refreshAccessToken);
+    setUnauthorizedHandler(() => refreshAccessToken(true));
     return () => setUnauthorizedHandler(null);
   }, [refreshAccessToken]);
+
+  useEffect(() => {
+    if (attemptedHydrationRef.current || token) return;
+    attemptedHydrationRef.current = true;
+    void refreshAccessToken(false);
+  }, [refreshAccessToken, token]);
 
   const refreshContracts = useCallback(async () => {
     try {
@@ -251,34 +269,55 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const openSettings = useCallback(() => setSettingsOpen(true), []);
   const closeSettings = useCallback(() => setSettingsOpen(false), []);
 
+  const isAuthenticated = Boolean(token);
+  const headersRef = useRef(headers);
+  headersRef.current = headers;
+
   useEffect(() => {
-    if (!token) return;
+    if (!isAuthenticated) {
+      hasBootstrappedRef.current = false;
+      return;
+    }
+    if (hasBootstrappedRef.current) return;
+    hasBootstrappedRef.current = true;
     const controller = new AbortController();
     const bootstrap = async () => {
+      let isAdmin = false;
       try {
         const requestOptions = { signal: controller.signal };
-        const me = await api<User>('/api/v1/identity/auth/me', requestOptions, headers);
+        const me = await api<User>('/api/v1/identity/auth/me', requestOptions, headersRef.current);
         setUser(me);
-        const access = await api<{ permissions: string[] }>('/api/v1/identity/auth/me/permissions', requestOptions, headers);
-        setPermissions(access.permissions || []);
+        const access = await api<{ permissions: string[] }>('/api/v1/identity/auth/me/permissions', requestOptions, headersRef.current);
+        const nextPermissions = access.permissions || [];
+        setPermissions(nextPermissions);
+        isAdmin = Boolean(me.roles?.includes('ADMIN') || nextPermissions.includes('user.manage'));
       } catch (e) {
-        if (!controller.signal.aborted) console.error(e);
+        if (controller.signal.aborted) {
+          hasBootstrappedRef.current = false;
+          return;
+        }
+        console.error(e);
+      }
+      if (controller.signal.aborted) {
+        hasBootstrappedRef.current = false;
+        return;
       }
       await Promise.all([
         refreshContracts(),
         refreshTemplates(),
-        refreshUsers(),
-        refreshRoles(),
         refreshNotifications(),
-        refreshAudit(),
         refreshReporting(),
         refreshIntelligence(),
+        ...(isAdmin ? [refreshUsers(), refreshRoles(), refreshAudit()] : []),
       ]);
     };
     void bootstrap();
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      hasBootstrappedRef.current = false;
+    };
     // oxlint-disable-next-line react-hooks/exhaustive-deps
-  }, [token]);
+  }, [isAuthenticated]);
 
   const value: AppContextValue = useMemo(
     () => ({

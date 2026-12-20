@@ -9,6 +9,7 @@ import {
 import { useDirection } from './hooks/useDirection';
 import LanguageSwitcher from './components/LanguageSwitcher';
 import ErrorBoundary from './components/ErrorBoundary';
+import SettingsModal from './components/SettingsModal';
 import Toaster from './components/Toaster';
 import { useApp } from './context/AppContext';
 import LoginPage from './pages/LoginPage';
@@ -44,7 +45,7 @@ export default function App() {
   const { t } = useTranslation();
   useDirection();
 
-  const { token, user, notifications, can, logout, openSettings } = useApp();
+  const { token, headers, user, notifications, can, logout, settingsOpen, openSettings, closeSettings } = useApp();
   const [isNavOpen, setIsNavOpen] = useState(false);
 
   const unread = notifications.filter(n => !n.is_read).length;
@@ -140,6 +141,7 @@ export default function App() {
           <Suspense fallback={loadingFallback}>
             <Routes>
               <Route path="/" element={<Navigate to="/dashboard" replace />} />
+              <Route path="/login" element={<Navigate to="/dashboard" replace />} />
               <Route path="/dashboard" element={<DashboardPage />} />
               <Route path="/contracts" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
               <Route path="/approvals" element={<RequirePermission permission="contract.read"><ApprovalsPage /></RequirePermission>} />
@@ -162,6 +164,9 @@ export default function App() {
           </Suspense>
         </main>
 
+        {can('user.manage') && (
+          <SettingsModal isOpen={settingsOpen} onClose={closeSettings} headers={headers} />
+        )}
         <Toaster />
       </div>
     </ErrorBoundary>

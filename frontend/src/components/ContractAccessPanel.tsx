@@ -62,7 +62,13 @@ export default function ContractAccessPanel({ contractId }: { contractId: string
     });
   }, [flat, expanded]);
 
+  const canManage = can('user.manage');
+
   const load = useCallback(async () => {
+    if (!canManage) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [access, scopeData, versions] = await Promise.all([
@@ -76,8 +82,11 @@ export default function ContractAccessPanel({ contractId }: { contractId: string
       setStructure(active?.structure?.length ? active.structure : legacyStructure(active?.content));
     } catch (error) { toast.error(error instanceof Error ? error.message : 'Unable to load access settings'); }
     finally { setLoading(false); }
-  }, [contractId, headers]);
-  useEffect(() => { void load(); }, [load]);
+  }, [canManage, contractId, headers]);
+  useEffect(() => {
+    if (canManage) void load();
+    else setLoading(false);
+  }, [canManage, load]);
 
   const grant = async () => {
     if (!userId || actions.length === 0) return toast.error('Select a person and at least one action');
@@ -105,7 +114,7 @@ export default function ContractAccessPanel({ contractId }: { contractId: string
     setSelectedIds(current?.scope.article_ids || []);
   }, [subjectType, subjectId, scopes]);
   const selectedName = (scope: Scope) => scope.subject_type === 'USER' ? users.find((item) => item.id === scope.subject_id)?.full_name || scope.subject_id : roleOptions.find((item) => item.id === scope.subject_id)?.name || scope.subject_id;
-  if (!can('user.manage')) return null;
+  if (!canManage) return null;
 
   return <section className="panel access-panel">
     <h3><Shield size={18} /> Access &amp; sharing</h3>

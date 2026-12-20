@@ -29,7 +29,7 @@ const severityStyle = (severity: string) => {
   return { background: '#fef3c7', color: '#92400e' };
 };
 
-const titleCase = (value: string) => value.toLowerCase().replace(/(^|_)./g, match => match.toUpperCase()).replaceAll('_', ' ');
+const titleCase = (value?: string) => (value || '').toLowerCase().replace(/(^|_)./g, match => match.toUpperCase()).replaceAll('_', ' ');
 
 export default function DashboardTab({ reporting, riskOverview, alerts, notifications, contracts, onNavigate, onOpenContract, canImport = false, canIntegrate = false }: Props) {
   const { t } = useTranslation();
