@@ -76,7 +76,7 @@ export default function CommandPalette({ open, onClose, navItems, theme, onToggl
           label: createLabel,
           icon: Plus,
           onSelect: () => {
-            navigate('/contracts');
+            navigate('/contracts/new');
             onClose();
           },
         });

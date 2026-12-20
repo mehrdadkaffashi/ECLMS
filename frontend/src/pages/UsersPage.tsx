@@ -20,7 +20,7 @@ export default function UsersPage() {
   const [userEditEmail, setUserEditEmail] = useState('');
   const [userEditRole, setUserEditRole] = useState('VIEWER');
   const [userResetPassword, setUserResetPassword] = useState('');
-  const [userMessage, setUserMessage] = useState('');
+  const [userMessage, setUserMessage] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null);
 
   const fallbackRoles: RoleDefinition[] = [
@@ -46,9 +46,10 @@ export default function UsersPage() {
       setNewEmail('');
       setNewFullName('');
       setNewPassword('');
+      setUserMessage({ text: 'User created.', tone: 'success' });
       await refreshUsers();
     } catch (e) {
-      setUserMessage(e instanceof Error ? e.message : 'User creation failed');
+      setUserMessage({ text: e instanceof Error ? e.message : 'User creation failed', tone: 'error' });
     }
   };
 
@@ -58,16 +59,16 @@ export default function UsersPage() {
     setUserEditEmail(u.email);
     setUserEditRole(u.roles?.[0] || 'VIEWER');
     setUserResetPassword('');
-    setUserMessage('');
+    setUserMessage(null);
   };
 
   const handleUserAction = async (path: string, options: RequestInit, message: string) => {
     try {
       await api<unknown>(path, { ...options, headers }, headers);
       await refreshUsers();
-      setUserMessage(message);
+      setUserMessage({ text: message, tone: 'success' });
     } catch (e) {
-      setUserMessage(e instanceof Error ? e.message : 'User action failed');
+      setUserMessage({ text: e instanceof Error ? e.message : 'User action failed', tone: 'error' });
     }
   };
 
@@ -92,7 +93,7 @@ export default function UsersPage() {
 
   const resetSelectedPassword = async () => {
     if (!selectedUserId || userResetPassword.length < 8) {
-      setUserMessage(t('page.users.passwordMinLength'));
+      setUserMessage({ text: t('page.users.passwordMinLength'), tone: 'error' });
       return;
     }
     await handleUserAction(
@@ -119,7 +120,21 @@ export default function UsersPage() {
         <p style={{ color: '#64748b', fontSize: '13px', marginTop: 0 }}>
           {t('page.users.orgUsersDesc')}
         </p>
-        {userMessage && <div style={{ background: '#ecfdf5', color: '#166534', padding: '10px 12px', borderRadius: '6px', marginBottom: '12px', fontSize: '13px' }}>{userMessage}</div>}
+        {userMessage && (
+          <div
+            role={userMessage.tone === 'error' ? 'alert' : 'status'}
+            style={{
+              background: userMessage.tone === 'error' ? 'var(--color-danger-bg)' : 'var(--color-success-bg)',
+              color: userMessage.tone === 'error' ? 'var(--color-danger-fg)' : 'var(--color-success-fg)',
+              padding: '10px 12px',
+              borderRadius: '6px',
+              marginBottom: '12px',
+              fontSize: '13px',
+            }}
+          >
+            {userMessage.text}
+          </div>
+        )}
         <div style={{ background: '#fff', borderRadius: '10px', border: '1px solid #e2e8f0', overflow: 'hidden' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px', textAlign: 'left' }}>
             <thead>

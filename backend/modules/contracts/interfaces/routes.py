@@ -404,6 +404,14 @@ async def review_queue(request: Request, role: str | None = None):
   return ok({'items': items}, get_trace_id())
 
 
+@router.get('/guarantees')
+async def list_org_guarantees(request: Request):
+  """List all guarantees scoped to the caller's organization in one query."""
+  actor = await require_permission(request, 'contract.read')
+  items = await _guarantee_service(request).list_for_organization(actor.organization_id)
+  return ok({'items': items}, get_trace_id())
+
+
 @router.get('/{contract_id}')
 async def get_contract(contract_id: str, request: Request):
   actor = await require_permission(request, 'contract.read')

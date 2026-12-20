@@ -20,6 +20,7 @@ import LoginPage from './pages/LoginPage';
 
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ContractsPage = lazy(() => import('./pages/ContractsPage'));
+const NewContractPage = lazy(() => import('./pages/NewContractPage'));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
 const ReviewCenterPage = lazy(() => import('./pages/ReviewCenterPage'));
 const WorkflowsPage = lazy(() => import('./pages/WorkflowsPage'));
@@ -239,6 +240,7 @@ export default function App() {
                 <Route path="/login" element={<Navigate to="/dashboard" replace />} />
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/contracts" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
+                <Route path="/contracts/new" element={<RequirePermission permission="contract.create"><NewContractPage /></RequirePermission>} />
                 <Route path="/contracts/:contractId" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
                 <Route path="/contracts/:contractId/:tab" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
                 <Route path="/approvals" element={<RequirePermission permission="contract.read"><ApprovalsPage /></RequirePermission>} />

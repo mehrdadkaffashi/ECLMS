@@ -15,6 +15,7 @@
     },
     "tree": {
       "title": "درخت پیگیری قرارداد",
+      "portfolioTitle": "درخت پیگیری پرتفوی سازمانی",
       "draft": "پیش‌نویس و نسخه‌ها",
       "review": "بررسی حقوقی و مالی",
       "approval": "گردش کار و تأییدیه‌ها",
@@ -32,6 +33,44 @@
       "pickDifferent": "دو نسخه متفاوت برای مقایسه انتخاب کنید.",
       "error": "امکان مقایسه نسخه‌ها وجود ندارد"
     }
+  },
+  "workbasket": {
+    "label": "نماهای کارتابل قرارداد",
+    "all": "همه",
+    "myDrafts": "پیش‌نویس‌های من",
+    "waitingForMe": "در انتظار اقدام من",
+    "inReview": "در حال بررسی",
+    "pendingApproval": "در انتظار تأیید",
+    "active": "فعال",
+    "expiringSoon": "در حال انقضا",
+    "archived": "بایگانی‌شده",
+    "tableView": "جدول",
+    "treeView": "درخت"
+  },
+  "createContract": {
+    "subtitle": "از الگوی سازمانی، پیش‌نویس ساختاریافته خالی یا بارگذاری سند طرف مقابل شروع کنید.",
+    "quickCreate": "ایجاد سریع",
+    "modeTemplate": "از الگوی سازمانی",
+    "modeBlank": "پیش‌نویس ساختاریافته خالی",
+    "modeUpload": "بارگذاری PDF/DOCX طرف مقابل",
+    "coreDetails": "مشخصات قرارداد",
+    "department": "واحد سازمانی",
+    "effectiveDate": "تاریخ شروع",
+    "expiryDate": "تاریخ پایان",
+    "templateSection": "فیلدهای الگو",
+    "structureSection": "مواد قرارداد",
+    "uploadSection": "فایل رسمی قرارداد",
+    "saveDraft": "ذخیره پیش‌نویس",
+    "draftSaved": "پیش‌نویس ذخیره شد",
+    "autoSaved": "ذخیره خودکار {{time}}",
+    "resumeBanner": "یک پیش‌نویس ذخیره‌شده دارید: {{title}}",
+    "resumeDraft": "ادامه پیش‌نویس",
+    "discardDraft": "حذف پیش‌نویس",
+    "requiredFields": "عنوان و طرف مقابل الزامی هستند.",
+    "invalidDates": "تاریخ پایان نمی‌تواند پیش از تاریخ شروع باشد.",
+    "chooseFile": "یک فایل PDF یا Word انتخاب کنید.",
+    "created": "قرارداد ایجاد شد",
+    "failed": "امکان ایجاد قرارداد وجود ندارد"
   },
   "nav": {
     "dashboard": "داشبورد",

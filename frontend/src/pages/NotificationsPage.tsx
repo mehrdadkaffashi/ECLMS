@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Bell, Mail, MessageSquare, RefreshCw, Webhook } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useApp } from '../context/AppContext';
@@ -16,7 +17,9 @@ import type {
 
 export default function NotificationsPage() {
   const { t } = useTranslation();
-  const { headers, notifications, refreshNotifications } = useApp();
+  const navigate = useNavigate();
+  const { headers, can, notifications, refreshNotifications } = useApp();
+  const canManage = can('user.manage');
 
   const [webhooks, setWebhooks] = useState<WebhookSubscription[]>([]);
   const [webhookDeliveries, setWebhookDeliveries] = useState<Record<string, WebhookDeliverySummary>>({});
@@ -26,44 +29,60 @@ export default function NotificationsPage() {
   const [whEvent, setWhEvent] = useState('*');
   const [whSecret, setWhSecret] = useState('');
 
-  const fetchWebhooks = async () => {
-    try {
-      const data = await api<{ items: WebhookSubscription[] }>('/api/v1/notifications/webhooks', {}, headers);
-      setWebhooks(data.items || []);
-      for (const w of data.items || []) fetchWebhookDeliveries(w.id);
-    } catch (e) {
-      console.error(e);
-    }
-  };
-
-  const fetchWebhookDeliveries = async (webhookId: string) => {
+  const fetchWebhookDeliveries = useCallback(async (webhookId: string) => {
     try {
       const data = await api<{ total: number; failed: number; items: WebhookDelivery[] }>(`/api/v1/notifications/webhooks/${webhookId}/deliveries?limit=25`, {}, headers);
       setWebhookDeliveries(prev => ({ ...prev, [webhookId]: { total: data.total || 0, failed: data.failed || 0, deliveries: data.items || [] } }));
     } catch (e) {
       console.error(e);
     }
-  };
+  }, [headers]);
 
-  const fetchEmailDeliveries = async () => {
+  const fetchWebhooks = useCallback(async () => {
+    if (!canManage) return;
+    try {
+      const data = await api<{ items: WebhookSubscription[] }>('/api/v1/notifications/webhooks', {}, headers);
+      setWebhooks(data.items || []);
+      for (const w of data.items || []) void fetchWebhookDeliveries(w.id);
+    } catch (e) {
+      console.error(e);
+    }
+  }, [canManage, fetchWebhookDeliveries, headers]);
+
+  const fetchEmailDeliveries = useCallback(async () => {
+    if (!canManage) return;
     try {
       const data = await api<{ total: number; failed: number; sent: number; items: EmailDelivery[] }>('/api/v1/notifications/email/deliveries?limit=25', {}, headers);
       setEmailDeliveries({ total: data.total || 0, failed: data.failed || 0, sent: data.sent || 0, items: data.items || [] });
     } catch (e) {
       console.error(e);
     }
-  };
+  }, [canManage, headers]);
 
-  const fetchSmsDeliveries = async () => {
+  const fetchSmsDeliveries = useCallback(async () => {
+    if (!canManage) return;
     try {
       const data = await api<{ total: number; failed: number; sent: number; items: SmsDelivery[] }>('/api/v1/notifications/sms/deliveries?limit=25', {}, headers);
       setSmsDeliveries({ total: data.total || 0, failed: data.failed || 0, sent: data.sent || 0, items: data.items || [] });
     } catch (e) {
       console.error(e);
     }
-  };
+  }, [canManage, headers]);
+
+  useEffect(() => {
+    if (!canManage) return;
+    void fetchWebhooks();
+    void fetchEmailDeliveries();
+    void fetchSmsDeliveries();
+  }, [canManage, fetchEmailDeliveries, fetchSmsDeliveries, fetchWebhooks]);
 
   const markNotificationRead = async (id: string) => {
+    // Synthetic guarantee warning items are derived client-side and have no
+    // notification row on the backend — open the Guarantees register instead.
+    if (id.startsWith('guarantee-')) {
+      navigate('/guarantees');
+      return;
+    }
     try {
       await api<unknown>(`/api/v1/notifications/${id}/read`, { method: 'POST' }, headers);
       await refreshNotifications();

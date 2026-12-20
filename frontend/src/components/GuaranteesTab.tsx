@@ -9,7 +9,19 @@ export default function GuaranteesTab({ headers, contracts }: Props) {
   const [items, setItems] = useState<Guarantee[]>([]); const [warnings, setWarnings] = useState<Guarantee[]>([]); const [open, setOpen] = useState(false); const [msg, setMsg] = useState(''); const [error, setError] = useState('');
   const [form, setForm] = useState({ contract_id: '', guarantee_type: 'performance', direction: 'RECEIVED', amount: '', currency: 'IRR', issuer: '', beneficiary: '', serial_number: '', valid_from: '', expires_on: '' });
 
-  const load = useCallback(async () => { try { const all = await Promise.all(contracts.map(c => api<{ items: Guarantee[] }>(`/api/v1/contracts/${c.id}/guarantees`, {}, headers))); setItems(all.flatMap(x => x.items || [])); setWarnings((await api<{ items: Guarantee[] }>('/api/v1/contracts/guarantees/warnings?days=30', {}, headers)).items || []); } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to load guarantees'); } }, [contracts, headers]);
+  const load = useCallback(async () => {
+    setError('');
+    try {
+      const [allRes, warnRes] = await Promise.all([
+        api<{ items: Guarantee[] }>('/api/v1/contracts/guarantees', {}, headers),
+        api<{ items: Guarantee[] }>('/api/v1/contracts/guarantees/warnings?days=30', {}, headers),
+      ]);
+      setItems(allRes.items || []);
+      setWarnings(warnRes.items || []);
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Unable to load guarantees');
+    }
+  }, [headers]);
   useEffect(() => { void load(); }, [load]);
   const create = async (e: React.FormEvent) => { e.preventDefault(); try { await api<unknown>(`/api/v1/contracts/${form.contract_id}/guarantees`, { method: 'POST', headers: { ...headers, 'Content-Type': 'application/json' }, body: JSON.stringify({ ...form, amount: Number(form.amount) }) }, headers); setMsg('Guarantee registered'); setOpen(false); await load(); } catch (e: unknown) { setError(e instanceof Error ? e.message : 'Unable to create guarantee'); } };
   const title = (id: string) => contracts.find(c => c.id === id)?.title || id.slice(0, 8);

@@ -15,6 +15,7 @@
     },
     "tree": {
       "title": "Contract Lifecycle Tree",
+      "portfolioTitle": "Organization Portfolio Tree",
       "draft": "Draft & Versions",
       "review": "Legal & Finance Review",
       "approval": "Workflow & Approvals",
@@ -32,6 +33,44 @@
       "pickDifferent": "Select two different versions to compare.",
       "error": "Unable to compare versions"
     }
+  },
+  "workbasket": {
+    "label": "Contract workbasket views",
+    "all": "All",
+    "myDrafts": "My Drafts",
+    "waitingForMe": "Waiting for Me",
+    "inReview": "In Review",
+    "pendingApproval": "Pending Approval",
+    "active": "Active",
+    "expiringSoon": "Expiring Soon",
+    "archived": "Archived",
+    "tableView": "Table",
+    "treeView": "Tree"
+  },
+  "createContract": {
+    "subtitle": "Start from an organization template, blank structured draft, or third-party upload.",
+    "quickCreate": "Quick Create",
+    "modeTemplate": "From organization template",
+    "modeBlank": "Blank structured draft",
+    "modeUpload": "Upload third-party PDF/DOCX",
+    "coreDetails": "Contract Details",
+    "department": "Department",
+    "effectiveDate": "Effective date",
+    "expiryDate": "Expiry date",
+    "templateSection": "Template Fields",
+    "structureSection": "Contract Articles",
+    "uploadSection": "Official Document File",
+    "saveDraft": "Save draft",
+    "draftSaved": "Draft saved locally",
+    "autoSaved": "Draft saved {{time}}",
+    "resumeBanner": "You have an unsaved draft: {{title}}",
+    "resumeDraft": "Resume draft",
+    "discardDraft": "Discard",
+    "requiredFields": "Title and counterparty are required.",
+    "invalidDates": "Expiry date cannot be earlier than effective date.",
+    "chooseFile": "Select a PDF or Word document to upload.",
+    "created": "Contract created",
+    "failed": "Unable to create contract"
   },
   "nav": {
     "dashboard": "Dashboard",
