@@ -35,6 +35,9 @@ export default function GuaranteesTab({ headers, contracts }: Props) {
   const [open, setOpen] = useState(false);
   const [msg, setMsg] = useState('');
   const [error, setError] = useState('');
+  const [extendTarget, setExtendTarget] = useState<Guarantee | null>(null);
+  const [extendDate, setExtendDate] = useState('');
+  const [transitioning, setTransitioning] = useState(false);
   const [form, setForm] = useState({
     contract_id: '',
     guarantee_type: 'performance',
@@ -89,6 +92,30 @@ export default function GuaranteesTab({ headers, contracts }: Props) {
   };
 
   const title = (id: string) => contracts.find(c => c.id === id)?.title || id.slice(0, 8);
+
+  const transitionGuarantee = async (guaranteeId: string, newState: 'EXTENDED' | 'RELEASED' | 'CLAIMED', newExpiresOn?: string) => {
+    setError('');
+    setMsg('');
+    setTransitioning(true);
+    try {
+      await api<unknown>(
+        `/api/v1/contracts/guarantees/${guaranteeId}/transition`,
+        {
+          method: 'POST',
+          headers: { ...headers, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ new_state: newState, new_expires_on: newExpiresOn || null }),
+        },
+        headers,
+      );
+      setMsg(`Guarantee marked ${newState}`);
+      setExtendTarget(null);
+      await load();
+    } catch (e: unknown) {
+      setError(e instanceof Error ? e.message : 'Unable to update guarantee');
+    } finally {
+      setTransitioning(false);
+    }
+  };
 
   const currencyTotals = useMemo(() => {
     const totals = new Map<string, number>();
@@ -224,7 +251,7 @@ export default function GuaranteesTab({ headers, contracts }: Props) {
         <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '13px' }}>
           <thead>
             <tr>
-              {['Contract', 'Type', 'Direction', 'Amount', 'Issuer', 'Expires', 'Status'].map(h => (
+              {['Contract', 'Type', 'Direction', 'Amount', 'Issuer', 'Expires', 'Status', 'Actions'].map(h => (
                 <th key={h} style={th}>{h}</th>
               ))}
             </tr>
@@ -247,6 +274,15 @@ export default function GuaranteesTab({ headers, contracts }: Props) {
                     {item.warning || item.state}
                   </span>
                 </td>
+                <td style={td}>
+                  {(item.state === 'ACTIVE' || item.state === 'EXTENDED') ? (
+                    <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                      <button type="button" disabled={transitioning} onClick={() => { setExtendTarget(item); setExtendDate(item.expires_on); }} style={btn}>Extend</button>
+                      <button type="button" disabled={transitioning} onClick={() => void transitionGuarantee(item.id, 'RELEASED')} style={btn}>Release</button>
+                      <button type="button" disabled={transitioning} onClick={() => void transitionGuarantee(item.id, 'CLAIMED')} style={{ ...btn, color: 'var(--color-danger)' }}>Claim</button>
+                    </div>
+                  ) : '—'}
+                </td>
               </tr>
             ))}
           </tbody>
@@ -260,6 +296,21 @@ export default function GuaranteesTab({ headers, contracts }: Props) {
       <div style={{ marginTop: '18px', color: 'var(--color-text-secondary)', fontSize: '12px' }}>
         <ShieldCheck size={14} style={{ verticalAlign: 'middle' }} /> Warning data is refreshed whenever this dashboard opens or refreshes.
       </div>
+      {extendTarget && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 60 }}>
+          <dialog open aria-label="Extend guarantee" style={{ position: 'static', margin: 0, width: 'min(380px, 100%)', borderRadius: 12, border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', padding: 20, display: 'grid', gap: 12 }}>
+            <h3 style={{ margin: 0, fontSize: 16 }}>Extend Guarantee ({extendTarget.serial_number})</h3>
+            <label style={lab}>
+              New expiry date
+              <input type="date" value={extendDate} min={extendTarget.expires_on} onChange={e => setExtendDate(e.target.value)} style={fieldInput} />
+            </label>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" style={btn} onClick={() => setExtendTarget(null)}>Cancel</button>
+              <button type="button" disabled={!extendDate || transitioning} style={{ ...btn, background: 'var(--color-accent)', color: '#fff', borderColor: 'var(--color-accent)' }} onClick={() => void transitionGuarantee(extendTarget.id, 'EXTENDED', extendDate)}>Confirm Extension</button>
+            </div>
+          </dialog>
+        </div>
+      )}
     </div>
   );
 }

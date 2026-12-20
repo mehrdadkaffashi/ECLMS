@@ -249,6 +249,46 @@ class ContractService:
       provider_envelope_id=provider_envelope_id,
     )
 
+  async def record_wet_ink_signature(
+    self,
+    contract_id: str,
+    *,
+    organization_id: str,
+    actor_id: str,
+    signed_document_id: str,
+    file_name: str,
+    notes: str | None = None,
+  ) -> dict:
+    """Record a verified wet-ink signed PDF and transition approved contracts to ACTIVE."""
+    contract = await self._require_scoped(contract_id, organization_id)
+    versions = await self.list_versions(contract_id, organization_id=organization_id)
+    active = next((item for item in versions if item.get('is_active')), versions[-1] if versions else {})
+    existing = contract.template_fields.get('signature_package') or {}
+    package = {
+      **existing,
+      'package_id': existing.get('package_id') or f'{contract.id}:{active.get("id", "wet-ink")}',
+      'contract_id': contract.id,
+      'version_id': active.get('id'),
+      'version_number': active.get('version_number', 1),
+      'status': 'SIGNED',
+      'provider': 'wet-ink',
+      'signed_document_id': signed_document_id,
+      'signed_file_name': file_name,
+      'notes': notes,
+      'signers': existing.get('signers', []),
+      'updated_by': actor_id,
+      'updated_at': utc_now().isoformat(),
+    }
+    contract.template_fields = {**contract.template_fields, 'signature_package': package}
+    await self._repository.save(contract)
+    if contract.state == 'APPROVED':
+      await self.transition(contract.id, 'EXECUTED', organization_id=organization_id, actor_id=actor_id)
+      await self.transition(contract.id, 'ACTIVE', organization_id=organization_id, actor_id=actor_id)
+    elif contract.state == 'EXECUTED':
+      await self.transition(contract.id, 'ACTIVE', organization_id=organization_id, actor_id=actor_id)
+    refreshed = await self._require_scoped(contract_id, organization_id)
+    return {'package': package, 'state': refreshed.state}
+
   async def update_contract(
     self,
     contract_id: str,

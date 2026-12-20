@@ -210,6 +210,19 @@ class ConvertContractRequestBody(BaseModel):
   triage_notes: str | None = Field(default=None, max_length=4000)
 
 
+class GuaranteeTransitionBody(BaseModel):
+  new_state: str = Field(pattern='^(EXTENDED|RELEASED|CLAIMED|EXPIRED)$')
+  new_expires_on: date | None = None
+
+
+class ClauseCreateBody(BaseModel):
+  title: str = Field(min_length=1, max_length=300)
+  category: str = Field(default='LEGAL', pattern='^(LEGAL|FINANCE|OPERATIONAL|COMPLIANCE|DATA_PROTECTION|RISK|COMMERCIAL)$')
+  body: str = Field(min_length=1, max_length=50_000)
+  is_mandatory: bool = False
+  is_locked: bool = False
+
+
 @router.get('/edit-policies')
 async def list_edit_policies(request: Request):
   actor = await require_permission(request, 'user.manage')
@@ -582,6 +595,69 @@ async def list_org_guarantees(request: Request):
   return ok({'items': items}, get_trace_id())
 
 
+@router.post('/guarantees/{guarantee_id}/transition')
+async def transition_guarantee(guarantee_id: str, payload: GuaranteeTransitionBody, request: Request):
+  """Advance a guarantee lifecycle state (EXTENDED / RELEASED / CLAIMED / EXPIRED)."""
+  actor = await require_permission(request, 'contract.update')
+  updated = await _guarantee_service(request).transition(
+    guarantee_id,
+    organization_id=actor.organization_id,
+    new_state=payload.new_state,
+    new_expires_on=payload.new_expires_on,
+  )
+  return ok(updated, get_trace_id())
+
+
+@router.get('/clauses')
+async def list_clauses(request: Request):
+  """List organization Clause Library items."""
+  actor = await require_permission(request, 'contract.read')
+  items = await request.app.state.container.get_service('contracts.clause.repository').list(actor.organization_id)
+  return ok({'items': items}, get_trace_id())
+
+
+@router.post('/clauses')
+async def create_clause(payload: ClauseCreateBody, request: Request):
+  """Create a Clause Library entry (Admin or Legal only)."""
+  actor = await require_permission(request, 'contract.read')
+  permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
+  users_service = request.app.state.container.get_service('identity.users.service')
+  user = await users_service._target(actor.id, actor.organization_id)
+  roles = set(user.roles or [])
+  if 'user.manage' not in permissions and 'LEGAL' not in roles and 'ADMIN' not in roles:
+    from backend.core.exceptions import ForbiddenError
+    raise ForbiddenError('Only Legal or Admin users may manage the Clause Library')
+  item = await request.app.state.container.get_service('contracts.clause.repository').create(
+    organization_id=actor.organization_id,
+    title=payload.title.strip(),
+    category=payload.category,
+    body=payload.body.strip(),
+    is_mandatory=payload.is_mandatory,
+    is_locked=payload.is_locked,
+    created_by=actor.id,
+  )
+  return ok(item, get_trace_id())
+
+
+@router.delete('/clauses/{clause_id}')
+async def delete_clause(clause_id: str, request: Request):
+  """Delete a Clause Library entry (Admin or Legal only)."""
+  actor = await require_permission(request, 'contract.read')
+  permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
+  users_service = request.app.state.container.get_service('identity.users.service')
+  user = await users_service._target(actor.id, actor.organization_id)
+  roles = set(user.roles or [])
+  if 'user.manage' not in permissions and 'LEGAL' not in roles and 'ADMIN' not in roles:
+    from backend.core.exceptions import ForbiddenError
+    raise ForbiddenError('Only Legal or Admin users may manage the Clause Library')
+  deleted = await request.app.state.container.get_service('contracts.clause.repository').delete(
+    clause_id, actor.organization_id
+  )
+  if not deleted:
+    raise NotFoundError(f'Clause not found: {clause_id}')
+  return ok({'deleted': True, 'id': clause_id}, get_trace_id())
+
+
 @router.get('/{contract_id}')
 async def get_contract(contract_id: str, request: Request):
   actor = await require_permission(request, 'contract.read')
@@ -736,6 +812,46 @@ async def update_signature_package(contract_id: str, payload: SignatureStatusReq
   actor = await require_permission(request, 'contract.update')
   package = await _service(request).update_signature_status(contract_id, organization_id=actor.organization_id, actor_id=actor.id, status=payload.status)
   return ok(package, get_trace_id())
+
+
+@router.post('/{contract_id}/signature/wet-ink')
+async def upload_wet_ink_signature(
+  contract_id: str,
+  request: Request,
+  file: UploadFile = File(...),
+  notes: str = Form(''),
+):
+  """Upload a wet-ink signed PDF and execute/activate an approved contract."""
+  actor = await require_permission(request, 'contract.update')
+  await require_permission(request, 'contract.transition')
+  file_name = PurePath(str(file.filename or 'signed-contract.pdf').replace('\\', '/')).name
+  file_name = file_name.replace('\x00', '').strip()[:255] or 'signed-contract.pdf'
+  if not file_name.lower().endswith('.pdf'):
+    from backend.core.exceptions import ValidationError
+    raise ValidationError('Wet-ink signed file must be a .pdf document')
+  max_bytes = get_settings().document_upload_max_bytes
+  content = await file.read(max_bytes + 1)
+  if not content or len(content) > max_bytes or not content.startswith(b'%PDF'):
+    from backend.core.exceptions import ValidationError
+    raise ValidationError('Uploaded file is empty, exceeds the upload limit, or is not a valid PDF')
+  doc_service = request.app.state.container.get_service('documents.service')
+  doc = await doc_service.upload(
+    contract_id=contract_id,
+    file_name=file_name,
+    content=content,
+    organization_id=actor.organization_id,
+    created_by=actor.id,
+    doc_type='signed_contract',
+  )
+  result = await _service(request).record_wet_ink_signature(
+    contract_id,
+    organization_id=actor.organization_id,
+    actor_id=actor.id,
+    signed_document_id=doc['id'],
+    file_name=file_name,
+    notes=notes.strip() or None,
+  )
+  return ok(result, get_trace_id())
 
 
 @router.post('/signature-package/callback')

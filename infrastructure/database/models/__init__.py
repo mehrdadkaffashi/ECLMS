@@ -4,6 +4,7 @@ Importing this package registers every model with the declarative Base
 so that Alembic autogenerate and create_all see the full schema.
 """
 
+from infrastructure.database.models.clauses import ClauseModel
 from infrastructure.database.models.contract_access import ContractAccessGrantModel
 from infrastructure.database.models.contract_requests import ContractRequestModel
 from infrastructure.database.models.contract_reviews import ContractReviewFeedbackModel
@@ -50,6 +51,7 @@ from infrastructure.database.models.workflow import (
 
 __all__ = [
   'AuditEventModel',
+  'ClauseModel',
   'ConnectorSyncModel',
   'ContractAccessGrantModel',
   'ContractDraftModel',

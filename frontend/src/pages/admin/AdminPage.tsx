@@ -20,13 +20,14 @@ import WordTemplatesPanel from './WordTemplatesPanel';
 import IntelligencePanel from './IntelligencePanel';
 import SystemHealthPanel from './SystemHealthPanel';
 import EditGovernancePanel from './EditGovernancePanel';
+import ClausesPanel from './ClausesPanel';
 
-type Section = 'overview' | 'roles' | 'governance' | 'users' | 'offboarding' | 'templates' | 'intelligence' | 'system';
+type Section = 'overview' | 'roles' | 'governance' | 'clauses' | 'users' | 'offboarding' | 'templates' | 'intelligence' | 'system';
 
 const card: React.CSSProperties = { background: '#fff', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '18px' };
 const button: React.CSSProperties = { border: 'none', borderRadius: '7px', padding: '9px 12px', fontWeight: 700, fontSize: '12px', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '7px' };
 
-const VALID_SECTIONS: Section[] = ['overview', 'roles', 'governance', 'users', 'offboarding', 'templates', 'intelligence', 'system'];
+const VALID_SECTIONS: Section[] = ['overview', 'roles', 'governance', 'clauses', 'users', 'offboarding', 'templates', 'intelligence', 'system'];
 
 export default function AdminPage() {
   const { user, users, can, headers } = useApp();
@@ -43,6 +44,7 @@ export default function AdminPage() {
     { id: 'overview', label: t('page.admin.workspace.adminOverview'), icon: Shield },
     { id: 'roles', label: t('page.admin.workspace.rolesPermissions'), icon: Shield },
     { id: 'governance', label: 'Clause governance', icon: Shield },
+    { id: 'clauses', label: 'Clause library', icon: FileText },
     { id: 'users', label: t('page.admin.workspace.userLifecycle'), icon: Users },
     { id: 'offboarding', label: t('page.admin.workspace.tenantOffboarding'), icon: Cpu },
     { id: 'templates', label: t('page.admin.workspace.wordTemplates'), icon: FileText },
@@ -145,6 +147,7 @@ export default function AdminPage() {
 
       {section === 'roles' && <RolesPanel headers={headers} />}
       {section === 'governance' && <EditGovernancePanel headers={headers} />}
+      {section === 'clauses' && <ClausesPanel headers={headers} />}
       {section === 'users' && <UsersPanel headers={headers} />}
       {section === 'offboarding' && <OffboardingPanel headers={headers} organizationId={user?.organization_id} />}
       {section === 'templates' && <WordTemplatesPanel headers={headers} />}

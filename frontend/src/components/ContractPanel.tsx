@@ -187,6 +187,9 @@ export default function ContractPanel({ contractId, initialTab, onTabChange, hea
     { name: '', email: '', role: 'Signer', recipient_type: 'SIGNER', organization_role: 'AUTHORIZED_REPRESENTATIVE', order: 1 },
   ]);
   const [sendingReview, setSendingReview] = useState(false);
+  const [wetInkFile, setWetInkFile] = useState<File | null>(null);
+  const [wetInkNotes, setWetInkNotes] = useState('');
+  const [recordingWetInk, setRecordingWetInk] = useState(false);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
@@ -397,6 +400,32 @@ export default function ContractPanel({ contractId, initialTab, onTabChange, hea
       setSignaturePackage(current => current ? { ...current, ...sent } : current);
       setMsg('Signature packet sent to the assigned participants');
     } catch (e: unknown) { setError(errorMessage(e, 'Unable to send signature packet')); }
+  };
+
+  const recordWetInkSignature = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!wetInkFile) return setError('Choose a signed PDF file');
+    setRecordingWetInk(true); setError(''); setMsg('');
+    try {
+      const fd = new FormData();
+      fd.append('file', wetInkFile);
+      if (wetInkNotes.trim()) fd.append('notes', wetInkNotes.trim());
+      const res = await api<{ package: NonNullable<typeof signaturePackage>; state: string }>(
+        `/api/v1/contracts/${contractId}/signature/wet-ink`,
+        { method: 'POST', body: fd },
+        headers,
+      );
+      setSignaturePackage(res.package);
+      setWetInkFile(null);
+      setWetInkNotes('');
+      setMsg(`Wet-ink signature recorded (contract state: ${res.state})`);
+      await load();
+      onUpdated?.();
+    } catch (err: unknown) {
+      setError(errorMessage(err, 'Unable to record wet-ink signature'));
+    } finally {
+      setRecordingWetInk(false);
+    }
   };
 
   const runReview = async () => {
@@ -785,6 +814,21 @@ export default function ContractPanel({ contractId, initialTab, onTabChange, hea
               </div>
             </div>
           )}
+          <form onSubmit={(e) => void recordWetInkSignature(e)} style={{ marginTop: '16px', padding: '14px', borderRadius: '8px', border: '1px solid var(--color-border)', background: 'var(--color-bg)', display: 'grid', gap: '10px' }}>
+            <div>
+              <strong style={{ fontSize: '13px' }}>Wet-Ink Signed PDF Execution</strong>
+              <p style={{ margin: '4px 0 0', fontSize: '12px', color: 'var(--color-text-muted)' }}>
+                Upload a countersigned physical scan (.pdf) to lock signature evidence and transition approved contracts to ACTIVE.
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+              <input type="file" accept=".pdf,application/pdf" onChange={e => setWetInkFile(e.target.files?.[0] || null)} />
+              <input value={wetInkNotes} onChange={e => setWetInkNotes(e.target.value)} placeholder="Signatory / archive notes (optional)" style={{ ...input(), flex: '1 1 200px' }} />
+              <button type="submit" disabled={recordingWetInk || !wetInkFile} style={btn('primary')}>
+                {recordingWetInk ? 'Recording…' : 'Record Wet-Ink Signature & Execute'}
+              </button>
+            </div>
+          </form>
         </Card>
       )}
 

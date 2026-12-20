@@ -28,6 +28,7 @@ class ContractsModule(Module):
 
   def initialize(self, container: ModuleContainer) -> None:
     from infrastructure.database.repositories import SqlContractRepository
+    from infrastructure.database.repositories.clause_repository import SqlClauseRepository
     from infrastructure.database.repositories.contract_access_repository import ContractAccessRepository
     from infrastructure.database.repositories.contract_draft_repository import SqlContractDraftRepository
     from infrastructure.database.repositories.contract_request_repository import SqlContractRequestRepository
@@ -36,7 +37,7 @@ class ContractsModule(Module):
     from infrastructure.database.repositories.edit_policy_repository import EditPolicyRepository
     from infrastructure.database.repositories.guarantee_repository import SqlGuaranteeRepository
     from infrastructure.storage import get_storage_provider
-    self._repositories = {'contracts': SqlContractRepository(), 'access': ContractAccessRepository(), 'reviews': SqlContractReviewRepository(), 'guarantees': SqlGuaranteeRepository(), 'templates': SqlContractTemplateRepository(), 'drafts': SqlContractDraftRepository(), 'requests': SqlContractRequestRepository(), 'edit-policy': EditPolicyRepository()}
+    self._repositories = {'contracts': SqlContractRepository(), 'access': ContractAccessRepository(), 'reviews': SqlContractReviewRepository(), 'guarantees': SqlGuaranteeRepository(), 'templates': SqlContractTemplateRepository(), 'drafts': SqlContractDraftRepository(), 'requests': SqlContractRequestRepository(), 'clauses': SqlClauseRepository(), 'edit-policy': EditPolicyRepository()}
     self._storage = get_storage_provider()
 
   def register_services(self, container: ModuleContainer) -> None:
@@ -50,6 +51,7 @@ class ContractsModule(Module):
     container.register_service('contracts.draft.repository', self._repositories['drafts'])
     container.register_service('contracts.access.repository', self._repositories['access'])
     container.register_service('contracts.edit-policy.repository', self._repositories['edit-policy'])
+    container.register_service('contracts.clause.repository', self._repositories['clauses'])
 
   def register_routes(self, gateway: APIGateway) -> None:
     gateway.mount('contracts', router)

@@ -84,6 +84,7 @@ export default function NewContractPage() {
   const [expiryDate, setExpiryDate] = useState('');
   const [tags, setTags] = useState('');
   const [structure, setStructure] = useState<ContractNode[]>([]);
+  const [libraryClauses, setLibraryClauses] = useState<Array<{ id: string; title: string; category: string; body: string; is_locked: boolean }>>([]);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState('');
@@ -94,6 +95,30 @@ export default function NewContractPage() {
       setTemplateKey(templates[0].key);
     }
   }, [templateKey, templates]);
+
+  useEffect(() => {
+    if (mode !== 'blank' || libraryClauses.length > 0) return;
+    void api<{ items: Array<{ id: string; title: string; category: string; body: string; is_locked: boolean }> }>('/api/v1/contracts/clauses', {}, headers)
+      .then(res => setLibraryClauses(res.items || []))
+      .catch(() => undefined);
+  }, [mode, headers, libraryClauses.length]);
+
+  const insertLibraryClause = (clause: { id: string; title: string; category: string; body: string; is_locked: boolean }) => {
+    setStructure(prev => [
+      ...prev,
+      {
+        id: `clause-${clause.id}-${Date.now()}`,
+        title: clause.title,
+        body: clause.body,
+        notes: [],
+        children: [],
+        governance: {
+          classifications: [clause.category],
+          control_mode: clause.is_locked ? 'COMMENT_ONLY' : 'PROPOSE_CHANGE',
+        },
+      },
+    ]);
+  };
 
   const selectedTemplate = templates.find(item => item.key === templateKey) || templates[0] || null;
 
@@ -390,6 +415,21 @@ export default function NewContractPage() {
         {mode === 'blank' && (
           <Card>
             <h3 style={{ fontSize: '15px', marginBottom: '12px' }}>{t('createContract.structureSection')}</h3>
+            {libraryClauses.length > 0 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '12px' }}>
+                {libraryClauses.map(c => (
+                  <button
+                    key={c.id}
+                    type="button"
+                    className="ui-btn ui-btn--ghost"
+                    onClick={() => insertLibraryClause(c)}
+                    title={c.is_locked ? 'Locked Legal clause (COMMENT_ONLY)' : c.category}
+                  >
+                    + {c.title}{c.is_locked ? ' 🔒' : ''}
+                  </button>
+                ))}
+              </div>
+            )}
             <ContractStructureEditor value={structure} onChange={setStructure} />
           </Card>
         )}
