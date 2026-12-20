@@ -25,6 +25,7 @@ services:
   api:
     profiles:
       - production
+    ports: !reset []
     # Example: uncomment the next line to run 2 API replicas (add more
     # if traffic grows; pair with a distributed rate limiter or sticky
     # sessions when you move beyond the in-process fixed-window limiter).
@@ -50,6 +51,8 @@ services:
       # Declaring production activates the secret/CORS validator in
       # backend/config/settings.py and disables the bootstrap admin account.
       ECLMS_ENVIRONMENT: production
+      ECLMS_SEED_DEMO_DATA: 'false'
+      ECLMS_SEED_DEV_ADMIN: 'false'
       ECLMS_JWT_SECRET: ${ECLMS_JWT_SECRET:?ECLMS_JWT_SECRET is required in production}
       ECLMS_WEBHOOK_ENCRYPTION_KEY: ${ECLMS_WEBHOOK_ENCRYPTION_KEY:?ECLMS_WEBHOOK_ENCRYPTION_KEY is required in production}
       ECLMS_OIDC_CLIENT_SECRET: ${ECLMS_OIDC_CLIENT_SECRET:?ECLMS_OIDC_CLIENT_SECRET is required in production}
@@ -75,6 +78,7 @@ services:
   db:
     profiles:
       - production
+    ports: !reset []
     environment:
       POSTGRES_PASSWORD: ${ECLMS_DB_PASSWORD:?ECLMS_DB_PASSWORD is required in production}
     # Reserve enough disk and CPU for Postgres under sustained load.
@@ -92,6 +96,7 @@ services:
   redis:
     profiles:
       - production
+    ports: !reset []
     # Redis durability: persist on disk every 60s if there are changes.
     # No eviction policy: this Redis carries the durable event stream, and
     # `allkeys-lru` would silently discard undelivered events under memory
@@ -116,6 +121,7 @@ services:
   keycloak:
     profiles:
       - production
+    ports: !reset []
     # Never inherit the development-only `start-dev` command from the base
     # compose file in a production profile.
     command: ['start', '--http-enabled=true', '--proxy-headers=xforwarded']

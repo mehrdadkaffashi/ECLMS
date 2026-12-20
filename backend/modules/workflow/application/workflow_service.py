@@ -103,7 +103,7 @@ class WorkflowService:
     async with unit_of_work():
       await self._repository.create(workflow)
 
-      await self._contracts.transition(contract_id, CONTRACT_STATE_SUBMITTED, organization_id=organization_id)
+      await self._contracts.transition(contract_id, CONTRACT_STATE_SUBMITTED, organization_id=organization_id, actor_id=started_by)
 
       await self._repository.append_history(
         workflow,
@@ -187,23 +187,23 @@ class WorkflowService:
 
       if workflow.is_approved:
         if workflow.definition_id == EXECUTIVE_APPROVAL_WORKFLOW_ID:
-          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_APPROVED, organization_id=organization_id)
-          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_EXECUTED, organization_id=organization_id)
-          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_ACTIVE, organization_id=organization_id)
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_APPROVED, organization_id=organization_id, actor_id=actor_id)
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_EXECUTED, organization_id=organization_id, actor_id=actor_id)
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_ACTIVE, organization_id=organization_id, actor_id=actor_id)
         else:
-          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_APPROVED, organization_id=organization_id)
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_APPROVED, organization_id=organization_id, actor_id=actor_id)
       elif workflow.is_rejected:
         # Rejection requires the contract to have reached review (state machine:
         # SUBMITTED -> UNDER_REVIEW -> REJECTED).
         if contract.state == CONTRACT_STATE_SUBMITTED:
-          await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id)
-        await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_REJECTED, organization_id=organization_id)
+          await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id, actor_id=actor_id)
+        await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_REJECTED, organization_id=organization_id, actor_id=actor_id)
       elif workflow.is_revision_required:
         if contract.state in {CONTRACT_STATE_SUBMITTED, CONTRACT_STATE_UNDER_REVIEW}:
-          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_REVISION_REQUIRED, organization_id=organization_id)
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_REVISION_REQUIRED, organization_id=organization_id, actor_id=actor_id)
       elif contract.state == CONTRACT_STATE_SUBMITTED:
         # Intermediate approval: move the contract into review.
-        await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id)
+        await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id, actor_id=actor_id)
 
       await self._event_bus.publish(
         Event(

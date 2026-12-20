@@ -303,6 +303,15 @@ async def clone_contract(contract_id: str, request: Request):
   """
   actor = await require_permission(request, 'contract.create')
   service = _service(request)
+  permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
+  if not await service.can_read(
+    contract_id,
+    organization_id=actor.organization_id,
+    user_id=actor.id,
+    is_admin=('user.manage' in permissions or 'contract.read' in permissions),
+  ):
+    from backend.core.exceptions import NotFoundError
+    raise NotFoundError(f'Contract not found: {contract_id}')
   source = await service.get_contract(contract_id, organization_id=actor.organization_id)
   versions = await service.list_versions(contract_id, organization_id=actor.organization_id)
   active = next((item for item in versions if item.get('is_active')), None) or (versions[-1] if versions else {})
@@ -933,7 +942,7 @@ async def export_contract(contract_id: str, request: Request, format: str = 'doc
 async def transition(contract_id: str, payload: TransitionRequest, request: Request):
   actor = await require_permission(request, 'contract.transition')
   service = _service(request)
-  contract = await service.transition(contract_id, payload.new_state, organization_id=actor.organization_id)
+  contract = await service.transition(contract_id, payload.new_state, organization_id=actor.organization_id, actor_id=actor.id)
   return ok({'id': contract.id, 'state': contract.state}, get_trace_id())
 
 

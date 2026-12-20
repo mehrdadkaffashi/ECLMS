@@ -154,9 +154,18 @@ class ContractService:
     source = await self._require_scoped(contract_id, organization_id)
     versions = await self.list_versions(contract_id, organization_id=organization_id)
     active = next((item for item in versions if item.get('is_active')), None) or {}
+    existing = await self._repository.list_all(organization_id=organization_id, limit=500, offset=0)
+    prefix = f'{source.reference_number}-R'
+    max_round = 0
+    for item in existing:
+      if item.reference_number.startswith(prefix):
+        suffix = item.reference_number.removeprefix(prefix)
+        if suffix.isdigit():
+          max_round = max(max_round, int(suffix))
+    next_ref = f'{prefix}{max_round + 1}'[:64]
     renewal = await self.create_contract(
       title=f'{source.title} — Renewal',
-      reference_number=f'{source.reference_number}-R1',
+      reference_number=next_ref,
       counterparty=source.counterparty,
       organization_id=organization_id,
       owner_id=owner_id,
@@ -165,7 +174,11 @@ class ContractService:
       structure=active.get('structure'),
     )
     renewal.template_key = source.template_key
-    renewal.template_fields = dict(source.template_fields)
+    renewal.template_fields = {
+      key: value
+      for key, value in source.template_fields.items()
+      if key != 'signature_package'
+    }
     await self._repository.save(renewal)
     return renewal
 
@@ -207,6 +220,14 @@ class ContractService:
     return package
 
   async def update_signature_callback(self, contract_id: str, *, organization_id: str, actor_id: str, status: str, provider: str, provider_envelope_id: str) -> dict:
+    contract = await self._require_scoped(contract_id, organization_id)
+    existing = contract.template_fields.get('signature_package') or {}
+    recorded_envelope = existing.get('provider_envelope_id')
+    if recorded_envelope and recorded_envelope != provider_envelope_id:
+      raise ConflictError(
+        'Signature callback envelope does not match the recorded package',
+        details={'contract_id': contract_id},
+      )
     package = await self.update_signature_status(contract_id, organization_id=organization_id, actor_id=actor_id, status=status)
     contract = await self._require_scoped(contract_id, organization_id)
     package = {**package, 'provider': provider, 'provider_envelope_id': provider_envelope_id}
@@ -295,7 +316,14 @@ class ContractService:
       )
     return contract
 
-  async def transition(self, contract_id: str, new_state: str, *, organization_id: str) -> Contract:
+  async def transition(
+    self,
+    contract_id: str,
+    new_state: str,
+    *,
+    organization_id: str,
+    actor_id: str | None = None,
+  ) -> Contract:
     contract = await self._require_scoped(contract_id, organization_id)
     previous = contract.state
     contract.transition_to(new_state)
@@ -306,7 +334,7 @@ class ContractService:
           event_type='contract.state_changed',
           source_module='contracts',
           payload={'contract_id': contract.id, 'from': previous, 'to': contract.state},
-          metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': contract.owner_id, 'organization_id': organization_id},
+          metadata={'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': actor_id or contract.owner_id, 'organization_id': organization_id},
         )
       )
     return contract

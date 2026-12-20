@@ -40,10 +40,10 @@ if (-not $PruneOnly -and -not $DatabaseUrl) {
 
 # Parse URL: postgresql://user:pass@host:port/dbname
 if (-not $PruneOnly) {
-    if ($DatabaseUrl -match '^postgresql(?:\\+asyncpg)?://([^:]+):([^@]+)@([^:]+):(\\d+)/(.+)$') {
+    if ($DatabaseUrl -match '^postgresql(?:\+asyncpg)?://([^:]+):([^@]+)@([^:]+):(\d+)/(.+)$') {
         $User = $matches[1]
         $Password = $matches[2]
-        $Host = $matches[3]
+        $DbHost = $matches[3]
         $Port = $matches[4]
         $DbName = $matches[5]
     } else {
@@ -83,7 +83,7 @@ trap {
     throw
 }
 $ExitCode = pg_dump `
-    --host $Host `
+    --host $DbHost `
     --port $Port `
     --username $User `
     --dbname $DbName `
