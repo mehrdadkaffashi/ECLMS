@@ -146,7 +146,10 @@ class EmailDeliveryService:
     msg['To'] = to
 
     if self._settings.smtp_host == 'localhost' and not self._settings.smtp_user:
-      logger.info('Mock SMTP email delivery completed')
+      env = getattr(self._settings, 'environment', 'development')
+      if env in {'production', 'staging'}:
+        raise RuntimeError('SMTP is not configured for production delivery')
+      logger.info('Mock SMTP email delivery completed (env=%s)', env)
       return
 
     with smtplib.SMTP(

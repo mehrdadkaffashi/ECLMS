@@ -16,8 +16,9 @@ class FakeContracts:
   async def get_contract(self, contract_id, *, organization_id):
     return FakeContract()
 
-  async def update_contract(self, contract_id, *, content, organization_id):
+  async def update_contract(self, contract_id, *, content, structure=None, organization_id):
     self.updated_content = content
+    self.updated_structure = structure
     FakeContract.current_version_id = 'version-2'
     return FakeContract()
 

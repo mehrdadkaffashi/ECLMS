@@ -98,7 +98,7 @@ async def mark_all_read(request: Request):
 @router.post('/{notification_id}/read')
 async def mark_read(notification_id: str, request: Request):
   actor = await require_permission(request, 'contract.read')
-  await _service(request).mark_read(notification_id, actor.organization_id)
+  await _service(request).mark_read(notification_id, actor.organization_id, recipient_id=actor.id)
   return ok({'status': 'read'}, get_trace_id())
 
 

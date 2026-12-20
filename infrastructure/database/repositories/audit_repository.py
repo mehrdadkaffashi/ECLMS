@@ -114,20 +114,44 @@ class SqlAuditStore:
       ]
 
   async def verify_hashes(self, organization_id: str) -> dict[str, int | bool]:
-    """Verify stored event hashes without exposing audit payloads."""
+    """Verify stored event hashes and predecessor links without exposing payloads."""
     async with unit_of_work() as session:
-      stmt = select(AuditEventModel).where(AuditEventModel.organization_id == organization_id)
+      stmt = (
+        select(AuditEventModel)
+        .where(AuditEventModel.organization_id == organization_id)
+        .order_by(AuditEventModel.created_at.asc(), AuditEventModel.id.asc())
+      )
       models = (await session.execute(stmt)).scalars().all()
+      org_hashes = {m.event_hash for m in models if m.event_hash}
+      missing_refs = {m.previous_hash for m in models if m.previous_hash and m.previous_hash not in org_hashes}
+      global_refs: set[str] = set()
+      if missing_refs:
+        # Audit chain heads span organizations; verify cross-org predecessors exist.
+        ref_rows = (
+          await session.execute(
+            select(AuditEventModel.event_hash).where(AuditEventModel.event_hash.in_(missing_refs))
+          )
+        ).scalars().all()
+        global_refs = set(ref_rows)
+    known_hashes = org_hashes | global_refs
     legacy = 0
     mismatches = 0
+    chain_breaks = 0
+    seen_prev: set[str] = set()
     for model in models:
       if not model.event_hash:
         legacy += 1
-      elif model.event_hash != _canonical_hash(model):
+        continue
+      if model.event_hash != _canonical_hash(model):
         mismatches += 1
+      if model.previous_hash:
+        if model.previous_hash not in known_hashes or model.previous_hash in seen_prev:
+          chain_breaks += 1
+        seen_prev.add(model.previous_hash)
     return {
       'checked': len(models),
       'legacy_unhashed': legacy,
       'hash_mismatches': mismatches,
-      'valid': mismatches == 0,
+      'chain_breaks': chain_breaks,
+      'valid': mismatches == 0 and chain_breaks == 0,
     }

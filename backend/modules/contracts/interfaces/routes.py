@@ -861,7 +861,7 @@ async def update_contract(contract_id: str, payload: UpdateContractRequest, requ
       return result
     removed_ids = node_ids(active.get('structure') or []) - node_ids(normalized)
     permitted_ids = {str(item) for item in (edit_policy.get('article_ids') or [])}
-    if not edit_policy.get('can_publish') and (removed_ids - permitted_ids or not policy_repository.allows_structure(edit_policy, normalized, changed_ids)):
+    if not edit_policy.get('can_publish') and (removed_ids - permitted_ids or not policy_repository.allows_structure(edit_policy, normalized, changed_ids, before=active.get('structure') or [])):
       from backend.core.exceptions import ForbiddenError
       raise ForbiddenError('This role may edit only explicitly classified and governed articles')
   contract = await service.update_contract(

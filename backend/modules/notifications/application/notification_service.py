@@ -53,13 +53,15 @@ class WebhookSubscription(Entity):
     event_type: str,
     secret: str,
     subscription_id: str | None = None,
+    *,
+    is_active: bool = True,
   ) -> None:
     super().__init__(subscription_id)
     self.organization_id = organization_id
     self.url = url
     self.event_type = event_type
     self.secret = secret
-    self.is_active = True
+    self.is_active = is_active
 
 
 class NotificationRepository:
@@ -140,10 +142,10 @@ class NotificationRepository:
       )
       return int((await session.execute(stmt)).scalar_one())
 
-  async def mark_read(self, notification_id: str, organization_id: str) -> None:
+  async def mark_read(self, notification_id: str, organization_id: str, *, recipient_id: str | None = None) -> None:
     async with unit_of_work() as session:
       m = await session.get(NotificationModel, notification_id)
-      if m is None or m.organization_id != organization_id:
+      if m is None or m.organization_id != organization_id or (recipient_id is not None and m.recipient_id != recipient_id):
         raise NotFoundError(f'Notification not found: {notification_id}')
       m.is_read = True
       await session.flush()
@@ -189,6 +191,7 @@ class NotificationRepository:
           event_type=m.event_type,
           secret=self._materialize_webhook_secret(m),
           subscription_id=m.id,
+          is_active=bool(m.is_active),
         )
         for m in models
       ]
@@ -217,6 +220,7 @@ class NotificationRepository:
         event_type=model.event_type,
         secret=self._materialize_webhook_secret(model),
         subscription_id=model.id,
+        is_active=bool(model.is_active),
       )
 
   async def list_active_for_event(self, organization_id: str, event_type: str) -> list[WebhookSubscription]:
@@ -238,6 +242,7 @@ class NotificationRepository:
           event_type=m.event_type,
           secret=self._materialize_webhook_secret(m),
           subscription_id=m.id,
+          is_active=bool(m.is_active),
         )
         for m in models
       ]
@@ -480,8 +485,8 @@ class NotificationService:
   async def unread_count(self, recipient_id: str, organization_id: str) -> int:
     return await self._repository.count_unread(recipient_id, organization_id)
 
-  async def mark_read(self, notification_id: str, organization_id: str) -> None:
-    await self._repository.mark_read(notification_id, organization_id)
+  async def mark_read(self, notification_id: str, organization_id: str, *, recipient_id: str | None = None) -> None:
+    await self._repository.mark_read(notification_id, organization_id, recipient_id=recipient_id)
 
   async def mark_all_read(self, recipient_id: str, organization_id: str) -> int:
     return await self._repository.mark_all_read(recipient_id, organization_id)

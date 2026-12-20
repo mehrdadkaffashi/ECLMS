@@ -16,11 +16,16 @@ RUN apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 instal
     && rm -rf /var/lib/apt/lists/*
 
 COPY pyproject.toml backend/README.md ./
+
+# Install runtime dependencies BEFORE copying application source so code edits
+# do not bust the PyPI layer cache.
+RUN python -m venv /venv \
+    && /venv/bin/pip install --no-cache-dir --upgrade pip setuptools wheel \
+    && /venv/bin/python -c "import subprocess, sys, tomllib; deps = tomllib.load(open('pyproject.toml', 'rb'))['project']['dependencies']; subprocess.check_call([sys.executable, '-m', 'pip', 'install', '--no-cache-dir', *deps])"
+
 COPY . .
 
-# Install in an isolated virtualenv for the clean runtime copy.
-RUN python -m venv /venv \
-    && /venv/bin/pip install --no-cache-dir -e .
+RUN /venv/bin/pip install --no-cache-dir --no-deps --no-build-isolation -e .
 
 FROM python:3.11.9-slim AS runtime
 

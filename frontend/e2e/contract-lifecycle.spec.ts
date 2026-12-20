@@ -8,13 +8,13 @@ test.describe('ECLMS contract lifecycle navigation', () => {
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page.getByText('System Administrator')).toBeVisible({ timeout: 15_000 });
 
-    await page.goto('/contracts');
+    await page.goto('/#/contracts');
     await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 });
 
-    await page.goto('/obligations');
+    await page.goto('/#/obligations');
     await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 });
 
-    await page.goto('/finances');
+    await page.goto('/#/finances');
     await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 15_000 });
   });
 });

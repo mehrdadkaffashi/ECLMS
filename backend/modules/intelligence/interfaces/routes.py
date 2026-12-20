@@ -262,7 +262,7 @@ async def apply_ai_suggestions(contract_id: str, payload: ApplySuggestionsReques
 
   if has_structure and not edit_policy.get('can_publish'):
     changed_ids = policy_repository.changed_node_ids(active_structure, new_structure)
-    if not policy_repository.allows_structure(edit_policy, new_structure, changed_ids):
+    if not policy_repository.allows_structure(edit_policy, new_structure, changed_ids, before=active_structure):
       from backend.core.exceptions import ForbiddenError
       raise ForbiddenError('This role may edit only explicitly classified and governed articles')
 

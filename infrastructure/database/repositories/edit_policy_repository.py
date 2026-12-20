@@ -57,14 +57,34 @@ class EditPolicyRepository:
     return changed
 
   @staticmethod
-  def allows_structure(policy: dict, structure: list[dict], changed_ids: set[str] | None = None) -> bool:
-    """Return whether every changed node is explicitly governed for this policy."""
+  def allows_structure(
+    policy: dict,
+    structure: list[dict],
+    changed_ids: set[str] | None = None,
+    *,
+    before: list[dict] | None = None,
+  ) -> bool:
+    """Return whether every changed node is explicitly governed for this policy.
+
+    When ``before`` is supplied, existing nodes are checked against their prior
+    authoritative governance so a non-publisher cannot unlock or reclassify a
+    restricted article inside the same request.
+    """
     if 'ALL' in policy.get('areas', []):
       return True
     allowed = {str(item).upper() for item in policy.get('areas', [])}
     if not allowed:
       return False
     permitted_ids = {str(item) for item in (policy.get('article_ids') or [])}
+    prior_nodes: dict[str, dict] = {}
+    if before:
+      def index_prior(nodes: list[dict], parent: str | None = None) -> None:
+        for idx, n in enumerate(nodes):
+          nid = str(n.get('id') or f'{parent or "root"}:{idx}')
+          prior_nodes[nid] = n
+          index_prior(n.get('children') or [], nid)
+      index_prior(before)
+
     def visit(nodes: list[dict], parent: str | None = None) -> bool:
       for index, node in enumerate(nodes):
         node_id = str(node.get('id') or f'{parent or "root"}:{index}')
@@ -74,10 +94,13 @@ class EditPolicyRepository:
           continue
         if permitted_ids and node_id not in permitted_ids:
           return False
-        governance = node.get('governance') if isinstance(node.get('governance'), dict) else {}
+        authoritative = prior_nodes.get(node_id, node)
+        governance = authoritative.get('governance') if isinstance(authoritative.get('governance'), dict) else {}
         classifications = {str(item).upper() for item in (governance.get('classifications') or [])}
         mode = str(governance.get('control_mode') or 'COMMENT_ONLY').upper()
         if not classifications or not (classifications & allowed) or mode not in {'PROPOSE_CHANGE', 'EDIT_REQUIRES_APPROVAL', 'EDIT_AND_PUBLISH'}:
+          return False
+        if node_id in prior_nodes and (node.get('governance') or {}) != (authoritative.get('governance') or {}):
           return False
         if not visit(node.get('children') or [], node_id):
           return False

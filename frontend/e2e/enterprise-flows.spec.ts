@@ -8,11 +8,11 @@ test.describe('ECLMS enterprise flows', () => {
     await page.getByRole('button', { name: 'Sign In' }).click();
     await expect(page.getByText('System Administrator')).toBeVisible({ timeout: 15_000 });
 
-    await page.goto('/audit');
+    await page.goto('/#/audit');
     await page.getByRole('button', { name: /Verify Hash Chain/i }).click();
     await expect(page.getByText(/Audit hash chain verified/i)).toBeVisible({ timeout: 15_000 });
 
-    await page.goto('/reporting');
+    await page.goto('/#/reporting');
     await expect(page.getByText(/Financial Exposure Breakdown/i)).toBeVisible({ timeout: 15_000 });
   });
 });

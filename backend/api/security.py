@@ -64,11 +64,15 @@ async def _publish_denied(
   semantics the ``audit_events`` migration documents.
   """
   try:
+    import hashlib
+
     from backend.core.events import Event
 
     metadata = {
       'entity_type': 'authz_decision',
-      'entity_id': request.url.path,
+      # audit_events.entity_id is VARCHAR(32); keep a deterministic digest while
+      # the full request path lives in payload['path'].
+      'entity_id': hashlib.sha256(request.url.path.encode('utf-8')).hexdigest()[:32],
       **({'actor_id': actor_id} if actor_id else {}),
       **({'organization_id': organization_id} if organization_id else {}),
     }

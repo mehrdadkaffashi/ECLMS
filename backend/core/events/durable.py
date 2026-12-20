@@ -19,6 +19,7 @@ import logging
 from collections import deque
 from typing import Any
 
+from backend.core.events import bus as _bus_module
 from backend.core.events.bus import EventBus
 from backend.core.events.event import Event
 from infrastructure.messaging.broker import MessageBroker
@@ -51,14 +52,21 @@ class DurableEventBus(EventBus):
     self._handled_order: deque[str] = deque()
 
   async def publish(self, event: Event) -> None:
-    """Persist to the broker, then dispatch locally.
+    """Persist to the broker and dispatch locally, honoring after-commit deferral.
 
-    Local dispatch is only skipped while the drain task is actively processing
-    a redelivered batch, to avoid duplicate handling of the same event.
+    When called inside a unit of work, both broker persistence and local
+    dispatch are deferred until the transaction commits so rolled-back writes
+    never emit phantom events.
     """
-    await self._broker.publish(event)
-    logger.info('Published event %s to broker', event.event_type)
-    await self._dispatch_once(event)
+    async def _publish_now() -> None:
+      await self._broker.publish(event)
+      logger.info('Published event %s to broker', event.event_type)
+      await self._dispatch_once(event)
+
+    if _bus_module._defer is not None and _bus_module._defer(_publish_now):
+      logger.debug('Deferred durable event %s until commit', event.event_type)
+      return
+    await _publish_now()
 
   async def start(self) -> None:
     """Connect the broker and start the recovery drain task.
