@@ -344,6 +344,15 @@ export default function ContractPanel({ contractId, initialTab, onTabChange, hea
     } catch (e: unknown) { setError(errorMessage(e, 'Unable to create renewal draft')); }
   };
 
+  const createAmendment = async () => {
+    setError(''); setMsg('');
+    try {
+      const created = await api<{ id: string; reference_number?: string }>(`/api/v1/contracts/${contractId}/amendment`, { method: 'POST' }, headers);
+      setMsg(`Amendment draft ${created.reference_number || ''} created (original stays immutable)`);
+      onUpdated?.();
+    } catch (e: unknown) { setError(errorMessage(e, 'Unable to create amendment draft')); }
+  };
+
   const sendForReview = async () => {
     setSendingReview(true); setError('');
     try {
@@ -608,6 +617,11 @@ export default function ContractPanel({ contractId, initialTab, onTabChange, hea
                   Create renewal draft
                 </button>
               )}
+              {['EXECUTED', 'ACTIVE', 'AMENDED'].includes(detail.state) && (
+                <button type="button" onClick={() => void createAmendment()} style={btn('outline')}>
+                  Create amendment
+                </button>
+              )}
             </div>
           </Card>
 
@@ -842,6 +856,9 @@ export default function ContractPanel({ contractId, initialTab, onTabChange, hea
               <button type="button" onClick={() => navigate('/finances')} style={btn('outline')}>Open Finances</button>
               {detail.expiry_date && (
                 <button type="button" onClick={() => void createRenewal()} style={btn('primary')}>Create renewal draft</button>
+              )}
+              {['EXECUTED', 'ACTIVE', 'AMENDED'].includes(detail.state) && (
+                <button type="button" onClick={() => void createAmendment()} style={btn('outline')}>Create amendment</button>
               )}
             </div>
           </div>

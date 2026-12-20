@@ -13,9 +13,17 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import require_permission
 from backend.config import get_settings
+from backend.core.exceptions import ValidationError
+
+
+def _bad_request(code: str, message: str, status: int = 400) -> ValidationError:
+  exc = ValidationError(message)
+  exc.code = code
+  exc.http_status = status
+  return exc
 
 router = APIRouter(tags=['import'])
 
@@ -32,17 +40,17 @@ async def _import_csv(request: Request, kind: str) -> dict:
     try:
       declared_length = int(content_length)
       if declared_length < 0:
-        return err('BAD_REQUEST', 'Invalid Content-Length header', get_trace_id())
+        raise _bad_request('BAD_REQUEST', 'Invalid Content-Length header')
       if declared_length > maximum:
-        return err('PAYLOAD_TOO_LARGE', 'CSV payload exceeds the configured import limit', get_trace_id())
+        raise _bad_request('PAYLOAD_TOO_LARGE', 'CSV payload exceeds the configured import limit', 413)
     except ValueError:
-      return err('BAD_REQUEST', 'Invalid Content-Length header', get_trace_id())
+      raise _bad_request('BAD_REQUEST', 'Invalid Content-Length header') from None
   body = await request.body()
   if len(body) > maximum:
-    return err('PAYLOAD_TOO_LARGE', 'CSV payload exceeds the configured import limit', get_trace_id())
+    raise _bad_request('PAYLOAD_TOO_LARGE', 'CSV payload exceeds the configured import limit', 413)
   csv_text = body.decode('utf-8', errors='replace')
   if not csv_text.strip():
-    return err('BAD_REQUEST', 'Empty CSV body', get_trace_id())
+    raise _bad_request('BAD_REQUEST', 'Empty CSV body')
   service = _service(request)
   if kind == 'contract':
     return ok(
@@ -74,7 +82,7 @@ async def _import_csv(request: Request, kind: str) -> dict:
       ),
       get_trace_id(),
     )
-  return err('BAD_REQUEST', f'Unknown import kind: {kind}', get_trace_id())
+  raise _bad_request('BAD_REQUEST', f'Unknown import kind: {kind}')
 
 
 @router.post('/contracts')

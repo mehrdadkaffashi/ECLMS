@@ -28,11 +28,23 @@ from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import require_abac, require_permission
 from backend.config import get_settings
 from backend.core.events import Event
-from backend.core.exceptions import ExternalServiceError, NotFoundError, UnauthorizedError
+from backend.core.exceptions import (
+  ConflictError,
+  ExternalServiceError,
+  NotFoundError,
+  UnauthorizedError,
+  ValidationError,
+)
+
+
+def _coded(exc_cls, code: str, message: str):
+  exc = exc_cls(message)
+  exc.code = code
+  return exc
 from backend.core.utils import new_id
 from backend.modules.contracts.application.contract_service import ContractService
 from backend.modules.contracts.application.documenso_client import (
@@ -235,7 +247,7 @@ async def save_edit_policy(role_id: str, payload: EditPolicyRequest, request: Re
   actor = await require_permission(request, 'user.manage')
   item = await request.app.state.container.get_service('contracts.edit-policy.repository').upsert_role_policy(role_id=role_id, organization_id=actor.organization_id, policy=payload.policy, updated_by=actor.id)
   if item is None:
-    return err('NOT_FOUND', 'Role not found', get_trace_id())
+    raise NotFoundError('Role not found')
   return ok(item, get_trace_id())
 
 
@@ -275,15 +287,15 @@ async def upload_contract_template(
   file_name = PurePath(str(file.filename or 'contract-template.docx').replace('\\', '/')).name
   file_name = file_name.replace('\x00', '').strip()[:255] or 'contract-template.docx'
   if not file_name.lower().endswith('.docx'):
-    return err('INVALID_TEMPLATE', 'Only .docx Word templates are supported', get_trace_id())
+    raise _coded(ValidationError, 'INVALID_TEMPLATE', 'Only .docx Word templates are supported')
   max_bytes = get_settings().document_upload_max_bytes
   content = await file.read(max_bytes + 1)
   if len(content) > max_bytes:
-    return err('INVALID_TEMPLATE', 'The template exceeds the configured upload limit', get_trace_id())
+    raise _coded(ValidationError, 'INVALID_TEMPLATE', 'The template exceeds the configured upload limit')
   if not content:
-    return err('INVALID_TEMPLATE', 'The template file is empty', get_trace_id())
+    raise _coded(ValidationError, 'INVALID_TEMPLATE', 'The template file is empty')
   if not content.startswith(b'PK\x03\x04'):
-    return err('INVALID_TEMPLATE', 'The template is not a valid DOCX package', get_trace_id())
+    raise _coded(ValidationError, 'INVALID_TEMPLATE', 'The template is not a valid DOCX package')
   item = await _template_service(request).upload(organization_id=actor.organization_id, name=name, contract_type=contract_type, description=description or None, file_name=file_name, content=content, created_by=actor.id)
   return ok(item, get_trace_id())
 
@@ -400,7 +412,7 @@ async def save_contract_draft(payload: DraftRequest, request: Request):
   actor = await require_permission(request, 'contract.create')
   draft = await request.app.state.container.get_service('contracts.draft.repository').save(draft_id=payload.id, organization_id=actor.organization_id, owner_id=actor.id, template_key=payload.template_key, payload=payload.payload, expected_version=payload.expected_version)
   if draft is None:
-    return err('DRAFT_CONFLICT', 'This draft changed elsewhere. Reload it before saving.', get_trace_id())
+    raise _coded(ConflictError, 'DRAFT_CONFLICT', 'This draft changed elsewhere. Reload it before saving.')
   return ok(draft, get_trace_id())
 
 
@@ -409,7 +421,7 @@ async def get_contract_draft(draft_id: str, request: Request):
   actor = await require_permission(request, 'contract.create')
   draft = await request.app.state.container.get_service('contracts.draft.repository').get(draft_id, actor.organization_id, actor.id)
   if draft is None:
-    return err('NOT_FOUND', 'Draft not found', get_trace_id())
+    raise NotFoundError('Draft not found')
   return ok(draft, get_trace_id())
 
 
@@ -728,7 +740,7 @@ async def grant_contract_access(contract_id: str, payload: ContractAccessRequest
   contract = await _service(request).get_contract(contract_id, organization_id=actor.organization_id)
   item = await request.app.state.container.get_service('contracts.access.repository').upsert(contract_id=contract.id, organization_id=actor.organization_id, user_id=payload.user_id, access_level=payload.access_level, granted_by=actor.id, reason=payload.reason, expires_at=payload.expires_at)
   if item is None:
-    return err('NOT_FOUND', 'Contract or target user not found in this organization', get_trace_id())
+    raise NotFoundError('Contract or target user not found in this organization')
   await request.app.state.container.get_service('event_bus').publish(Event('contract.access_granted', 'contracts', {'contract_id': contract.id, 'user_id': payload.user_id, 'access_level': payload.access_level, 'reason': payload.reason}, {'entity_type': 'contract', 'entity_id': contract.id, 'actor_id': actor.id, 'organization_id': actor.organization_id}))
   return ok(item, get_trace_id())
 
@@ -739,7 +751,7 @@ async def revoke_contract_access(contract_id: str, grant_id: str, request: Reque
   await _service(request).get_contract(contract_id, organization_id=actor.organization_id)
   revoked = await request.app.state.container.get_service('contracts.access.repository').revoke(contract_id=contract_id, organization_id=actor.organization_id, grant_id=grant_id)
   if not revoked:
-    return err('NOT_FOUND', 'Active access grant not found', get_trace_id())
+    raise NotFoundError('Active access grant not found')
   await request.app.state.container.get_service('event_bus').publish(Event('contract.access_revoked', 'contracts', {'contract_id': contract_id, 'grant_id': grant_id}, {'entity_type': 'contract', 'entity_id': contract_id, 'actor_id': actor.id, 'organization_id': actor.organization_id}))
   return ok({'contract_id': contract_id, 'grant_id': grant_id, 'revoked': True}, get_trace_id())
 
@@ -751,12 +763,19 @@ async def create_contract_renewal(contract_id: str, request: Request):
   return ok({'id': renewal.id, 'state': renewal.state, 'source_contract_id': contract_id, 'tags': renewal.tags}, get_trace_id())
 
 
+@router.post('/{contract_id}/amendment')
+async def create_contract_amendment(contract_id: str, request: Request):
+  actor = await require_permission(request, 'contract.create')
+  amendment = await _service(request).create_amendment(contract_id, organization_id=actor.organization_id, owner_id=actor.id)
+  return ok({'id': amendment.id, 'reference_number': amendment.reference_number, 'state': amendment.state, 'parent_contract_id': contract_id, 'tags': amendment.tags}, get_trace_id())
+
+
 @router.post('/{contract_id}/signature-package')
 async def prepare_signature_package(contract_id: str, payload: SignaturePackageRequest, request: Request):
   """Prepare an auditable handoff to an e-signature provider."""
   actor = await require_permission(request, 'contract.update')
   if not any(item.recipient_type == 'SIGNER' for item in payload.signers):
-    return err('SIGNER_REQUIRED', 'At least one Signer is required to prepare a signature packet', get_trace_id())
+    raise _coded(ValidationError, 'SIGNER_REQUIRED', 'At least one Signer is required to prepare a signature packet')
   service = _service(request)
   contract = await service.get_contract(contract_id, organization_id=actor.organization_id)
   package = await service.prepare_signature_package(contract_id, organization_id=actor.organization_id, actor_id=actor.id, signers=[item.model_dump() for item in sorted(payload.signers, key=lambda item: item.order)])
@@ -770,7 +789,7 @@ async def get_signature_package(contract_id: str, request: Request):
   service = _service(request)
   package = await service.get_signature_package(contract_id, organization_id=actor.organization_id)
   if package is None:
-    return err('NOT_FOUND', 'No signature package exists for this contract', get_trace_id())
+    raise NotFoundError('No signature package exists for this contract')
   package['document_exports'] = {'pdf': f'/api/v1/contracts/{contract_id}/export?format=pdf', 'docx': f'/api/v1/contracts/{contract_id}/export?format=docx'}
   return ok(package, get_trace_id())
 
@@ -781,12 +800,12 @@ async def send_signature_package(contract_id: str, request: Request):
   actor = await require_permission(request, 'contract.update')
   settings = get_settings()
   if not settings.documenso_enabled:
-    return err('SIGNING_PROVIDER_DISABLED', 'Documenso signing is not enabled', get_trace_id())
+    raise _coded(ConflictError, 'SIGNING_PROVIDER_DISABLED', 'Documenso signing is not enabled')
   service = _service(request)
   contract = await service.get_contract(contract_id, organization_id=actor.organization_id)
   package = await service.get_signature_package(contract_id, organization_id=actor.organization_id)
   if not package:
-    return err('SIGNATURE_PACKAGE_REQUIRED', 'Prepare the signature packet before sending it', get_trace_id())
+    raise _coded(ValidationError, 'SIGNATURE_PACKAGE_REQUIRED', 'Prepare the signature packet before sending it')
   versions = await service.list_versions(contract_id, organization_id=actor.organization_id)
   version = next((item for item in versions if item.get('is_active')), versions[-1] if versions else {})
   template_bytes = await _template_service(request).active_bytes(actor.organization_id)
@@ -799,10 +818,10 @@ async def send_signature_package(contract_id: str, request: Request):
   try:
     result = await DocumensoClient(base_url=settings.documenso_base_url, api_token=settings.documenso_api_token).create_and_distribute(title=contract.title, pdf_bytes=content, recipients=package['signers'], page_count=page_count)
   except DocumensoNotConfigured:
-    return err('SIGNING_PROVIDER_NOT_CONFIGURED', 'Signing provider is not configured', get_trace_id())
+    raise _coded(ExternalServiceError, 'SIGNING_PROVIDER_NOT_CONFIGURED', 'Signing provider is not configured')
   except DocumensoDeliveryError as exc:
     logger.warning('Signing provider delivery failed: type=%s', type(exc).__name__)
-    return err('SIGNING_PROVIDER_UNAVAILABLE', 'Signing provider is temporarily unavailable', get_trace_id())
+    raise _coded(ExternalServiceError, 'SIGNING_PROVIDER_UNAVAILABLE', 'Signing provider is temporarily unavailable')
   updated = await service.update_signature_callback(contract_id, organization_id=actor.organization_id, actor_id=actor.id, status='SENT', provider='documenso', provider_envelope_id=result['envelope_id'])
   return ok(updated, get_trace_id())
 
@@ -880,7 +899,7 @@ async def claim_review_assignment(assignment_id: str, request: Request):
 async def delegate_review_assignment(assignment_id: str, payload: AssignmentRequest, request: Request):
   actor = await require_permission(request, 'contract.review')
   if not payload.assignee_id:
-    return err('VALIDATION_ERROR', 'An assignee is required', get_trace_id())
+    raise ValidationError('An assignee is required')
   await _review_service(request).assign(assignment_id, payload.assignee_id, actor.organization_id)
   return ok({'assignment_id': assignment_id, 'assignee_id': payload.assignee_id}, get_trace_id())
 
@@ -1013,7 +1032,7 @@ async def export_contract(contract_id: str, request: Request, format: str = 'doc
   versions = await service.list_versions(contract_id, organization_id=actor.organization_id)
   version = next((item for item in versions if item.get('is_active')), versions[-1] if versions else {})
   if format not in {'docx', 'pdf'}:
-    return err('INVALID_FORMAT', 'Export format must be docx or pdf', get_trace_id())
+    raise _coded(ValidationError, 'INVALID_FORMAT', 'Export format must be docx or pdf')
   template_bytes = await _template_service(request).active_bytes(actor.organization_id)
   if template_bytes is None:
     from pathlib import Path

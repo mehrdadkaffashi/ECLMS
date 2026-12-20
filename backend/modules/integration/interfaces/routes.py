@@ -12,8 +12,9 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import require_permission
+from backend.core.exceptions import NotFoundError
 
 router = APIRouter(tags=['integration'])
 
@@ -36,8 +37,8 @@ async def sync_connector(connector_id: str, request: Request):
     result = await _connectors(request).sync(
       connector_id, organization_id=actor.organization_id,
     )
-  except KeyError:
-    return err('NOT_FOUND', f'Unknown connector: {connector_id}', get_trace_id())
+  except KeyError as exc:
+    raise NotFoundError(f'Unknown connector: {connector_id}') from exc
   return ok({'connector_id': connector_id, **result}, get_trace_id())
 
 

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { FileText, Moon, Plus, Search, Settings, Sun } from 'lucide-react';
 import type { ComponentType } from 'react';
 import { useApp } from '../context/AppContext';
+import { api } from '../api';
 import type { ThemeMode } from '../hooks/useTheme';
 
 export interface CommandNavItem {
@@ -33,17 +34,55 @@ interface PaletteEntry {
 export default function CommandPalette({ open, onClose, navItems, theme, onToggleTheme }: CommandPaletteProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const { contracts, openContract, can, openSettings } = useApp();
+  const { contracts, openContract, can, openSettings, headers } = useApp();
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
+  const [serverMatches, setServerMatches] = useState<Array<{ id: string; title: string; reference_number?: string; counterparty?: string; state?: string }>>([]);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
     setQuery('');
     setActiveIndex(0);
+    setServerMatches([]);
     window.setTimeout(() => inputRef.current?.focus(), 10);
   }, [open]);
+
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!open || trimmed.length < 2 || !can('intelligence.read') || !headers?.Authorization) {
+      setServerMatches(prev => (prev.length ? [] : prev));
+      return;
+    }
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void api<{ results?: Array<{ contract_id?: string; id?: string; title?: string; reference_number?: string; counterparty?: string; state?: string }> }>(
+        `/api/v1/intelligence/search?q=${encodeURIComponent(trimmed)}&limit=6`,
+        { signal: controller.signal },
+        headers,
+      )
+        .then(res => {
+          if (controller.signal.aborted) return;
+          const mapped = (res.results || [])
+            .map(item => ({
+              id: String(item.contract_id || item.id || ''),
+              title: String(item.title || ''),
+              reference_number: item.reference_number,
+              counterparty: item.counterparty,
+              state: item.state,
+            }))
+            .filter(item => item.id && item.title);
+          setServerMatches(mapped);
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setServerMatches(prev => (prev.length ? [] : prev));
+        });
+    }, 220);
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [open, query, can, headers]);
 
   const entries = useMemo<PaletteEntry[]>(() => {
     const q = query.trim().toLowerCase();
@@ -122,6 +161,7 @@ export default function CommandPalette({ open, onClose, navItems, theme, onToggl
         );
       })
       .slice(0, 8);
+    const seenIds = new Set(matchedContracts.map(c => c.id));
     for (const contract of matchedContracts) {
       list.push({
         key: `contract-${contract.id}`,
@@ -135,9 +175,24 @@ export default function CommandPalette({ open, onClose, navItems, theme, onToggl
         },
       });
     }
+    for (const match of serverMatches) {
+      if (seenIds.has(match.id)) continue;
+      seenIds.add(match.id);
+      list.push({
+        key: `search-${match.id}`,
+        group: contractsLabel,
+        label: match.title,
+        subtitle: [match.reference_number, match.counterparty, match.state].filter(Boolean).join(' · '),
+        icon: FileText,
+        onSelect: () => {
+          openContract(match.id);
+          onClose();
+        },
+      });
+    }
 
     return list;
-  }, [can, contracts, navItems, navigate, onClose, onToggleTheme, openContract, openSettings, query, t, theme]);
+  }, [can, contracts, navItems, navigate, onClose, onToggleTheme, openContract, openSettings, query, serverMatches, t, theme]);
 
   useEffect(() => {
     setActiveIndex(0);

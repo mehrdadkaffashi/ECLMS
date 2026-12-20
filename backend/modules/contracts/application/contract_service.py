@@ -182,6 +182,39 @@ class ContractService:
     await self._repository.save(renewal)
     return renewal
 
+  async def create_amendment(self, contract_id: str, *, organization_id: str, owner_id: str) -> Contract:
+    """Create a linked child amendment draft while keeping the signed parent immutable."""
+    source = await self._require_scoped(contract_id, organization_id)
+    versions = await self.list_versions(contract_id, organization_id=organization_id)
+    active = next((item for item in versions if item.get('is_active')), None) or {}
+    existing = await self._repository.list_all(organization_id=organization_id, limit=500, offset=0)
+    prefix = f'{source.reference_number}-A'
+    max_seq = 0
+    for item in existing:
+      if item.reference_number.startswith(prefix):
+        suffix = item.reference_number.removeprefix(prefix)
+        if suffix.isdigit():
+          max_seq = max(max_seq, int(suffix))
+    next_ref = f'{prefix}{max_seq + 1}'[:64]
+    amendment = await self.create_contract(
+      title=f'{source.title} — Amendment {max_seq + 1}',
+      reference_number=next_ref,
+      counterparty=source.counterparty,
+      organization_id=organization_id,
+      owner_id=owner_id,
+      tags=[*source.tags, f'amendment-of:{source.id}'],
+      content=active.get('content'),
+      structure=active.get('structure'),
+    )
+    amendment.template_key = source.template_key
+    amendment.template_fields = {
+      key: value
+      for key, value in source.template_fields.items()
+      if key != 'signature_package'
+    }
+    await self._repository.save(amendment)
+    return amendment
+
   async def prepare_signature_package(self, contract_id: str, *, organization_id: str, actor_id: str, signers: list[dict]) -> dict:
     contract = await self._require_scoped(contract_id, organization_id)
     versions = await self.list_versions(contract_id, organization_id=organization_id)

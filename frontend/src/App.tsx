@@ -53,6 +53,22 @@ function RequirePermission({ permission, children }: { permission: string; child
   return can(permission) ? children : <Navigate to="/dashboard" replace />;
 }
 
+function RoleHomeRedirect() {
+  const { user, can } = useApp();
+  const roles = new Set(user?.roles || []);
+  let target = '/dashboard';
+  if (!can('contract.read') && can('contract_request.read')) {
+    target = '/requests';
+  } else if (!can('contract.create')) {
+    if (roles.has('EXECUTIVE_AUTHORITY')) target = '/approvals';
+    else if (roles.has('FINANCE') && can('finance.read')) target = '/finances';
+    else if (can('contract.review') && (roles.has('LEGAL') || roles.has('TECHNICAL_REVIEWER') || roles.has('COMPLIANCE'))) {
+      target = '/review-center';
+    }
+  }
+  return <Navigate to={target} replace />;
+}
+
 export default function App() {
   const { t } = useTranslation();
   useDirection();
@@ -237,8 +253,8 @@ export default function App() {
           <main className="app-main">
             <Suspense fallback={<div className="app-loading">{t('common.loading')}</div>}>
               <Routes>
-                <Route path="/" element={<Navigate to="/dashboard" replace />} />
-                <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+                <Route path="/" element={<RoleHomeRedirect />} />
+                <Route path="/login" element={<RoleHomeRedirect />} />
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/contracts" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
                 <Route path="/contracts/new" element={<RequirePermission permission="contract.create"><NewContractPage /></RequirePermission>} />

@@ -20,9 +20,9 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import current_user_id, require_permission
-from backend.core.exceptions import ForbiddenError
+from backend.core.exceptions import ExternalServiceError, ForbiddenError, NotFoundError, UnauthorizedError
 from backend.modules.identity.application.auth_service import AuthService
 from backend.modules.identity.application.user_service import UserService
 
@@ -111,7 +111,7 @@ async def refresh_token(request: Request, payload: RefreshTokenRequest | None = 
   """Rotate a refresh token for a fresh access/refresh pair (roadmap item 9.1)."""
   refresh = (payload.refresh_token if payload else None) or request.cookies.get('eclms_refresh')
   if not refresh:
-    return err('UNAUTHORIZED', 'Refresh session is missing', get_trace_id())
+    raise UnauthorizedError('Refresh session is missing')
   result = await _auth(request).refresh_token(refresh)
   response = JSONResponse(content=ok(result, get_trace_id()))
   return _set_refresh_cookie(response, result['refresh_token'], request)
@@ -164,7 +164,9 @@ async def oidc_callback(request: Request, code: str, state: str):
   except httpx.HTTPError:
     # Provider exception text can contain URLs, request details, or upstream
     # response fragments. Keep diagnostics in server logs, not API responses.
-    return err('OIDC_EXCHANGE_FAILED', 'Identity provider token exchange failed', get_trace_id())
+    exc = ExternalServiceError('Identity provider token exchange failed')
+    exc.code = 'OIDC_EXCHANGE_FAILED'
+    raise exc
   return ok(result, get_trace_id())
 
 
@@ -240,7 +242,7 @@ async def replace_role_permissions(role_name: str, payload: RolePermissionsReque
   if role_name == 'ADMIN':
     raise _guard_error('ROLE_PROTECTED', 'The ADMIN role cannot be reduced through this screen')
   if not await _users(request).replace_role_permissions(role_name, set(payload.permissions)):
-    return err('NOT_FOUND', f'Role not found: {role_name}', get_trace_id())
+    raise NotFoundError(f'Role not found: {role_name}')
   return ok({'role': role_name, 'permissions': sorted(set(payload.permissions))}, get_trace_id())
 
 
@@ -260,7 +262,7 @@ async def replace_user_permissions(user_id: str, payload: UserPermissionsRequest
   actor = await require_permission(request, 'user.manage')
   await _users(request)._target(user_id, actor.organization_id)
   if not await _users(request).replace_user_permissions(user_id, payload.permissions):
-    return err('NOT_FOUND', f'User not found: {user_id}', get_trace_id())
+    raise NotFoundError(f'User not found: {user_id}')
   return ok({'user_id': user_id, 'overrides': payload.permissions}, get_trace_id())
 
 

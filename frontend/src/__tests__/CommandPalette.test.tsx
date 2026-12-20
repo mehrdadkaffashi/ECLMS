@@ -19,6 +19,7 @@ vi.mock('../context/AppContext', () => ({
     openContract: mockOpenContract,
     openSettings: mockOpenSettings,
     can: () => true,
+    headers: {},
   }),
 }));
 

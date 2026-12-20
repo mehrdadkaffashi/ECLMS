@@ -16,7 +16,7 @@ from fastapi import APIRouter, Request
 from pydantic import BaseModel, Field, field_validator
 
 from backend.api.middleware.context import get_trace_id
-from backend.api.responses import err, ok
+from backend.api.responses import ok
 from backend.api.security import require_permission
 from backend.core.exceptions import ForbiddenError
 from backend.modules.identity.application.offboarding_service import OffboardingService
@@ -82,7 +82,8 @@ async def get_offboarding_status(org_id: str, request: Request):
     service = _offboarding(request)
     org = await service._repository.get_by_id(org_id)
     if org is None:
-        return err('NOT_FOUND', 'Organization not found', get_trace_id())
+        from backend.core.exceptions import NotFoundError
+        raise NotFoundError('Organization not found')
     return ok(
         {
             'organization_id': org.id,
