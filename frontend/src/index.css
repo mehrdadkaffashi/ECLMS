@@ -25,6 +25,7 @@
   --color-text: #334155;
   --color-text-strong: #0f172a;
   --color-text-muted: #64748b;
+  --color-text-secondary: var(--color-text-muted);
   --color-text-subtle: #94a3b8;
 
   /* Calm enterprise accent (indigo) */
@@ -41,6 +42,7 @@
   --color-warning-fg: #92400e;
   --color-danger-bg: #fee2e2;
   --color-danger-fg: #991b1b;
+  --color-danger: #dc2626;
   --color-info-bg: #e0f2fe;
   --color-info-fg: #075985;
 
@@ -74,6 +76,7 @@
   --color-text: #cbd5e1;
   --color-text-strong: #f8fafc;
   --color-text-muted: #94a3b8;
+  --color-text-secondary: var(--color-text-muted);
   --color-text-subtle: #64748b;
 
   --color-accent: #6366f1;
@@ -88,6 +91,7 @@
   --color-warning-fg: #fcd34d;
   --color-danger-bg: rgba(220, 38, 38, 0.2);
   --color-danger-fg: #fca5a5;
+  --color-danger: #f87171;
   --color-info-bg: rgba(14, 165, 233, 0.18);
   --color-info-fg: #7dd3fc;
 

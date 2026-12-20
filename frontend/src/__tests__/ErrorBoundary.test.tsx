@@ -1,10 +1,10 @@
 import '@testing-library/jest-dom/vitest';
-import React from 'react';
+import type { ReactElement } from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import ErrorBoundary from '../components/ErrorBoundary';
 
-function Broken() {
+function Broken(): ReactElement {
   throw new Error('render failed');
 }
 

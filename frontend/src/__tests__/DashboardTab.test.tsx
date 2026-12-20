@@ -10,7 +10,16 @@ describe('DashboardTab', () => {
     render(
       <DashboardTab
         reporting={null}
-        riskOverview={{ total_contracts: 2, average_score: 40, distribution: { HIGH: 1 }, high_or_critical_risk_contracts: 1 }}
+        riskOverview={{
+          overall_score: 40,
+          risk_level: 'HIGH',
+          contract_count: 2,
+          high_risk_contracts: 1,
+          critical_risk_contracts: 0,
+          high_or_critical_risk_contracts: 1,
+          average_portfolio_risk_score: 40,
+          contracts: [],
+        }}
         alerts={[
           {
             alert_type: 'EXPIRATION',

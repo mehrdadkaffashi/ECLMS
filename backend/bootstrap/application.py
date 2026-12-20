@@ -64,8 +64,10 @@ class LLMProfilePayload(BaseModel):
   @classmethod
   def validate_url(cls, value: str) -> str:
     value = value.strip()
-    if value and not value.startswith(('http://', 'https://')):
-      raise ValueError('llm_api_url must be an absolute http(s) URL')
+    if value:
+      from backend.core.security.url_safety import is_safe_outbound_url
+      if not is_safe_outbound_url(value, allow_private=True):
+        raise ValueError('llm_api_url must be a valid http(s) URL and must not target metadata/link-local addresses')
     return value
 
 
@@ -82,8 +84,10 @@ class LLMTestConnectionRequest(BaseModel):
   @classmethod
   def validate_url(cls, value: str) -> str:
     value = value.strip()
-    if value and not value.startswith(('http://', 'https://')):
-      raise ValueError('llm_api_url must be an absolute http(s) URL')
+    if value:
+      from backend.core.security.url_safety import is_safe_outbound_url
+      if not is_safe_outbound_url(value, allow_private=True):
+        raise ValueError('llm_api_url must be a valid http(s) URL and must not target metadata/link-local addresses')
     return value
 
 
@@ -103,8 +107,10 @@ class LLMSettingsPatch(BaseModel):
     if value is None:
       return None
     value = value.strip()
-    if value and not value.startswith(('http://', 'https://')):
-      raise ValueError('llm_api_url must be an absolute http(s) URL')
+    if value:
+      from backend.core.security.url_safety import is_safe_outbound_url
+      if not is_safe_outbound_url(value, allow_private=True):
+        raise ValueError('llm_api_url must be a valid http(s) URL and must not target metadata/link-local addresses')
     return value
 
 

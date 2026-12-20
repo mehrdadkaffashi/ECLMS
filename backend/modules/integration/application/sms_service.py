@@ -57,6 +57,9 @@ class HttpSmsProvider(SmsProvider):
   async def send(self, *, to: str, body: str) -> None:
     if not self._settings.sms_http_url:
       raise RuntimeError('ECLMS_SMS_HTTP_URL not configured for the http sms provider')
+    from backend.core.security.url_safety import is_safe_outbound_url
+    if not is_safe_outbound_url(self._settings.sms_http_url, allow_private=False):
+      raise ValueError('ECLMS_SMS_HTTP_URL must be a public http(s) URL')
     auth = None
     if self._settings.sms_http_username:
       auth = (self._settings.sms_http_username, self._settings.sms_http_password)

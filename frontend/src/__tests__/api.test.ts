@@ -39,7 +39,7 @@ describe('api()', () => {
     });
 
     await api('/test', { headers: { 'Content-Type': 'application/json' } }, { Authorization: 'Bearer tok' });
-    const calledWith = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0][1];
+    const calledWith = (globalThis.fetch as ReturnType<typeof vi.fn>).mock.calls[0]?.[1];
     expect(calledWith.headers).toEqual({
       Authorization: 'Bearer tok',
       'Content-Type': 'application/json',
@@ -55,7 +55,7 @@ describe('api()', () => {
 
     await expect(api('/protected', {}, { Authorization: 'Bearer old-token' })).resolves.toEqual({ ok: true });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(fetchMock.mock.calls[1][1].headers.Authorization).toBe('Bearer fresh-token');
+    expect(fetchMock.mock.calls[1]?.[1].headers.Authorization).toBe('Bearer fresh-token');
   });
 
   it('exposes HTTP status and error code for conflict handling', async () => {
@@ -86,7 +86,7 @@ describe('api()', () => {
     fd.append('file', new Blob(['hello'], { type: 'text/plain' }), 'a.txt');
 
     await api('/upload', { method: 'POST', body: fd, headers: { 'content-type': 'application/json' } }, { Authorization: 'Bearer tok', 'Content-Type': 'application/json' });
-    const sentHeaders = fetchMock.mock.calls[0][1].headers as Record<string, string>;
+    const sentHeaders = fetchMock.mock.calls[0]?.[1].headers as Record<string, string>;
     expect(sentHeaders.Authorization).toBe('Bearer tok');
     expect(sentHeaders['Content-Type']).toBeUndefined();
     expect(sentHeaders['content-type']).toBeUndefined();

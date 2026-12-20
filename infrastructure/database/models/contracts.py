@@ -35,7 +35,7 @@ class ContractModel(Base):
   updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
   versions: Mapped[list[ContractVersionModel]] = relationship(
-    back_populates='contract', lazy='selectin'
+    back_populates='contract', lazy='noload'
   )
 
   __table_args__ = (Index('ix_contracts_org_created_at', 'organization_id', 'created_at'),)

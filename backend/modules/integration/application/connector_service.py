@@ -127,6 +127,9 @@ class ErpConnector(ExternalConnector):
     idempotency_key = _idempotency_key(self.id, payload)
     if not endpoint:
       return ConnectorSyncResult(dry_run=True, preview=payload, idempotency_key=idempotency_key).model_dump(mode='json')
+    from backend.core.security.url_safety import is_safe_outbound_url
+    if not is_safe_outbound_url(endpoint, allow_private=False):
+      return ConnectorSyncResult(errors=['ERP_ENDPOINT_BLOCKED'], idempotency_key=idempotency_key).model_dump(mode='json')
     try:
       response = await _post_with_retries(self._client, endpoint, payload, idempotency_key=idempotency_key)
       response.raise_for_status()
@@ -160,6 +163,9 @@ class AccountingConnector(ExternalConnector):
     idempotency_key = _idempotency_key(self.id, payload)
     if not endpoint:
       return ConnectorSyncResult(dry_run=True, preview=payload, idempotency_key=idempotency_key).model_dump(mode='json')
+    from backend.core.security.url_safety import is_safe_outbound_url
+    if not is_safe_outbound_url(endpoint, allow_private=False):
+      return ConnectorSyncResult(errors=['ACCOUNTING_ENDPOINT_BLOCKED'], idempotency_key=idempotency_key).model_dump(mode='json')
     try:
       response = await _post_with_retries(self._client, endpoint, payload, idempotency_key=idempotency_key)
       response.raise_for_status()

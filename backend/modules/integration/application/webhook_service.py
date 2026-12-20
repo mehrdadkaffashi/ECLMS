@@ -12,10 +12,8 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import hmac
-import ipaddress
 import json
 import logging
-from urllib.parse import urlsplit
 
 import httpx
 
@@ -48,17 +46,9 @@ def is_safe_webhook_url(url: str) -> bool:
   DNS rebinding protection belongs at the network egress layer; this check
   blocks the common literal-host and local-name SSRF cases in application code.
   """
-  parsed = urlsplit(url)
-  if parsed.scheme not in {'http', 'https'} or not parsed.hostname:
-    return False
-  hostname = parsed.hostname.rstrip('.').lower()
-  if hostname.endswith(('.localhost', '.local')) or hostname in {'localhost', 'localhost.localdomain'}:
-    return False
-  try:
-    address = ipaddress.ip_address(hostname)
-  except ValueError:
-    return True
-  return not (address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_unspecified)
+  from backend.core.security.url_safety import is_safe_outbound_url
+
+  return is_safe_outbound_url(url, allow_private=False)
 
 
 def sign_payload(secret: str, body: bytes) -> str:
