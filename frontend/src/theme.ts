@@ -5,15 +5,15 @@ import type { CSSProperties } from 'react';
 // keep their inline values; this is the standard going forwards (roadmap 10.7).
 
 export const colors = {
-  brand: '#7c3aed',
-  brandDark: '#5b21b6',
-  brandLight: '#f5f3ff',
+  brand: '#4f46e5',
+  brandDark: '#3730a3',
+  brandLight: '#eef2ff',
   border: '#e2e8f0',
   borderStrong: '#cbd5e1',
   text: '#334155',
   textStrong: '#0f172a',
   textMuted: '#64748b',
-  tBordered: '#475569',
+  textSecondary: '#475569',
   bg: '#f8fafc',
   card: '#ffffff',
   successBg: '#dcfce7',

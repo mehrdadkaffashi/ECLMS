@@ -17,7 +17,32 @@
     "guarantees": "Guarantees",
     "audit": "Audit Trail",
     "reporting": "Analytics & Reporting",
-    "imports": "Data Import"
+    "imports": "Data Import",
+    "home": "Home",
+    "inbox": "Inbox",
+    "contractsGroup": "Contracts",
+    "postAward": "Post-Award",
+    "insightsGroup": "Insights",
+    "adminGroup": "Admin",
+    "reviewCenter": "Review Center",
+    "workspace": "Workspace",
+    "operations": "Operations",
+    "insights": "Insights",
+    "administration": "Administration",
+    "menu": "Navigation menu",
+    "expandSidebar": "Expand sidebar",
+    "collapseSidebar": "Collapse sidebar"
+  },
+  "command": {
+    "open": "Open command palette",
+    "trigger": "Search contracts or jump to…",
+    "placeholder": "Type a page, action, or contract title / reference…",
+    "pages": "Pages",
+    "actions": "Quick Actions"
+  },
+  "theme": {
+    "switchToDark": "Switch to dark mode",
+    "switchToLight": "Switch to light mode"
   },
   "login": {
     "username": "Username",
@@ -43,7 +68,9 @@
     "noResults": "No results found",
     "error": "Error",
     "success": "Success",
-    "required": "Required"
+    "required": "Required",
+    "menu": "Menu",
+    "viewDetails": "View details"
   },
   "contracts": {
     "newContract": "New Contract",
@@ -177,7 +204,8 @@
     "prepareTemplate": "Failed to prepare contract from template",
     "startWorkflowFailed": "Failed to start workflow",
     "transitionFailed": "Transition failed",
-    "selectDelegate": "Select delegate user ID"
+    "selectDelegate": "Select delegate user ID",
+    "password": "Password"
   },
   "notifications": {
     "markRead": "Mark as read",

@@ -17,7 +17,32 @@
     "guarantees": "ضمانت‌نامه‌ها",
     "audit": "ردیابی حسابرسی",
     "reporting": "تحلیل و گزارش‌ها",
-    "imports": "ورود داده"
+    "imports": "ورود داده",
+    "home": "خانه",
+    "inbox": "کارتابل",
+    "contractsGroup": "قراردادها",
+    "postAward": "پس از انعقاد",
+    "insightsGroup": "تحلیل و بینش",
+    "adminGroup": "مدیریت",
+    "reviewCenter": "مرکز بررسی",
+    "workspace": "فضای کاری",
+    "operations": "عملیات",
+    "insights": "تحلیل‌ها",
+    "administration": "مدیریت",
+    "menu": "منوی ناوبری",
+    "expandSidebar": "باز کردن نوار کناری",
+    "collapseSidebar": "جمع کردن نوار کناری"
+  },
+  "command": {
+    "open": "باز کردن جستجوی سریع",
+    "trigger": "جستجوی قرارداد یا رفتن به…",
+    "placeholder": "نام صفحه، اقدام یا عنوان و شماره قرارداد را بنویسید…",
+    "pages": "صفحات",
+    "actions": "اقدامات سریع"
+  },
+  "theme": {
+    "switchToDark": "تغییر به حالت تیره",
+    "switchToLight": "تغییر به حالت روشن"
   },
   "login": {
     "username": "نام کاربری",
@@ -43,7 +68,9 @@
     "noResults": "نتیجه‌ای یافت نشد",
     "error": "خطا",
     "success": "موفق",
-    "required": "الزامی"
+    "required": "الزامی",
+    "menu": "منو",
+    "viewDetails": "مشاهده جزئیات"
   },
   "contracts": {
     "newContract": "قرارداد جدید",
@@ -177,7 +204,8 @@
     "prepareTemplate": "تهیه قرارداد از الگو ناموفق بود",
     "startWorkflowFailed": "شروع گردش کار ناموفق بود",
     "transitionFailed": "گذار ناموفق بود",
-    "selectDelegate": "شناسه کاربر واگذاری را انتخاب کنید"
+    "selectDelegate": "شناسه کاربر واگذاری را انتخاب کنید",
+    "password": "رمز عبور"
   },
   "notifications": {
     "markRead": "خوانده شده علامت بزن",
