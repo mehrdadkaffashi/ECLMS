@@ -20,12 +20,14 @@ from backend.modules.workflow.domain.condition_evaluator import ConditionEvaluat
 WORKFLOW_STATUS_RUNNING = 'RUNNING'
 WORKFLOW_STATUS_APPROVED = 'APPROVED'
 WORKFLOW_STATUS_REJECTED = 'REJECTED'
+WORKFLOW_STATUS_REVISION_REQUIRED = 'REVISION_REQUIRED'
 WORKFLOW_STATUS_CANCELLED = 'CANCELLED'
 WORKFLOW_STATUS_PAUSED = 'PAUSED'
 
 STEP_STATUS_PENDING = 'PENDING'
 STEP_STATUS_APPROVED = 'APPROVED'
 STEP_STATUS_REJECTED = 'REJECTED'
+STEP_STATUS_REVISION_REQUIRED = 'REVISION_REQUIRED'
 STEP_STATUS_ESCALATED = 'ESCALATED'
 STEP_STATUS_DELEGATED = 'DELEGATED'
 STEP_STATUS_SKIPPED = 'SKIPPED'
@@ -35,6 +37,7 @@ STEP_STATUS_ACTIVE = (STEP_STATUS_PENDING, STEP_STATUS_DELEGATED, STEP_STATUS_ES
 
 WORKFLOW_DECISION_APPROVE = 'APPROVE'
 WORKFLOW_DECISION_REJECT = 'REJECT'
+WORKFLOW_DECISION_RETURN = 'RETURN'
 WORKFLOW_DECISION_ESCALATE = 'ESCALATE'
 WORKFLOW_DECISION_DELEGATE = 'DELEGATE'
 
@@ -290,6 +293,14 @@ class WorkflowInstance(Entity):
     self.status = WORKFLOW_STATUS_REJECTED
     self.history.append({'from': 'PENDING', 'to': WORKFLOW_STATUS_REJECTED, 'actor_id': actor_id, 'reason': comment})
 
+  def return_for_revision(self, actor_id: str, comment: str | None = None, step_name: str | None = None) -> None:
+    step = self._decidable_step(step_name)
+    if step is None:
+      raise StateTransitionError('Workflow has no pending step', details={'status': self.status})
+    step.decide(STEP_STATUS_REVISION_REQUIRED, actor_id, comment)
+    self.status = WORKFLOW_STATUS_REVISION_REQUIRED
+    self.history.append({'from': 'PENDING', 'to': WORKFLOW_STATUS_REVISION_REQUIRED, 'actor_id': actor_id, 'reason': comment})
+
   @property
   def is_approved(self) -> bool:
     return self.status == WORKFLOW_STATUS_APPROVED
@@ -297,6 +308,10 @@ class WorkflowInstance(Entity):
   @property
   def is_rejected(self) -> bool:
     return self.status == WORKFLOW_STATUS_REJECTED
+
+  @property
+  def is_revision_required(self) -> bool:
+    return self.status == WORKFLOW_STATUS_REVISION_REQUIRED
 
   @property
   def is_running(self) -> bool:

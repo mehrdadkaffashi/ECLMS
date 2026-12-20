@@ -32,6 +32,7 @@ from backend.modules.workflow.domain.workflow import (
   STEP_STATUS_ESCALATED,
   WORKFLOW_DECISION_APPROVE,
   WORKFLOW_DECISION_REJECT,
+  WORKFLOW_DECISION_RETURN,
   WorkflowInstance,
   WorkflowStep,
 )
@@ -48,6 +49,7 @@ from shared.constants import (
   CONTRACT_STATE_APPROVED,
   CONTRACT_STATE_EXECUTED,
   CONTRACT_STATE_REJECTED,
+  CONTRACT_STATE_REVISION_REQUIRED,
   CONTRACT_STATE_SUBMITTED,
   CONTRACT_STATE_UNDER_REVIEW,
 )
@@ -165,6 +167,8 @@ class WorkflowService:
       workflow.approve(actor_id, comment, contract=contract, step_name=step.name)
     elif decision == WORKFLOW_DECISION_REJECT:
       workflow.reject(actor_id, comment, step_name=step.name)
+    elif decision == WORKFLOW_DECISION_RETURN:
+      workflow.return_for_revision(actor_id, comment, step_name=step.name)
     else:
       raise ConflictError(f'Unknown decision: {decision}')
 
@@ -194,6 +198,9 @@ class WorkflowService:
         if contract.state == CONTRACT_STATE_SUBMITTED:
           await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id)
         await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_REJECTED, organization_id=organization_id)
+      elif workflow.is_revision_required:
+        if contract.state in {CONTRACT_STATE_SUBMITTED, CONTRACT_STATE_UNDER_REVIEW}:
+          await self._contracts.transition(workflow.contract_id, CONTRACT_STATE_REVISION_REQUIRED, organization_id=organization_id)
       elif contract.state == CONTRACT_STATE_SUBMITTED:
         # Intermediate approval: move the contract into review.
         await self._contracts.transition(contract.id, CONTRACT_STATE_UNDER_REVIEW, organization_id=organization_id)

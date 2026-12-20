@@ -27,20 +27,35 @@ const pill = (ok: boolean) => ({ padding: '3px 10px', borderRadius: '12px', font
 export default function SystemHealthTab({ headers }: Props) {
   const [health, setHealth] = useState<HealthData | null>(null);
   const [metrics, setMetrics] = useState<string>('');
+  const [metricsNotice, setMetricsNotice] = useState<string>('');
   const [error, setError] = useState('');
 
   const load = async () => {
+    setError('');
+    setMetricsNotice('');
     try {
       const res = await raw('/health', { headers });
       if (!res.ok) throw new Error(`Health endpoint failed (${res.status})`);
       const data: unknown = await res.json();
       if (!isHealthData(data)) throw new Error('Health endpoint returned an invalid response');
       setHealth(data);
-      const m = await raw('/metrics', { headers });
-      if (!m.ok) throw new Error(`Metrics endpoint failed (${m.status})`);
-      setMetrics(await m.text());
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Failed to load health');
+    }
+    try {
+      const m = await raw('/metrics', { headers });
+      if (m.status === 403 || m.status === 404) {
+        setMetrics('');
+        setMetricsNotice(`Prometheus metrics endpoint is restricted or unavailable behind this proxy (${m.status}).`);
+      } else if (!m.ok) {
+        setMetrics('');
+        setMetricsNotice(`Metrics endpoint failed (${m.status}).`);
+      } else {
+        setMetrics(await m.text());
+      }
+    } catch {
+      setMetrics('');
+      setMetricsNotice('Metrics endpoint is currently unreachable.');
     }
   };
 
@@ -107,9 +122,11 @@ export default function SystemHealthTab({ headers }: Props) {
           <Server size={16} color="#7c3aed" />
           <h3 style={{ fontSize: '15px', margin: 0 }}>Raw Prometheus Metrics</h3>
         </div>
-        {metrics && (
+        {metrics ? (
           <pre style={{ margin: 0, background: '#0f172a', color: '#a5f3fc', borderRadius: '8px', padding: '14px', fontSize: '11px', overflow: 'auto', maxHeight: '360px', fontFamily: 'monospace' }}>{metrics}</pre>
-        )}
+        ) : metricsNotice ? (
+          <div style={{ fontSize: '13px', color: 'var(--color-text-secondary)', padding: '8px 0' }}>{metricsNotice}</div>
+        ) : null}
       </div>
 
       <div style={box()}>

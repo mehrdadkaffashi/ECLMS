@@ -10,7 +10,19 @@ interface Props {
   headers: Record<string, string>;
 }
 
-const ROLES = ['ADMIN', 'CONTRACT_MANAGER', 'CONTRACT_ADVISOR', 'LEGAL', 'FINANCE', 'VIEWER'];
+const ROLES = [
+  'ADMIN',
+  'EXECUTIVE_AUTHORITY',
+  'CONTRACT_MANAGER',
+  'CONTRACT_ADVISOR',
+  'LEGAL',
+  'FINANCE',
+  'CONTRACT_REQUESTER',
+  'TECHNICAL_REVIEWER',
+  'COMPLIANCE',
+  'AUDITOR',
+  'VIEWER',
+];
 
 export default function UsersPanel({ headers }: Props) {
   const { t } = useTranslation();
@@ -25,7 +37,7 @@ export default function UsersPanel({ headers }: Props) {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmail, setEditEmail] = useState('');
-  const [editRole, setEditRole] = useState('VIEWER');
+  const [editRoles, setEditRoles] = useState<string[]>(['VIEWER']);
   const [resetPassword, setResetPassword] = useState('');
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,8 +74,17 @@ export default function UsersPanel({ headers }: Props) {
     setSelectedUserId(u.id);
     setEditName(u.full_name);
     setEditEmail(u.email);
-    setEditRole(u.roles?.[0] || 'VIEWER');
+    setEditRoles(u.roles?.length ? [...u.roles] : ['VIEWER']);
     setResetPassword('');
+  };
+
+  const toggleRole = (roleName: string) => {
+    setEditRoles(prev => {
+      if (prev.includes(roleName)) {
+        return prev.length > 1 ? prev.filter(r => r !== roleName) : prev;
+      }
+      return [...prev, roleName];
+    });
   };
 
   const act = async (label: string, fn: () => Promise<unknown>) => {
@@ -92,12 +113,12 @@ export default function UsersPanel({ headers }: Props) {
   };
 
   const saveRole = () => {
-    if (!selectedUserId) return;
-    act('Role updated', () =>
+    if (!selectedUserId || editRoles.length === 0) return;
+    act('Roles updated', () =>
       api<unknown>(`/api/v1/identity/users/${selectedUserId}/roles`, {
         method: 'PUT',
         headers,
-        body: JSON.stringify({ roles: [editRole] }),
+        body: JSON.stringify({ roles: editRoles }),
       }, headers),
     );
   };
@@ -190,18 +211,30 @@ export default function UsersPanel({ headers }: Props) {
               </label>
               <button type="submit" disabled={busy} style={{ background: '#4338ca', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}>{t('page.admin.users.saveDetails')}</button>
             </form>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '10px', alignItems: 'end', marginTop: '12px' }}>
-              <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>{t('page.admin.users.role')}
-                <select value={editRole} onChange={e => setEditRole(e.target.value)} style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', border: '1px solid #cbd5e1', borderRadius: '6px', background: '#fff' }}>
-                  {roleList.map(r => <option key={r.name} value={r.name}>{r.name}</option>)}
-                </select>
-              </label>
-              <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>New password
-                <input type="password" value={resetPassword} onChange={e => setResetPassword(e.target.value)} placeholder={t('page.admin.users.newPasswordPlaceholder')} style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', boxSizing: 'border-box', border: '1px solid #cbd5e1', borderRadius: '6px' }} />
-              </label>
-              <div style={{ display: 'flex', gap: '6px' }}>
-                <button type="button" onClick={saveRole} disabled={busy} style={{ background: '#0f766e', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}>{t('page.admin.users.saveRole')}</button>
-                <button type="button" onClick={replacePassword} disabled={busy} style={{ background: '#7c3aed', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer', fontSize: '12px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}><KeyRound size={13} /> Replace</button>
+            <div style={{ display: 'grid', gap: '12px', marginTop: '12px' }}>
+              <fieldset style={{ border: '1px solid var(--color-border)', borderRadius: '8px', padding: '10px 12px', margin: 0 }}>
+                <legend style={{ fontSize: '11px', fontWeight: 600, color: '#475569', padding: '0 4px' }}>{t('page.admin.users.roles')}</legend>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px' }}>
+                  {roleList.map(r => (
+                    <label key={r.name} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={editRoles.includes(r.name)}
+                        onChange={() => toggleRole(r.name)}
+                      />
+                      <span>{r.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '10px', alignItems: 'end' }}>
+                <label style={{ fontSize: '11px', fontWeight: 600, color: '#475569' }}>New password
+                  <input type="password" value={resetPassword} onChange={e => setResetPassword(e.target.value)} placeholder={t('page.admin.users.newPasswordPlaceholder')} style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', boxSizing: 'border-box', border: '1px solid #cbd5e1', borderRadius: '6px' }} />
+                </label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button type="button" onClick={saveRole} disabled={busy} style={{ background: '#0f766e', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer', fontSize: '12px', fontWeight: 700 }}>{t('page.admin.users.saveRole')}</button>
+                  <button type="button" onClick={replacePassword} disabled={busy} style={{ background: '#7c3aed', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer', fontSize: '12px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '6px' }}><KeyRound size={13} /> Replace</button>
+                </div>
               </div>
             </div>
           </div>

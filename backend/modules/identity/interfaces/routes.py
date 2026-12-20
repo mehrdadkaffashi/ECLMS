@@ -199,6 +199,24 @@ async def list_users(request: Request, limit: int = 100, offset: int = 0):
   )
 
 
+@router.get('/directory')
+async def list_directory(request: Request, limit: int = 200):
+  """Lightweight active-colleague directory for delegation pickers (no emails)."""
+  actor = await require_permission(request, 'contract.read')
+  limit = max(1, min(limit, 500))
+  users = await _users(request).list_users(organization_id=actor.organization_id, limit=limit, offset=0)
+  return ok(
+    {
+      'items': [
+        {'id': u.id, 'username': u.username, 'full_name': u.full_name, 'roles': u.roles}
+        for u in users
+        if u.is_active is not False
+      ]
+    },
+    get_trace_id(),
+  )
+
+
 @router.get('/roles')
 async def list_roles(request: Request):
   await require_permission(request, 'user.manage')

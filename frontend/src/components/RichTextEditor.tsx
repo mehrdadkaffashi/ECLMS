@@ -14,15 +14,28 @@ const button: React.CSSProperties = { border: '1px solid #cbd5e1', background: '
 export default function RichTextEditor({ value, onChange, placeholder, minHeight = 96 }: Props) {
   const editor = useRef<HTMLDivElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const lastEmittedRef = useRef<string | null>(null);
+
+  const emitChange = () => {
+    const html = editor.current?.innerHTML || '';
+    lastEmittedRef.current = html;
+    onChange(html);
+  };
 
   useEffect(() => {
-    if (editor.current && editor.current.innerHTML !== sanitizeRichHtml(value)) editor.current.innerHTML = sanitizeRichHtml(value);
+    if (!editor.current) return;
+    // Skip re-injecting HTML triggered by the user's own keystrokes so the caret
+    // does not jump to offset 0 while typing.
+    if (value === lastEmittedRef.current) return;
+    const clean = sanitizeRichHtml(value);
+    if (editor.current.innerHTML !== clean) editor.current.innerHTML = clean;
+    lastEmittedRef.current = value;
   }, [value]);
 
   const command = (name: string, commandValue?: string) => {
     editor.current?.focus();
     document.execCommand(name, false, commandValue);
-    onChange(editor.current?.innerHTML || '');
+    emitChange();
   };
 
   const setDirection = (direction: 'ltr' | 'rtl') => {
@@ -33,7 +46,7 @@ export default function RichTextEditor({ value, onChange, placeholder, minHeight
     const block = element?.closest('p,div,li,h1,h2,h3') as HTMLElement | null;
     if (block && editor.current?.contains(block)) block.dir = direction;
     else if (editor.current) editor.current.dir = direction;
-    onChange(editor.current?.innerHTML || '');
+    emitChange();
   };
 
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
@@ -89,6 +102,6 @@ export default function RichTextEditor({ value, onChange, placeholder, minHeight
         <button type="button" onClick={() => setTablePickerOpen(false)} style={button}>Cancel</button>
       </div>
     )}
-    <div ref={editor} contentEditable suppressContentEditableWarning aria-label={placeholder || 'Rich contract text'} aria-multiline="true" onInput={() => onChange(editor.current?.innerHTML || '')} data-placeholder={placeholder || 'Write contract text…'} style={{ minHeight, padding: 10, outline: 'none', fontSize: 13, lineHeight: 1.55, direction: 'ltr' }} />
+    <div ref={editor} contentEditable suppressContentEditableWarning aria-label={placeholder || 'Rich contract text'} aria-multiline="true" onInput={emitChange} onBlur={() => { const clean = sanitizeRichHtml(editor.current?.innerHTML || ''); if (editor.current && editor.current.innerHTML !== clean) editor.current.innerHTML = clean; emitChange(); }} data-placeholder={placeholder || 'Write contract text…'} style={{ minHeight, padding: 10, outline: 'none', fontSize: 13, lineHeight: 1.55, direction: 'ltr' }} />
   </div>;
 }

@@ -1,25 +1,462 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { CheckCircle2, ChevronDown, ChevronRight, Clock3, Filter, MessageSquare, RefreshCw, UserCheck } from 'lucide-react';
+import { useTranslation } from 'react-i18next';
+import {
+  CheckCircle2, ChevronDown, ChevronRight, Clock3, Filter, Highlighter,
+  MessageSquare, RefreshCw, UserCheck, UserPlus,
+} from 'lucide-react';
 import { api } from '../api';
+import { Card, EmptyState, PageHeader, StatusBadge } from '../components/ui';
 import { toast } from '../toast';
 import { useApp } from '../context/AppContext';
 
-interface Assignment { id: string; contract_id: string; contract_title: string; reference_number: string; version_id: string; reviewer_role: string; assignee_id?: string; status: string; due_at?: string; sla_state?: string; }
-interface Node { id?: string; title?: string; body?: string; children?: Node[]; }
-interface Version { id: string; structure?: Node[]; content?: string | null; }
-const control: React.CSSProperties = { border: '1px solid #cbd5e1', borderRadius: 8, padding: '8px 10px', fontSize: 12, background: '#fff' };
-const flatten = (nodes: Node[], depth = 0): Array<Node & { depth: number; key: string }> => nodes.flatMap((node, index) => [{ ...node, depth, key: String(node.id || `${depth}-${index}`) }, ...flatten(node.children || [], depth + 1)]);
-const due = (item: Assignment) => { if (!item.due_at) return 'No SLA'; const h = Math.round((new Date(item.due_at).getTime() - Date.now()) / 3600000); return h < 0 ? `${Math.abs(h)}h overdue` : h < 24 ? `${h}h remaining` : `${Math.ceil(h / 24)}d remaining`; };
+interface Assignment {
+  id: string;
+  contract_id: string;
+  contract_title: string;
+  reference_number: string;
+  version_id: string;
+  reviewer_role: string;
+  assignee_id?: string;
+  status: string;
+  due_at?: string;
+  sla_state?: string;
+}
+
+interface DirectoryUser {
+  id: string;
+  username: string;
+  full_name: string;
+  roles: string[];
+}
+
+interface ArticleNode {
+  id?: string;
+  title?: string;
+  body?: string;
+  children?: ArticleNode[];
+}
+
+interface Version {
+  id: string;
+  structure?: ArticleNode[];
+  content?: string | null;
+}
+
+const flatten = (nodes: ArticleNode[], depth = 0): Array<ArticleNode & { depth: number; key: string }> =>
+  nodes.flatMap((node, index) => [
+    { ...node, depth, key: String(node.id || `${depth}-${index}`) },
+    ...flatten(node.children || [], depth + 1),
+  ]);
 
 export default function ReviewCenterPage() {
-  const { headers } = useApp();
-  const [items, setItems] = useState<Assignment[]>([]); const [role, setRole] = useState(''); const [status, setStatus] = useState('OPEN'); const [selected, setSelected] = useState<Assignment | null>(null); const [structure, setStructure] = useState<Node[]>([]); const [articleId, setArticleId] = useState(''); const [expanded, setExpanded] = useState<Record<string, boolean>>({}); const [kind, setKind] = useState('COMMENT'); const [body, setBody] = useState(''); const [excerpt, setExcerpt] = useState(''); const [proposed, setProposed] = useState(''); const [loading, setLoading] = useState(false); const [error, setError] = useState(''); const [acting, setActing] = useState<string | null>(null);
-  const load = useCallback(async (signal?: AbortSignal) => { setLoading(true); setError(''); try { const query = role ? `?role=${encodeURIComponent(role)}` : ''; const data = await api<{ items: Assignment[] }>(`/api/v1/contracts/review-queue${query}`, { signal }, headers); if (!signal?.aborted) setItems(data.items || []); } catch (e) { if (!signal?.aborted) setError(e instanceof Error ? e.message : 'Unable to load review queue'); } finally { if (!signal?.aborted) setLoading(false); } }, [headers, role]);
-  useEffect(() => { const c = new AbortController(); void load(c.signal); return () => c.abort(); }, [load]);
-  const visible = useMemo(() => items.filter(item => status === 'ALL' || item.status === status), [items, status]); const nodes = useMemo(() => flatten(structure), [structure]);
-  const open = async (item: Assignment) => { setSelected(item); setBody(''); setExcerpt(''); setProposed(''); try { const result = await api<{ items: Version[] }>(`/api/v1/contracts/${item.contract_id}/versions`, {}, headers); const version = result.items.find(v => v.id === item.version_id) || result.items.at(-1); const next = version?.structure?.length ? version.structure : [{ id: 'contract-text', title: 'Full contract text', body: version?.content || '', children: [] }]; setStructure(next); setArticleId(next[0]?.id || ''); } catch { setStructure([]); } };
-  const act = async (item: Assignment) => { setActing(item.id); try { await api(`/api/v1/contracts/review-assignments/${item.id}/claim`, { method: 'POST' }, headers); toast.success('Review claimed'); await load(); } catch (e) { toast.error(e instanceof Error ? e.message : 'Unable to claim review'); } finally { setActing(null); } };
-  const submit = async () => { if (!selected || !articleId || !body.trim()) return; const article = nodes.find(n => n.id === articleId); const context = `[Article: ${article?.title || articleId}]${excerpt.trim() ? `\n[Selected text/excerpt: ${excerpt.trim()}]` : ''}\n\n${body.trim()}`; try { await api(`/api/v1/contracts/${selected.contract_id}/feedback`, { method: 'POST', body: JSON.stringify({ version_id: selected.version_id, reviewer_role: selected.reviewer_role, kind, body: context, proposed_text: proposed || undefined, assignment_id: selected.id }) }, headers); toast.success('Article review submitted'); setSelected(null); await load(); } catch (e) { toast.error(e instanceof Error ? e.message : 'Review submission failed'); } };
-  const tree = (list: Node[], depth = 0): React.ReactNode => list.map((node, index) => { const key = String(node.id || `${depth}-${index}`); const openNode = expanded[key] !== false; const has = Boolean(node.children?.length); return <div key={key}><button type="button" onClick={() => { setArticleId(node.id || key); if (has) setExpanded(x => ({ ...x, [key]: !openNode })); }} aria-expanded={has ? openNode : undefined} style={{ ...control, display: 'flex', alignItems: 'center', gap: 6, width: '100%', marginBottom: 4, paddingInlineStart: 8 + depth * 16, textAlign: 'start', background: articleId === (node.id || key) ? '#ede9fe' : '#fff', cursor: 'pointer' }}>{has ? (openNode ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <span style={{ width: 14 }} />}<span>{node.title || 'Untitled article'}</span></button>{has && openNode && tree(node.children || [], depth + 1)}</div>; });
-  return <div><header style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 20 }}><div><h2 style={{ margin: 0, fontSize: 21 }}>Review Center</h2><p style={{ color: '#64748b', fontSize: 13 }}>Dedicated legal and finance review workspace.</p></div><button type="button" onClick={() => void load()} style={{ ...control, cursor: 'pointer' }}><RefreshCw size={14} /> Refresh</button></header><div style={{ display: 'flex', gap: 9, marginBottom: 14 }}><Filter size={15} /><select value={role} onChange={e => setRole(e.target.value)} style={control}><option value="">All reviewer roles</option><option value="LEGAL">Legal</option><option value="FINANCE">Finance</option></select><select value={status} onChange={e => setStatus(e.target.value)} style={control}><option value="OPEN">Open</option><option value="SUBMITTED">Submitted</option><option value="ALL">All</option></select></div>{error && <div role="alert">{error}</div>}{loading && !items.length ? <p>Loading review queue…</p> : <div style={{ display: 'grid', gridTemplateColumns: selected ? 'minmax(0, 1fr) minmax(430px, .9fr)' : '1fr', gap: 14 }}><section>{visible.length === 0 ? <div style={{ padding: 44, textAlign: 'center' }}><CheckCircle2 color="#16a34a" /><p>No assignments match this filter.</p></div> : visible.map(item => <article key={item.id} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 10, padding: 15, marginBottom: 10 }}><strong>{item.contract_title}</strong><div style={{ color: '#64748b', fontSize: 11 }}>{item.reference_number} · {item.reviewer_role} · <Clock3 size={12} /> {due(item)}</div><div style={{ display: 'flex', gap: 8, marginTop: 12 }}>{!item.assignee_id && <button type="button" disabled={acting === item.id} onClick={() => void act(item)} style={{ ...control, cursor: 'pointer' }}><UserCheck size={13} /> Claim</button>}<button type="button" onClick={() => void open(item)} style={{ ...control, color: '#166534', cursor: 'pointer' }}><MessageSquare size={13} /> Open review workspace</button></div></article>)}</section>{selected && <aside style={{ background: '#fff', border: '1px solid #ddd6fe', borderRadius: 10, padding: 17 }}><h3 style={{ margin: 0 }}>Article review</h3><p style={{ color: '#64748b', fontSize: 12 }}>{selected.contract_title} · {selected.reviewer_role}</p><div style={{ display: 'grid', gridTemplateColumns: '150px 1fr', gap: 14 }}><nav aria-label="Contract articles" style={{ maxHeight: 360, overflowY: 'auto' }}>{tree(structure)}</nav><div><div style={{ minHeight: 90, padding: 10, background: '#f8fafc', border: '1px solid #e2e8f0', whiteSpace: 'pre-wrap', fontSize: 12 }}>{nodes.find(n => n.id === articleId)?.body || 'Select an article.'}</div><label>Review type<select value={kind} onChange={e => setKind(e.target.value)} style={{ ...control, display: 'block', width: '100%' }}><option value="COMMENT">Comment</option><option value="SUGGESTION">Suggested change</option><option value="REJECTION">Request changes</option></select></label><label>Selected text or excerpt<textarea value={excerpt} onChange={e => setExcerpt(e.target.value)} rows={3} placeholder="Paste the exact wording under review" style={{ ...control, display: 'block', width: '100%', boxSizing: 'border-box' }} /></label><label>Reviewer comment<textarea value={body} onChange={e => setBody(e.target.value)} rows={4} placeholder="Explain the issue, risk, or approval" style={{ ...control, display: 'block', width: '100%', boxSizing: 'border-box' }} /></label>{kind === 'SUGGESTION' && <label>Proposed wording<textarea value={proposed} onChange={e => setProposed(e.target.value)} rows={4} style={{ ...control, display: 'block', width: '100%', boxSizing: 'border-box' }} /></label>}<button type="button" onClick={() => void submit()} disabled={!articleId || !body.trim()} style={{ ...control, background: '#7c3aed', color: '#fff', cursor: 'pointer', fontWeight: 700 }}>Submit article review</button><button type="button" onClick={() => setSelected(null)} style={{ ...control, marginLeft: 8, cursor: 'pointer' }}>Close</button></div></div></aside>}</div>}</div>;
+  const { t } = useTranslation();
+  const { headers, user } = useApp();
+
+  const [items, setItems] = useState<Assignment[]>([]);
+  const [directory, setDirectory] = useState<DirectoryUser[]>([]);
+  const [role, setRole] = useState('');
+  const [status, setStatus] = useState('OPEN');
+  const [selected, setSelected] = useState<Assignment | null>(null);
+  const [structure, setStructure] = useState<ArticleNode[]>([]);
+  const [articleId, setArticleId] = useState('');
+  const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [kind, setKind] = useState('COMMENT');
+  const [body, setBody] = useState('');
+  const [excerpt, setExcerpt] = useState('');
+  const [proposed, setProposed] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [acting, setActing] = useState<string | null>(null);
+
+  const [delegateTarget, setDelegateTarget] = useState<Assignment | null>(null);
+  const [delegateSearch, setDelegateSearch] = useState('');
+  const [delegateUserId, setDelegateUserId] = useState('');
+  const [delegating, setDelegating] = useState(false);
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    setLoading(true);
+    setError('');
+    try {
+      const query = role ? `?role=${encodeURIComponent(role)}` : '';
+      const [data, dirData] = await Promise.all([
+        api<{ items: Assignment[] }>(`/api/v1/contracts/review-queue${query}`, { signal }, headers),
+        api<{ items: DirectoryUser[] }>('/api/v1/identity/directory', { signal }, headers).catch(() => ({ items: [] })),
+      ]);
+      if (!signal?.aborted) {
+        setItems(data.items || []);
+        setDirectory(dirData.items || []);
+      }
+    } catch (e) {
+      if (!signal?.aborted) setError(e instanceof Error ? e.message : t('common.error'));
+    } finally {
+      if (!signal?.aborted) setLoading(false);
+    }
+  }, [headers, role, t]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  const due = (item: Assignment) => {
+    if (!item.due_at) return t('reviewCenter.noSla');
+    const h = Math.round((new Date(item.due_at).getTime() - Date.now()) / 3600000);
+    if (h < 0) return t('reviewCenter.overdue', { hours: Math.abs(h) });
+    if (h < 24) return t('reviewCenter.hoursRemaining', { hours: h });
+    return t('reviewCenter.daysRemaining', { days: Math.ceil(h / 24) });
+  };
+
+  const visible = useMemo(() => items.filter(item => status === 'ALL' || item.status === status), [items, status]);
+  const nodes = useMemo(() => flatten(structure), [structure]);
+
+  const filteredDirectory = useMemo(() => {
+    const q = delegateSearch.trim().toLowerCase();
+    return directory.filter(person => {
+      if (person.id === user?.id) return false;
+      if (!q) return true;
+      return (
+        person.full_name.toLowerCase().includes(q)
+        || person.username.toLowerCase().includes(q)
+        || person.roles.some(r => r.toLowerCase().includes(q))
+      );
+    });
+  }, [directory, delegateSearch, user?.id]);
+
+  const open = async (item: Assignment) => {
+    setSelected(item);
+    setBody('');
+    setExcerpt('');
+    setProposed('');
+    try {
+      const result = await api<{ items: Version[] }>(`/api/v1/contracts/${item.contract_id}/versions`, {}, headers);
+      const version = result.items.find(v => v.id === item.version_id) || result.items.at(-1);
+      const next = version?.structure?.length
+        ? version.structure
+        : [{ id: 'contract-text', title: t('reviewCenter.articlesLabel'), body: version?.content || '', children: [] }];
+      setStructure(next);
+      setArticleId(next[0]?.id || '');
+    } catch {
+      setStructure([]);
+    }
+  };
+
+  const claim = async (item: Assignment) => {
+    setActing(item.id);
+    try {
+      await api(`/api/v1/contracts/review-assignments/${item.id}/claim`, { method: 'POST' }, headers);
+      toast.success(t('reviewCenter.claimed'));
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('common.error'));
+    } finally {
+      setActing(null);
+    }
+  };
+
+  const confirmDelegate = async () => {
+    if (!delegateTarget || !delegateUserId) return;
+    setDelegating(true);
+    try {
+      await api(
+        `/api/v1/contracts/review-assignments/${delegateTarget.id}/delegate`,
+        { method: 'POST', body: JSON.stringify({ assignee_id: delegateUserId }) },
+        headers,
+      );
+      toast.success(t('reviewCenter.delegated'));
+      setDelegateTarget(null);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('common.error'));
+    } finally {
+      setDelegating(false);
+    }
+  };
+
+  const captureSelection = () => {
+    const picked = window.getSelection()?.toString().trim() || '';
+    if (!picked) {
+      toast.info(t('reviewCenter.noTextSelected'));
+      return;
+    }
+    setExcerpt(picked);
+  };
+
+  const submit = async () => {
+    if (!selected || !articleId || !body.trim()) return;
+    const article = nodes.find(n => n.id === articleId);
+    const context = `[Article: ${article?.title || articleId}]${excerpt.trim() ? `\n[Selected text/excerpt: ${excerpt.trim()}]` : ''}\n\n${body.trim()}`;
+    try {
+      await api(
+        `/api/v1/contracts/${selected.contract_id}/feedback`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            version_id: selected.version_id,
+            reviewer_role: selected.reviewer_role,
+            kind,
+            body: context,
+            proposed_text: proposed || undefined,
+            assignment_id: selected.id,
+          }),
+        },
+        headers,
+      );
+      toast.success(t('reviewCenter.submitted'));
+      setSelected(null);
+      await load();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : t('common.error'));
+    }
+  };
+
+  const renderTree = (list: ArticleNode[], depth = 0): React.ReactNode =>
+    list.map((node, index) => {
+      const key = String(node.id || `${depth}-${index}`);
+      const isOpen = expanded[key] !== false;
+      const hasChildren = Boolean(node.children?.length);
+      const isSelected = articleId === (node.id || key);
+      return (
+        <div key={key}>
+          <button
+            type="button"
+            onClick={() => {
+              setArticleId(node.id || key);
+              if (hasChildren) setExpanded(x => ({ ...x, [key]: !isOpen }));
+            }}
+            aria-expanded={hasChildren ? isOpen : undefined}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              width: '100%',
+              marginBottom: 4,
+              padding: '7px 10px',
+              paddingInlineStart: 8 + depth * 14,
+              textAlign: 'start',
+              borderRadius: 7,
+              border: `1px solid ${isSelected ? 'var(--color-accent)' : 'var(--color-border)'}`,
+              background: isSelected ? 'var(--color-accent-soft)' : 'var(--color-surface)',
+              color: isSelected ? 'var(--color-accent)' : 'var(--color-text)',
+              fontSize: 12,
+              cursor: 'pointer',
+            }}
+          >
+            {hasChildren ? (isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <span style={{ width: 14 }} />}
+            <span>{node.title || t('reviewCenter.untitledArticle')}</span>
+          </button>
+          {hasChildren && isOpen && renderTree(node.children || [], depth + 1)}
+        </div>
+      );
+    });
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <PageHeader
+        title={t('reviewCenter.title')}
+        subtitle={t('reviewCenter.subtitle')}
+        actions={
+          <button type="button" onClick={() => void load()} className="ui-btn ui-btn--ghost">
+            <RefreshCw size={14} />
+            <span>{t('common.refresh')}</span>
+          </button>
+        }
+      />
+
+      <Card>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+          <Filter size={15} color="var(--color-text-secondary)" />
+          <select value={role} onChange={e => setRole(e.target.value)} style={{ border: '1px solid var(--color-border)', borderRadius: 7, padding: '7px 10px', background: 'var(--color-surface)', color: 'var(--color-text)' }}>
+            <option value="">{t('reviewCenter.allRoles')}</option>
+            <option value="LEGAL">{t('reviewCenter.roleLegal')}</option>
+            <option value="FINANCE">{t('reviewCenter.roleFinance')}</option>
+            <option value="TECHNICAL_REVIEWER">{t('reviewCenter.roleTechnical')}</option>
+            <option value="COMPLIANCE">{t('reviewCenter.roleCompliance')}</option>
+          </select>
+          <select value={status} onChange={e => setStatus(e.target.value)} style={{ border: '1px solid var(--color-border)', borderRadius: 7, padding: '7px 10px', background: 'var(--color-surface)', color: 'var(--color-text)' }}>
+            <option value="OPEN">{t('reviewCenter.statusOpen')}</option>
+            <option value="SUBMITTED">{t('reviewCenter.statusSubmitted')}</option>
+            <option value="ALL">{t('reviewCenter.statusAll')}</option>
+          </select>
+        </div>
+      </Card>
+
+      {error && (
+        <div role="alert" style={{ background: 'var(--color-danger-bg)', color: 'var(--color-danger-fg)', padding: '10px 14px', borderRadius: 8 }}>
+          {error}
+        </div>
+      )}
+
+      {loading && !items.length ? (
+        <Card>
+          <div style={{ textAlign: 'center', color: 'var(--color-text-muted)', padding: 24 }}>{t('reviewCenter.loading')}</div>
+        </Card>
+      ) : (
+        <div style={{ display: 'grid', gridTemplateColumns: selected ? 'minmax(0, 1fr) minmax(420px, 1.05fr)' : '1fr', gap: 14, alignItems: 'start' }}>
+          <section style={{ display: 'grid', gap: 10 }}>
+            {visible.length === 0 ? (
+              <Card>
+                <EmptyState icon={<CheckCircle2 size={28} />} title={t('reviewCenter.empty')} />
+              </Card>
+            ) : (
+              visible.map(item => (
+                <Card key={item.id}>
+                  <article style={{ display: 'grid', gap: 8 }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
+                      <div>
+                        <strong>{item.contract_title}</strong>
+                        <div style={{ color: 'var(--color-text-secondary)', fontSize: 12, marginTop: 2, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                          <span>{item.reference_number}</span>
+                          <span>·</span>
+                          <span>{item.reviewer_role}</span>
+                          <span>·</span>
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}><Clock3 size={12} /> {due(item)}</span>
+                        </div>
+                      </div>
+                      <StatusBadge tone={item.status === 'SUBMITTED' ? 'success' : 'info'}>{item.status}</StatusBadge>
+                    </div>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                      {!item.assignee_id && (
+                        <button type="button" className="ui-btn ui-btn--ghost" disabled={acting === item.id} onClick={() => void claim(item)}>
+                          <UserCheck size={13} />
+                          <span>{t('reviewCenter.claim')}</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="ui-btn ui-btn--ghost"
+                        onClick={() => { setDelegateTarget(item); setDelegateSearch(''); setDelegateUserId(''); }}
+                      >
+                        <UserPlus size={13} />
+                        <span>{t('reviewCenter.delegate')}</span>
+                      </button>
+                      <button type="button" className="ui-btn ui-btn--primary" onClick={() => void open(item)}>
+                        <MessageSquare size={13} />
+                        <span>{t('reviewCenter.openWorkspace')}</span>
+                      </button>
+                    </div>
+                  </article>
+                </Card>
+              ))
+            )}
+          </section>
+
+          {selected && (
+            <Card>
+              <aside style={{ display: 'grid', gap: 12 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <div>
+                    <h3 style={{ margin: 0 }}>{t('reviewCenter.workspaceTitle')}</h3>
+                    <p style={{ color: 'var(--color-text-secondary)', fontSize: 12, margin: '2px 0 0' }}>{selected.contract_title} · {selected.reviewer_role}</p>
+                  </div>
+                  <button type="button" className="ui-btn ui-btn--ghost" onClick={() => setSelected(null)}>{t('common.close')}</button>
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'minmax(140px, 180px) 1fr', gap: 12 }}>
+                  <nav aria-label={t('reviewCenter.articlesLabel')} style={{ maxHeight: 380, overflowY: 'auto' }}>
+                    {renderTree(structure)}
+                  </nav>
+                  <div style={{ display: 'grid', gap: 10 }}>
+                    <div
+                      style={{
+                        minHeight: 90,
+                        maxHeight: 200,
+                        overflowY: 'auto',
+                        padding: 10,
+                        background: 'var(--color-bg)',
+                        border: '1px solid var(--color-border)',
+                        borderRadius: 7,
+                        whiteSpace: 'pre-wrap',
+                        fontSize: 12,
+                        userSelect: 'text',
+                      }}
+                    >
+                      {nodes.find(n => n.id === articleId)?.body || t('reviewCenter.selectArticle')}
+                    </div>
+                    <div>
+                      <button type="button" className="ui-btn ui-btn--ghost" onClick={captureSelection}>
+                        <Highlighter size={13} />
+                        <span>{t('reviewCenter.useSelection')}</span>
+                      </button>
+                    </div>
+                    <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+                      <span>{t('reviewCenter.reviewType')}</span>
+                      <select value={kind} onChange={e => setKind(e.target.value)}>
+                        <option value="COMMENT">{t('reviewCenter.kindComment')}</option>
+                        <option value="SUGGESTION">{t('reviewCenter.kindSuggestion')}</option>
+                        <option value="REJECTION">{t('reviewCenter.kindRejection')}</option>
+                      </select>
+                    </label>
+                    <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+                      <span>{t('reviewCenter.anchoredExcerpt')}</span>
+                      <textarea rows={2} value={excerpt} onChange={e => setExcerpt(e.target.value)} placeholder={t('reviewCenter.excerptPlaceholder')} />
+                    </label>
+                    <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+                      <span>{t('reviewCenter.comment')}</span>
+                      <textarea rows={3} value={body} onChange={e => setBody(e.target.value)} placeholder={t('reviewCenter.commentPlaceholder')} />
+                    </label>
+                    {kind === 'SUGGESTION' && (
+                      <label style={{ display: 'grid', gap: 4, fontSize: 12 }}>
+                        <span>{t('reviewCenter.proposedWording')}</span>
+                        <textarea rows={3} value={proposed} onChange={e => setProposed(e.target.value)} />
+                      </label>
+                    )}
+                    <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                      <button type="button" className="ui-btn ui-btn--primary" onClick={() => void submit()} disabled={!articleId || !body.trim()}>
+                        {t('reviewCenter.submit')}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              </aside>
+            </Card>
+          )}
+        </div>
+      )}
+
+      {delegateTarget && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.45)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16, zIndex: 60 }}>
+          <dialog open aria-label={t('reviewCenter.delegateTitle', { reference: delegateTarget.reference_number })} style={{ position: 'static', margin: 0, width: 'min(440px, 100%)', borderRadius: 12, border: '1px solid var(--color-border)', background: 'var(--color-surface)', color: 'var(--color-text)', padding: 20, display: 'grid', gap: 12 }}>
+            <h3 style={{ margin: 0 }}>{t('reviewCenter.delegateTitle', { reference: delegateTarget.reference_number })}</h3>
+            <input
+              value={delegateSearch}
+              onChange={e => setDelegateSearch(e.target.value)}
+              placeholder={t('reviewCenter.delegateSearch')}
+              style={{ border: '1px solid var(--color-border)', borderRadius: 7, padding: '8px 10px', background: 'var(--color-surface)', color: 'var(--color-text)' }}
+            />
+            <div style={{ maxHeight: 180, overflowY: 'auto', display: 'grid', gap: 4 }}>
+              {filteredDirectory.map(person => {
+                const picked = delegateUserId === person.id;
+                return (
+                  <button
+                    key={person.id}
+                    type="button"
+                    onClick={() => setDelegateUserId(person.id)}
+                    style={{
+                      textAlign: 'start',
+                      padding: '8px 10px',
+                      borderRadius: 7,
+                      border: `1px solid ${picked ? 'var(--color-accent)' : 'var(--color-border)'}`,
+                      background: picked ? 'var(--color-accent-soft)' : 'var(--color-surface)',
+                      color: 'var(--color-text)',
+                      cursor: 'pointer',
+                    }}
+                  >
+                    <strong>{person.full_name}</strong>{' '}
+                    <small style={{ color: 'var(--color-text-secondary)' }}>({person.username} · {person.roles.join(', ')})</small>
+                  </button>
+                );
+              })}
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+              <button type="button" className="ui-btn ui-btn--ghost" onClick={() => setDelegateTarget(null)}>{t('common.cancel')}</button>
+              <button type="button" className="ui-btn ui-btn--primary" disabled={!delegateUserId || delegating} onClick={() => void confirmDelegate()}>
+                {t('reviewCenter.delegateConfirm')}
+              </button>
+            </div>
+          </dialog>
+        </div>
+      )}
+    </div>
+  );
 }

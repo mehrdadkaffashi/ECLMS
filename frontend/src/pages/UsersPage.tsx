@@ -18,7 +18,7 @@ export default function UsersPage() {
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [userEditName, setUserEditName] = useState('');
   const [userEditEmail, setUserEditEmail] = useState('');
-  const [userEditRole, setUserEditRole] = useState('VIEWER');
+  const [userEditRoles, setUserEditRoles] = useState<string[]>(['VIEWER']);
   const [userResetPassword, setUserResetPassword] = useState('');
   const [userMessage, setUserMessage] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const [confirmDeactivateId, setConfirmDeactivateId] = useState<string | null>(null);
@@ -26,10 +26,15 @@ export default function UsersPage() {
   const fallbackRoles: RoleDefinition[] = [
     { id: 'CONTRACT_MANAGER', name: 'CONTRACT_MANAGER' },
     { id: 'ADMIN', name: 'ADMIN' },
-    { id: 'VIEWER', name: 'VIEWER' },
+    { id: 'EXECUTIVE_AUTHORITY', name: 'EXECUTIVE_AUTHORITY' },
     { id: 'LEGAL', name: 'LEGAL' },
     { id: 'FINANCE', name: 'FINANCE' },
     { id: 'CONTRACT_ADVISOR', name: 'CONTRACT_ADVISOR' },
+    { id: 'CONTRACT_REQUESTER', name: 'CONTRACT_REQUESTER' },
+    { id: 'TECHNICAL_REVIEWER', name: 'TECHNICAL_REVIEWER' },
+    { id: 'COMPLIANCE', name: 'COMPLIANCE' },
+    { id: 'AUDITOR', name: 'AUDITOR' },
+    { id: 'VIEWER', name: 'VIEWER' },
   ];
 
   const roleList = roleOptions.length ? roleOptions : fallbackRoles;
@@ -57,9 +62,18 @@ export default function UsersPage() {
     setSelectedUserId(u.id);
     setUserEditName(u.full_name);
     setUserEditEmail(u.email);
-    setUserEditRole(u.roles?.[0] || 'VIEWER');
+    setUserEditRoles(u.roles?.length ? [...u.roles] : ['VIEWER']);
     setUserResetPassword('');
     setUserMessage(null);
+  };
+
+  const toggleEditRole = (roleName: string) => {
+    setUserEditRoles(prev => {
+      if (prev.includes(roleName)) {
+        return prev.length > 1 ? prev.filter(r => r !== roleName) : prev;
+      }
+      return [...prev, roleName];
+    });
   };
 
   const handleUserAction = async (path: string, options: RequestInit, message: string) => {
@@ -83,11 +97,11 @@ export default function UsersPage() {
   };
 
   const saveUserRole = async () => {
-    if (!selectedUserId) return;
+    if (!selectedUserId || userEditRoles.length === 0) return;
     await handleUserAction(
       `/api/v1/identity/users/${selectedUserId}/roles`,
-      { method: 'PUT', body: JSON.stringify({ roles: [userEditRole] }) },
-      'Role updated.',
+      { method: 'PUT', body: JSON.stringify({ roles: userEditRoles }) },
+      'Roles updated.',
     );
   };
 
@@ -193,16 +207,28 @@ export default function UsersPage() {
               <label style={{ fontSize: '12px', fontWeight: 600 }}>{t('page.admin.users.email')}<input type="email" value={userEditEmail} onChange={e => setUserEditEmail(e.target.value)} required style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', boxSizing: 'border-box' }} /></label>
               <button type="submit" style={{ background: '#4f46e5', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer' }}>{t('page.users.saveDetails')}</button>
             </form>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr auto', gap: '10px', alignItems: 'end', marginTop: '14px' }}>
-              <label style={{ fontSize: '12px', fontWeight: 600 }}>{t('page.admin.users.role')}
-                <select value={userEditRole} onChange={e => setUserEditRole(e.target.value)} style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px' }}>
-                  {roleList.map(r => <option key={r.name} value={r.name}>{r.name}</option>)}
-                </select>
-              </label>
-              <label style={{ fontSize: '12px', fontWeight: 600 }}>New password<input type="password" value={userResetPassword} onChange={e => setUserResetPassword(e.target.value)} placeholder={t('page.users.newPasswordPlaceholder')} style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', boxSizing: 'border-box' }} /></label>
-              <div>
-                <button type="button" onClick={saveUserRole} style={{ background: '#0f766e', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer', marginRight: '5px' }}>{t('page.users.saveRole')}</button>
-                <button type="button" onClick={resetSelectedPassword} style={{ background: '#7c3aed', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer' }}>{t('page.users.replacePassword')}</button>
+            <div style={{ display: 'grid', gap: '12px', marginTop: '14px' }}>
+              <fieldset style={{ border: '1px solid var(--color-border)', borderRadius: '8px', padding: '10px 12px', margin: 0 }}>
+                <legend style={{ fontSize: '12px', fontWeight: 600, padding: '0 4px' }}>{t('page.admin.users.roles')}</legend>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px 14px' }}>
+                  {roleList.map(r => (
+                    <label key={r.name} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', fontSize: '12px', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={userEditRoles.includes(r.name)}
+                        onChange={() => toggleEditRole(r.name)}
+                      />
+                      <span>{r.name}</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '10px', alignItems: 'end' }}>
+                <label style={{ fontSize: '12px', fontWeight: 600 }}>New password<input type="password" value={userResetPassword} onChange={e => setUserResetPassword(e.target.value)} placeholder={t('page.users.newPasswordPlaceholder')} style={{ display: 'block', width: '100%', marginTop: 4, padding: '8px', boxSizing: 'border-box' }} /></label>
+                <div style={{ display: 'flex', gap: '6px' }}>
+                  <button type="button" onClick={saveUserRole} style={{ background: '#0f766e', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer' }}>{t('page.users.saveRole')}</button>
+                  <button type="button" onClick={resetSelectedPassword} style={{ background: '#7c3aed', color: '#fff', border: 0, padding: '9px 12px', borderRadius: '5px', cursor: 'pointer' }}>{t('page.users.replacePassword')}</button>
+                </div>
               </div>
             </div>
           </div>

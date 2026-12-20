@@ -63,8 +63,9 @@ class Contract(Entity):
   def _is_valid_transition(current: str, requested: str) -> bool:
     allowed = {
       CONTRACT_STATE_DRAFT: {'SUBMITTED'},
-      'SUBMITTED': {'UNDER_REVIEW'},
-      'UNDER_REVIEW': {'APPROVED', 'REJECTED'},
+      'SUBMITTED': {'UNDER_REVIEW', 'REVISION_REQUIRED'},
+      'UNDER_REVIEW': {'APPROVED', 'REJECTED', 'REVISION_REQUIRED'},
+      'REVISION_REQUIRED': {'SUBMITTED', CONTRACT_STATE_DRAFT},
       'APPROVED': {'EXECUTED'},
       'EXECUTED': {'ACTIVE'},
       'ACTIVE': {'AMENDED', 'EXPIRED', 'TERMINATED'},

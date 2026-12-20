@@ -25,6 +25,7 @@ from backend.api.security import require_permission
 from backend.modules.workflow.application.workflow_service import (
   WORKFLOW_DECISION_APPROVE,
   WORKFLOW_DECISION_REJECT,
+  WORKFLOW_DECISION_RETURN,
   WorkflowService,
 )
 from backend.modules.workflow.domain.definitions import WORKFLOW_DEFINITIONS
@@ -38,7 +39,7 @@ class StartWorkflowRequest(BaseModel):
 
 
 class TransitionRequest(BaseModel):
-  decision: str = Field(pattern=f'^{WORKFLOW_DECISION_APPROVE}$|^{WORKFLOW_DECISION_REJECT}$')
+  decision: str = Field(pattern=f'^{WORKFLOW_DECISION_APPROVE}$|^{WORKFLOW_DECISION_REJECT}$|^{WORKFLOW_DECISION_RETURN}$')
   step_name: str | None = Field(default=None, max_length=200)
   comment: str | None = Field(default=None, max_length=2000)
 
