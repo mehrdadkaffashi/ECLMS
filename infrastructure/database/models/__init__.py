@@ -5,6 +5,7 @@ so that Alembic autogenerate and create_all see the full schema.
 """
 
 from infrastructure.database.models.contract_access import ContractAccessGrantModel
+from infrastructure.database.models.contract_requests import ContractRequestModel
 from infrastructure.database.models.contract_reviews import ContractReviewFeedbackModel
 from infrastructure.database.models.contracts import (
   ContractDraftModel,
@@ -54,6 +55,7 @@ __all__ = [
   'ContractDraftModel',
   'ContractEditScopeModel',
   'ContractModel',
+  'ContractRequestModel',
   'ContractReviewFeedbackModel',
   'ContractTemplateModel',
   'ContractVersionModel',

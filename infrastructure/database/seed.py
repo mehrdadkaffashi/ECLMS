@@ -42,13 +42,16 @@ PERMISSIONS = {
   'intelligence.read': 'Run risk, clause, search, and alert analysis',
   'user.manage': 'Manage users and roles',
   'data.import': 'Import contracts, obligations and finances from CSV',
+  'contract_request.create': 'Submit self-service contract requests',
+  'contract_request.read': 'View contract requests',
+  'contract_request.triage': 'Triage requests and launch linked contracts',
 }
 
 ROLES = {
   'ADMIN': ('Full system access', set(PERMISSIONS)),
   'EXECUTIVE_AUTHORITY': (
     'Executive approver and authorized signatory',
-    {'contract.read', 'document.read', 'contract.review', 'intelligence.read'},
+    {'contract.read', 'document.read', 'contract.review', 'intelligence.read', 'contract_request.read'},
   ),
   'CONTRACT_MANAGER': (
     'Manage contracts',
@@ -68,21 +71,43 @@ ROLES = {
       'reporting.read',
       'intelligence.read',
       'data.import',
+      'contract_request.create',
+      'contract_request.read',
+      'contract_request.triage',
     },
   ),
   'LEGAL': (
     'Legal contract reviewer',
-    {'contract.read', 'document.read', 'contract.review', 'intelligence.read'},
+    {'contract.read', 'document.read', 'contract.review', 'intelligence.read', 'contract_request.read'},
   ),
   'FINANCE': (
     'Financial contract reviewer',
-    {'contract.read', 'document.read', 'contract.review', 'finance.read', 'intelligence.read'},
+    {'contract.read', 'document.read', 'contract.review', 'finance.read', 'intelligence.read', 'contract_request.read'},
   ),
   'CONTRACT_ADVISOR': (
     'Read-only contract advisor',
-    {'contract.read', 'document.read', 'reporting.read', 'intelligence.read'},
+    {'contract.read', 'document.read', 'reporting.read', 'intelligence.read', 'contract_request.read'},
   ),
-  'VIEWER': ('Read-only access', {'contract.read', 'document.read', 'obligation.read', 'finance.read', 'reporting.read', 'intelligence.read'}),
+  'CONTRACT_REQUESTER': (
+    'Self-service contract requester',
+    {'contract_request.create', 'contract_request.read', 'document.read'},
+  ),
+  'TECHNICAL_REVIEWER': (
+    'Technical contract reviewer',
+    {'contract.read', 'document.read', 'contract.review', 'intelligence.read', 'contract_request.read'},
+  ),
+  'COMPLIANCE': (
+    'Compliance officer',
+    {'contract.read', 'document.read', 'contract.review', 'intelligence.read', 'reporting.read', 'contract_request.read'},
+  ),
+  'AUDITOR': (
+    'Read-only compliance and audit reviewer',
+    {'contract.read', 'document.read', 'obligation.read', 'finance.read', 'reporting.read', 'intelligence.read', 'contract_request.read'},
+  ),
+  'VIEWER': (
+    'Read-only access',
+    {'contract.read', 'document.read', 'obligation.read', 'finance.read', 'reporting.read', 'intelligence.read', 'contract_request.read'},
+  ),
 }
 
 

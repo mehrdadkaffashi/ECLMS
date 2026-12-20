@@ -389,3 +389,30 @@ export interface OffboardingStatus {
 }
 
 export type OffboardingAction = 'offboard' | 'archive-complete' | 'legal-hold' | 'purge';
+
+// Self-service contract intake requests
+
+export interface ContractRequest {
+  id: string;
+  organization_id: string;
+  request_number: string;
+  title: string;
+  counterparty: string;
+  department: string | null;
+  contract_type: string;
+  estimated_value: number | null;
+  currency: string;
+  desired_effective_date: string | null;
+  desired_expiry_date: string | null;
+  urgency: 'LOW' | 'NORMAL' | 'HIGH' | 'URGENT' | string;
+  justification: string | null;
+  status: 'SUBMITTED' | 'IN_TRIAGE' | 'CONVERTED' | 'RETURNED' | 'REJECTED' | string;
+  requester_id: string;
+  assigned_manager_id: string | null;
+  linked_contract_id: string | null;
+  triage_notes: string | null;
+  attachment_name: string | null;
+  has_attachment: boolean;
+  created_at: string | null;
+  updated_at: string | null;
+}

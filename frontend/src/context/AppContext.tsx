@@ -118,6 +118,16 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setToken(null);
     setUser(null);
     setPermissions([]);
+    setContracts([]);
+    setTemplates([]);
+    setNotifications([]);
+    setUsers([]);
+    setRoleOptions([]);
+    setAuditLogs([]);
+    setReporting(null);
+    setReportingError(null);
+    setRiskOverview(null);
+    setAlerts([]);
   }, [headers]);
 
   const refreshAccessToken = useCallback(async (redirectOnFail = true): Promise<string | null> => {
@@ -291,12 +301,13 @@ export function AppProvider({ children }: { children: ReactNode }) {
     const controller = new AbortController();
     const bootstrap = async () => {
       let isAdmin = false;
+      let nextPermissions: string[] = [];
       try {
         const requestOptions = { signal: controller.signal };
         const me = await api<User>('/api/v1/identity/auth/me', requestOptions, headersRef.current);
         setUser(me);
         const access = await api<{ permissions: string[] }>('/api/v1/identity/auth/me/permissions', requestOptions, headersRef.current);
-        const nextPermissions = access.permissions || [];
+        nextPermissions = access.permissions || [];
         setPermissions(nextPermissions);
         isAdmin = Boolean(me.roles?.includes('ADMIN') || nextPermissions.includes('user.manage'));
       } catch (e) {
@@ -310,12 +321,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         hasBootstrappedRef.current = false;
         return;
       }
+      const hasPerm = (code: string) => isAdmin || nextPermissions.includes(code);
       await Promise.all([
-        refreshContracts(),
-        refreshTemplates(),
-        refreshNotifications(),
-        refreshReporting(),
-        refreshIntelligence(),
+        ...(hasPerm('contract.read') ? [refreshContracts(), refreshTemplates(), refreshNotifications()] : []),
+        ...(hasPerm('reporting.read') ? [refreshReporting()] : []),
+        ...(hasPerm('intelligence.read') ? [refreshIntelligence()] : []),
         ...(isAdmin ? [refreshUsers(), refreshRoles(), refreshAudit()] : []),
       ]);
     };

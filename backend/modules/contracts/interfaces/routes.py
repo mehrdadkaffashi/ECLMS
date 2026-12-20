@@ -18,6 +18,7 @@ import hashlib
 import hmac
 import logging
 from datetime import date, datetime
+from decimal import Decimal, InvalidOperation
 from io import BytesIO
 from pathlib import PurePath
 from urllib.parse import quote
@@ -192,6 +193,21 @@ def _guarantee_service(request: Request):
 
 def _template_service(request: Request):
   return request.app.state.container.get_service('contracts.template.service')
+
+
+def _request_service(request: Request):
+  return request.app.state.container.get_service('contracts.request.service')
+
+
+class TriageContractRequestBody(BaseModel):
+  status: str = Field(pattern='^(IN_TRIAGE|RETURNED|REJECTED)$')
+  triage_notes: str | None = Field(default=None, max_length=4000)
+  assigned_manager_id: str | None = Field(default=None, max_length=32)
+
+
+class ConvertContractRequestBody(BaseModel):
+  reference_number: str | None = Field(default=None, max_length=64)
+  triage_notes: str | None = Field(default=None, max_length=4000)
 
 
 @router.get('/edit-policies')
@@ -402,6 +418,151 @@ async def review_queue(request: Request, role: str | None = None):
   actor = await require_permission(request, 'contract.review')
   items = await _review_service(request).review_queue(actor.organization_id, role)
   return ok({'items': items}, get_trace_id())
+
+
+@router.get('/requests')
+async def list_contract_requests(request: Request, status: str | None = None, mine: bool = False, limit: int = 100, offset: int = 0):
+  """List intake requests: full org triage queue for managers, own requests for requesters."""
+  actor = await require_permission(request, 'contract_request.read')
+  permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
+  can_triage = 'contract_request.triage' in permissions or 'user.manage' in permissions
+  items, total = await _request_service(request).list(
+    organization_id=actor.organization_id,
+    actor_id=actor.id,
+    can_triage=can_triage,
+    mine_only=mine,
+    status=status,
+    limit=limit,
+    offset=offset,
+  )
+  return ok({'items': items, 'total': total, 'can_triage': can_triage}, get_trace_id())
+
+
+@router.post('/requests')
+async def create_contract_request(
+  request: Request,
+  title: str = Form(...),
+  counterparty: str = Form(...),
+  department: str = Form(''),
+  contract_type: str = Form('GENERAL'),
+  estimated_value: str = Form(''),
+  currency: str = Form('IRR'),
+  desired_effective_date: str = Form(''),
+  desired_expiry_date: str = Form(''),
+  urgency: str = Form('NORMAL'),
+  justification: str = Form(''),
+  file: UploadFile | None = File(default=None),
+):
+  """Submit a self-service contract intake request with optional Word/PDF attachment."""
+  actor = await require_permission(request, 'contract_request.create')
+  parsed_value: Decimal | None = None
+  if estimated_value.strip():
+    try:
+      parsed_value = Decimal(estimated_value.strip())
+    except InvalidOperation as exc:
+      from backend.core.exceptions import ValidationError
+      raise ValidationError('Estimated value must be a valid number') from exc
+  eff_date: date | None = None
+  exp_date: date | None = None
+  if desired_effective_date.strip():
+    try:
+      eff_date = date.fromisoformat(desired_effective_date.strip())
+    except ValueError as exc:
+      from backend.core.exceptions import ValidationError
+      raise ValidationError('Desired effective date must be YYYY-MM-DD') from exc
+  if desired_expiry_date.strip():
+    try:
+      exp_date = date.fromisoformat(desired_expiry_date.strip())
+    except ValueError as exc:
+      from backend.core.exceptions import ValidationError
+      raise ValidationError('Desired expiry date must be YYYY-MM-DD') from exc
+  file_bytes: bytes | None = None
+  file_name: str | None = None
+  max_bytes = get_settings().document_upload_max_bytes
+  if file is not None and file.filename:
+    file_name = file.filename
+    file_bytes = await file.read(max_bytes + 1)
+  item = await _request_service(request).create(
+    organization_id=actor.organization_id,
+    requester_id=actor.id,
+    title=title,
+    counterparty=counterparty,
+    department=department or None,
+    contract_type=contract_type,
+    estimated_value=parsed_value,
+    currency=currency,
+    desired_effective_date=eff_date,
+    desired_expiry_date=exp_date,
+    urgency=urgency,
+    justification=justification or None,
+    file_name=file_name,
+    file_content=file_bytes,
+    max_upload_bytes=max_bytes,
+  )
+  return ok(item, get_trace_id())
+
+
+@router.get('/requests/{request_id}')
+async def get_contract_request(request_id: str, request: Request):
+  actor = await require_permission(request, 'contract_request.read')
+  permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
+  can_triage = 'contract_request.triage' in permissions or 'user.manage' in permissions
+  item = await _request_service(request).get(
+    request_id,
+    organization_id=actor.organization_id,
+    actor_id=actor.id,
+    can_triage=can_triage,
+  )
+  return ok(item, get_trace_id())
+
+
+@router.get('/requests/{request_id}/attachment')
+async def download_contract_request_attachment(request_id: str, request: Request):
+  actor = await require_permission(request, 'contract_request.read')
+  permissions = await request.app.state.container.get_service('identity.authz').permissions_for(actor.id)
+  can_triage = 'contract_request.triage' in permissions or 'user.manage' in permissions
+  payload, file_name, content_type = await _request_service(request).download_attachment(
+    request_id,
+    organization_id=actor.organization_id,
+    actor_id=actor.id,
+    can_triage=can_triage,
+  )
+  return Response(
+    content=payload,
+    media_type=content_type,
+    headers={
+      'Content-Disposition': f"attachment; filename*=UTF-8''{quote(file_name)}",
+      'X-Content-Type-Options': 'nosniff',
+    },
+  )
+
+
+@router.post('/requests/{request_id}/triage')
+async def triage_contract_request(request_id: str, payload: TriageContractRequestBody, request: Request):
+  actor = await require_permission(request, 'contract_request.triage')
+  item = await _request_service(request).triage(
+    request_id,
+    organization_id=actor.organization_id,
+    actor_id=actor.id,
+    status=payload.status,
+    triage_notes=payload.triage_notes,
+    assigned_manager_id=payload.assigned_manager_id,
+  )
+  return ok(item, get_trace_id())
+
+
+@router.post('/requests/{request_id}/convert')
+async def convert_contract_request(request_id: str, payload: ConvertContractRequestBody, request: Request):
+  actor = await require_permission(request, 'contract_request.triage')
+  await require_permission(request, 'contract.create')
+  result = await _request_service(request).convert_to_contract(
+    request_id,
+    organization_id=actor.organization_id,
+    actor_id=actor.id,
+    reference_number=payload.reference_number,
+    triage_notes=payload.triage_notes,
+  )
+  return ok(result, get_trace_id())
 
 
 @router.get('/guarantees')

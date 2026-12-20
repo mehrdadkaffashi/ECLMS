@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { NavLink, Navigate, Route, Routes } from 'react-router-dom';
 import {
-  Activity, BarChart3, Bell, Brain, CheckCircle2, ClipboardCheck, FileText, GitBranch,
+  Activity, BarChart3, Bell, Brain, CheckCircle2, ClipboardCheck, FilePlus2, FileText, GitBranch,
   LayoutDashboard, LogOut, Menu, Moon, PanelLeftClose, PanelLeftOpen, Plug, RefreshCw,
   Search, Settings, Shield, Sun, Upload, Users, X,
 } from 'lucide-react';
@@ -21,6 +21,7 @@ import LoginPage from './pages/LoginPage';
 const DashboardPage = lazy(() => import('./pages/DashboardPage'));
 const ContractsPage = lazy(() => import('./pages/ContractsPage'));
 const NewContractPage = lazy(() => import('./pages/NewContractPage'));
+const RequestsPage = lazy(() => import('./pages/RequestsPage'));
 const ApprovalsPage = lazy(() => import('./pages/ApprovalsPage'));
 const ReviewCenterPage = lazy(() => import('./pages/ReviewCenterPage'));
 const WorkflowsPage = lazy(() => import('./pages/WorkflowsPage'));
@@ -241,6 +242,7 @@ export default function App() {
                 <Route path="/dashboard" element={<DashboardPage />} />
                 <Route path="/contracts" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
                 <Route path="/contracts/new" element={<RequirePermission permission="contract.create"><NewContractPage /></RequirePermission>} />
+                <Route path="/requests" element={<RequirePermission permission="contract_request.read"><RequestsPage /></RequirePermission>} />
                 <Route path="/contracts/:contractId" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
                 <Route path="/contracts/:contractId/:tab" element={<RequirePermission permission="contract.read"><ContractsPage /></RequirePermission>} />
                 <Route path="/approvals" element={<RequirePermission permission="contract.read"><ApprovalsPage /></RequirePermission>} />
@@ -315,6 +317,7 @@ function buildNavigation(t: ReturnType<typeof useTranslation>['t'], can: (permis
       label: t('nav.contractsGroup'),
       items: [
         ...(can('contract.read') ? [{ id: 'contracts', label: t('nav.contracts'), icon: FileText }] : []),
+        ...(can('contract_request.read') ? [{ id: 'requests', label: t('nav.requests'), icon: FilePlus2 }] : []),
       ],
     },
     {
