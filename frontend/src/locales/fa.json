@@ -3,6 +3,36 @@
     "title": "ECLMS Enterprise",
     "subtitle": "مدیریت چرخه حیات قرارداد سازمانی"
   },
+  "workspace": {
+    "tabs": {
+      "overview": "نمای کلی",
+      "document": "متن و نسخه‌ها",
+      "review": "بررسی و هوش مصنوعی",
+      "workflow": "گردش کار",
+      "signature": "امضا",
+      "postAward": "پس از انعقاد",
+      "attachments": "فایل‌ها و دسترسی"
+    },
+    "tree": {
+      "title": "درخت پیگیری قرارداد",
+      "draft": "پیش‌نویس و نسخه‌ها",
+      "review": "بررسی حقوقی و مالی",
+      "approval": "گردش کار و تأییدیه‌ها",
+      "signature": "اجرا و امضا",
+      "postAward": "تعهدات و پس از انعقاد",
+      "done": "انجام‌شده",
+      "pending": "در انتظار",
+      "notStarted": "شروع‌نشده"
+    },
+    "diff": {
+      "title": "مقایسه نسخه‌ها",
+      "baseVersion": "نسخه مبنا",
+      "targetVersion": "نسخه مقصد",
+      "compare": "مقایسه",
+      "pickDifferent": "دو نسخه متفاوت برای مقایسه انتخاب کنید.",
+      "error": "امکان مقایسه نسخه‌ها وجود ندارد"
+    }
+  },
   "nav": {
     "dashboard": "داشبورد",
     "contracts": "قراردادها",

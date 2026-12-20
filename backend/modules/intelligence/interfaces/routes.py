@@ -209,6 +209,11 @@ async def apply_ai_suggestions(contract_id: str, payload: ApplySuggestionsReques
   from backend.modules.contracts.domain.structure import render_structure
 
   actor = await require_permission(request, 'contract.update')
+  policy_repository = request.app.state.container.get_service('contracts.edit-policy.repository')
+  edit_policy = await policy_repository.effective_policy(contract_id=contract_id, organization_id=actor.organization_id, user_id=actor.id)
+  if not edit_policy.get('can_edit'):
+    from backend.core.exceptions import ForbiddenError
+    raise ForbiddenError('This role has no edit permission for this contract')
   contract_service = _service(request, 'contracts.service')
   versions = await contract_service.list_versions(contract_id, organization_id=actor.organization_id)
   active = next((v for v in versions if v.get('is_active')), None)
@@ -231,10 +236,10 @@ async def apply_ai_suggestions(contract_id: str, payload: ApplySuggestionsReques
 
     if node is not None:
       original_body = originals.setdefault(node['id'], node['body'])
-      if suggestion.original_text and not _bodies_match(suggestion.original_text, original_body):
+      if suggestion.original_text and not (_bodies_match(suggestion.original_text, original_body) or _content_contains(original_body, suggestion.original_text)):
         raise _stale_text_error(suggestion.finding_title)
-      before = rich_text_to_plain(original_body)
-      node['body'] = _replace_in_body(original_body, suggestion.original_text, suggestion.suggested_text)
+      before = rich_text_to_plain(node['body'])
+      node['body'] = _replace_in_body(node['body'], suggestion.original_text, suggestion.suggested_text)
       metadata['original_text'] = original_body
       metadata['applied_text'] = suggestion.suggested_text
       metadata['before'] = before
@@ -254,6 +259,12 @@ async def apply_ai_suggestions(contract_id: str, payload: ApplySuggestionsReques
       metadata['before'] = rich_text_to_plain(before)
       metadata['after'] = rich_text_to_plain(suggestion.suggested_text)
     applied.append(metadata)
+
+  if has_structure and not edit_policy.get('can_publish'):
+    changed_ids = policy_repository.changed_node_ids(active_structure, new_structure)
+    if not policy_repository.allows_structure(edit_policy, new_structure, changed_ids):
+      from backend.core.exceptions import ForbiddenError
+      raise ForbiddenError('This role may edit only explicitly classified and governed articles')
 
   updated = await contract_service.update_contract(
     contract_id,
@@ -302,7 +313,7 @@ def _replace_in_body(body_html: str, original_text: str, suggested_text: str) ->
     updated = plain.replace(original, suggested_text, 1)
     paragraphs = [p.strip() for p in updated.split('\n') if p.strip()]
     return ''.join(f'<p>{sanitize_rich_text(p)}</p>' for p in paragraphs)
-  return suggestion
+  return body_html
 
 
 def _replace_span(content: str, original_text: str, suggested_text: str) -> str:

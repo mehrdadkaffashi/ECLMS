@@ -3,6 +3,36 @@
     "title": "ECLMS Enterprise",
     "subtitle": "Enterprise Contract Lifecycle Management"
   },
+  "workspace": {
+    "tabs": {
+      "overview": "Overview",
+      "document": "Document & Versions",
+      "review": "Review & AI",
+      "workflow": "Workflow",
+      "signature": "Signature",
+      "postAward": "Post-Award",
+      "attachments": "Files & Access"
+    },
+    "tree": {
+      "title": "Contract Lifecycle Tree",
+      "draft": "Draft & Versions",
+      "review": "Legal & Finance Review",
+      "approval": "Workflow & Approvals",
+      "signature": "Execution & Signature",
+      "postAward": "Obligations & Post-Award",
+      "done": "Done",
+      "pending": "Pending",
+      "notStarted": "Not started"
+    },
+    "diff": {
+      "title": "Compare Versions",
+      "baseVersion": "Base version",
+      "targetVersion": "Target version",
+      "compare": "Compare",
+      "pickDifferent": "Select two different versions to compare.",
+      "error": "Unable to compare versions"
+    }
+  },
   "nav": {
     "dashboard": "Dashboard",
     "contracts": "Contracts",

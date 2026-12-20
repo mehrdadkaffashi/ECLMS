@@ -169,7 +169,7 @@ class ContractReviewService:
     # assignment still open, are both invalid outcomes.
     async with unit_of_work():
       updated = await self._contracts.update_contract(
-        contract_id, content=new_content, organization_id=organization_id,
+        contract_id, content=new_content, structure=[], organization_id=organization_id,
       )
       await self._repository.decide(feedback_id, 'ACCEPTED', organization_id=organization_id)
       # A new official version supersedes the reviewed one; any parallel

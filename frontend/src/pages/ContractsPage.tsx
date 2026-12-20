@@ -15,7 +15,7 @@ import type { Contract, ContractTemplate, Workflow } from '../types/api';
 export default function ContractsPage() {
   const { t, i18n } = useTranslation();
   const navigate = useNavigate();
-  const { contractId: routeContractId } = useParams<{ contractId?: string }>();
+  const { contractId: routeContractId, tab: routeTab } = useParams<{ contractId?: string; tab?: string }>();
   const { headers, contracts, refreshContracts, templates, refreshTemplates, selectedContractId, setSelectedContractId, startWorkflow, user } = useApp();
   const activeContractId = routeContractId || selectedContractId;
 
@@ -174,6 +174,8 @@ export default function ContractsPage() {
     return (
       <ContractPanel
         contractId={activeContractId}
+        initialTab={routeTab}
+        onTabChange={(nextTab) => navigate(`/contracts/${activeContractId}/${nextTab}`, { replace: true })}
         headers={headers}
         onClose={closeContractDetail}
         onUpdated={refreshContracts}
