@@ -143,13 +143,14 @@ cd frontend && npm run lint && npm run build   # frontend lint + typecheck + bui
 
 The coverage gate in `pyproject.toml` is a ratchet — raise it as coverage
 improves, never lower it. History in `metrics/Coverage.md`; do not treat old
-test counts or historical percentages as current evidence. The frontend has no
-tests yet (`docs/29_Remediation_Roadmap.md` item 10.8).
+test counts or historical percentages as current evidence. Frontend unit tests
+run via Vitest (`cd frontend && npm test`; 19 files / 41 tests passing as of
+Phase 0) alongside Playwright E2E specs in `frontend/e2e/`.
 
-CI runs six jobs on every push (`.github/workflows/ci.yml`): backend
+CI runs seven jobs on every push (`.github/workflows/ci.yml`): backend
 (ruff + pytest + coverage gate), migrations (PostgreSQL upgrade/downgrade
-round-trip), frontend (lint + typecheck + build), dependency audit, CodeQL, and
-Docker build for both images.
+round-trip), redis (durable transport integration), frontend (lint + typecheck +
+build), dependency audit, CodeQL, and Docker build for both images.
 
 ## Project Layout
 
@@ -176,16 +177,19 @@ metrics/          Measured coverage
 
 ## Documentation
 
-- **`docs/29_Remediation_Roadmap.md`** — current completion assessment, the phased
-  plan, and the register of documentation-vs-code contradictions. **Start here.**
-- `docs/11_Functional_Requirements.md` — 105 requirements, each marked
-  Implemented / Partial / Not implemented with its evidence
-- `DEPLOYMENT.md` — runtime topology, environment reference, operations, and the
-  known security gaps
+- **`docs/UX_FLOW_SPEC.md`** — locked 62-point V1 enterprise UX, workflow,
+  localization, security, and incremental UI roadmap. **Start here.**
+- **`docs/29_Remediation_Roadmap.md`** — remediation history and baseline
+  register.
+- `docs/11_Functional_Requirements.md` — functional requirements mapped to code
+- `docs/07_Roles.md` & `docs/28_Contract_Manager_Workflow.md` — role baseline and
+  core contract manager workflow
+- `DEPLOYMENT.md` — runtime topology, environment reference, and operations
 - `CONTRIBUTING.md` — the non-negotiables and why each exists
-- `quality/Release_Readiness.md` — the release gate and its evidence rule
+- `quality/Release_Readiness.md` — release gate and evidence rule
 - `quality/Definition_of_Done.md` — what "done" means here
-- `architecture/ADR/` — ADR-001 to ADR-008
+- `architecture/ADR/` — ADR-001 to ADR-009
+- `docs/archive/` — historical constitution, superseded specs, and meta drafts
 - `metrics/Coverage.md` — measured coverage and its history
 - `PROJECT_STATE.md` — phase-by-phase implementation status
 - `SESSION_LOG.md` — development history with decisions and verification output

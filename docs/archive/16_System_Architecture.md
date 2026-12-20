@@ -807,43 +807,6 @@ Each version contains:
 
 ---
 
-# 10.4 Subscription-Based Resource Model
-
-The system supports multiple resource subscriptions:
-
-Example:
-
-* Electricity Subscription A
-* Electricity Subscription B
-* Gas Subscription A
-* Water Subscription A
-
----
-
-## 10.4.1 Subscription Entity
-
-Each subscription includes:
-
-* Subscription ID
-* Type (Gas / Water / Electricity)
-* Meter information
-* Location
-* Contract linkage
-* Consumption records
-
----
-
-## 10.4.2 Aggregation Requirement
-
-System must support:
-
-* Per-subscription analytics
-* Aggregated organizational totals
-* Cross-subscription comparison
-* Time-series analysis
-
----
-
 # 10.5 Workflow Data Model
 
 Workflow data is separated from business data.
