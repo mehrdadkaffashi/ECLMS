@@ -49,6 +49,7 @@ export default function DashboardTab({ reporting, reportingError = null, riskOve
   const recentNotifications = notifications.slice(0, 5);
   const stateEntries = Object.entries(contractReport.by_state || {}) as [string, number][];
   const maxStateCount = Math.max(1, ...stateEntries.map(([, value]) => value));
+  const currencyEntries = Object.entries(financeReport.by_currency || {});
   const paid = financeReport.paid || 0;
   const exposure = financeReport.active_exposure || 0;
   const totalValue = financeReport.total_value || paid + exposure || 1;
@@ -117,13 +118,25 @@ export default function DashboardTab({ reporting, reportingError = null, riskOve
         <div style={card}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}><div><h3 style={{ margin: 0, fontSize: '15px' }}>{t('dashboard.financialExposure')}</h3><p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '12px' }}>{t('dashboard.financialDescription')}</p></div><Wallet size={18} color="#0891b2" /></div>
           <div style={{ height: '13px', background: '#e0f2fe', borderRadius: '10px', overflow: 'hidden', display: 'flex', margin: '18px 0' }}><div style={{ width: `${Math.min(100, (paid / totalValue) * 100)}%`, background: '#22c55e' }} /><div style={{ flex: 1, background: '#f59e0b' }} /></div>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}><div><span style={{ display: 'block', color: '#64748b', fontSize: '11px' }}>{t('dashboard.totalPaid')}</span><strong style={{ color: '#166534', fontSize: '18px' }}>${paid.toLocaleString()}</strong></div><div><span style={{ display: 'block', color: '#64748b', fontSize: '11px' }}>{t('dashboard.activeExposure')}</span><strong style={{ color: '#b45309', fontSize: '18px' }}>${exposure.toLocaleString()}</strong></div></div>
+          {currencyEntries.length > 0 ? (
+            <div style={{ display: 'grid', gap: '8px' }}>
+              {currencyEntries.map(([code, bucket]) => (
+                <div key={code} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '13px', padding: '6px 8px', borderRadius: '8px', background: 'var(--color-bg)' }}>
+                  <strong>{code}</strong>
+                  <span style={{ color: '#166534' }}>{t('dashboard.totalPaid')}: {bucket.paid.toLocaleString()}</span>
+                  <span style={{ color: '#b45309' }}>{t('dashboard.activeExposure')}: {bucket.active_exposure.toLocaleString()}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}><div><span style={{ display: 'block', color: '#64748b', fontSize: '11px' }}>{t('dashboard.totalPaid')}</span><strong style={{ color: '#166534', fontSize: '18px' }}>{paid.toLocaleString()}</strong></div><div><span style={{ display: 'block', color: '#64748b', fontSize: '11px' }}>{t('dashboard.activeExposure')}</span><strong style={{ color: '#b45309', fontSize: '18px' }}>{exposure.toLocaleString()}</strong></div></div>
+          )}
         </div>
       </section>
 
       <section style={{ ...card, marginTop: '18px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px' }}><div><h3 style={{ margin: 0, fontSize: '15px' }}>{t('dashboard.portfolioMomentum')}</h3><p style={{ margin: '4px 0 0', color: '#64748b', fontSize: '12px' }}>{t('dashboard.momentumDescription')}</p></div><TrendingUp size={18} color="#0891b2" /></div>
-        {trends.length === 0 ? <div style={{ color: '#94a3b8', fontSize: '12px', padding: '18px 0' }}>{t('dashboard.trendData')}</div> : <div style={{ display: 'grid', gridTemplateColumns: `repeat(${trends.length}, minmax(40px, 1fr))`, gap: '10px', alignItems: 'end', minHeight: '145px' }}>{trends.map(item => <div key={item.month} style={{ display: 'flex', flexDirection: 'column', gap: '7px', alignItems: 'center', height: '100%' }}><div style={{ display: 'flex', alignItems: 'end', gap: '3px', height: '92px', width: '100%', justifyContent: 'center' }}><div title={`${item.contracts_created} contracts created`} style={{ width: '9px', height: `${Math.max(5, (item.contracts_created / maxTrendValue) * 92)}px`, background: '#6366f1', borderRadius: '4px 4px 1px 1px' }} /><div title={`${item.obligations_due} obligations due`} style={{ width: '9px', height: `${Math.max(5, (item.obligations_due / maxTrendValue) * 92)}px`, background: '#f59e0b', borderRadius: '4px 4px 1px 1px' }} /></div><span style={{ fontSize: '10px', color: '#64748b' }}>{item.month.slice(5)}</span><span style={{ fontSize: '10px', color: '#94a3b8' }}>${Math.round(item.payments_scheduled).toLocaleString()}</span></div>)}</div>}
+        {trends.length === 0 ? <div style={{ color: '#94a3b8', fontSize: '12px', padding: '18px 0' }}>{t('dashboard.trendData')}</div> : <div style={{ display: 'grid', gridTemplateColumns: `repeat(${trends.length}, minmax(40px, 1fr))`, gap: '10px', alignItems: 'end', minHeight: '145px' }}>{trends.map(item => <div key={item.month} style={{ display: 'flex', flexDirection: 'column', gap: '7px', alignItems: 'center', height: '100%' }}><div style={{ display: 'flex', alignItems: 'end', gap: '3px', height: '92px', width: '100%', justifyContent: 'center' }}><div title={`${item.contracts_created} contracts created`} style={{ width: '9px', height: `${Math.max(5, (item.contracts_created / maxTrendValue) * 92)}px`, background: '#6366f1', borderRadius: '4px 4px 1px 1px' }} /><div title={`${item.obligations_due} obligations due`} style={{ width: '9px', height: `${Math.max(5, (item.obligations_due / maxTrendValue) * 92)}px`, background: '#f59e0b', borderRadius: '4px 4px 1px 1px' }} /></div><span style={{ fontSize: '10px', color: '#64748b' }}>{item.month.slice(5)}</span><span style={{ fontSize: '10px', color: '#94a3b8' }}>{Math.round(item.payments_scheduled).toLocaleString()}</span></div>)}</div>}
         <div style={{ display: 'flex', gap: '15px', marginTop: '12px', fontSize: '11px', color: '#64748b' }}><span><i style={{ display: 'inline-block', width: '8px', height: '8px', background: '#6366f1', borderRadius: '2px', marginRight: '5px' }} />{t('dashboard.contractsCreated')}</span><span><i style={{ display: 'inline-block', width: '8px', height: '8px', background: '#f59e0b', borderRadius: '2px', marginRight: '5px' }} />{t('dashboard.obligationsDue')}</span><span><i style={{ display: 'inline-block', width: '8px', height: '8px', background: '#22c55e', borderRadius: '2px', marginRight: '5px' }} />{t('dashboard.paymentValue')}</span></div>
       </section>
 

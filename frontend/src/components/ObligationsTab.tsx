@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Plus, RefreshCw, X, CheckCircle2, AlertCircle, Download, Search } from 'lucide-react';
 import { api } from '../api';
-import { downloadAuthenticated } from '../download';
+import { exportCsv } from '../utils/csv';
+import { formatLocaleDate } from '../utils/date';
 
 interface Props {
   headers: Record<string, string>;
@@ -29,6 +31,7 @@ const st = (s: string) => {
 };
 
 export default function ObligationsTab({ headers, contracts = [] }: Props) {
+  const { i18n } = useTranslation();
   const [obligations, setObligations] = useState<Obligation[]>([]);
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState('');
@@ -44,6 +47,7 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
+    setError('');
     try {
       const q = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
       const data = await api<{ items: Obligation[] }>(`/api/v1/obligations${q}`, {}, headers);
@@ -99,6 +103,14 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
     return matchesStatus && (!q || o.description.toLowerCase().includes(q) || o.status.toLowerCase().includes(q) || contractTitle(o.contract_id).toLowerCase().includes(q));
   });
 
+  const exportObligations = () => {
+    exportCsv(
+      'obligations.csv',
+      ['Contract', 'Description', 'Status', 'Due Date', 'Completed At'],
+      visible.map(o => [contractTitle(o.contract_id), o.description, o.status, o.due_date, o.completed_at || '']),
+    );
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
@@ -111,7 +123,7 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
             <option value="">All statuses</option>
             <option>OPEN</option><option>OVERDUE</option><option>COMPLETED</option><option>CANCELLED</option>
           </select>
-          <button onClick={() => downloadAuthenticated('/api/v1/reporting/export.csv', headers, 'eclms-report.csv')} style={btn('outline')}><Download size={14} /> Export CSV</button>
+          <button onClick={exportObligations} style={btn('outline')}><Download size={14} /> Export CSV</button>
           <button onClick={sweep} style={btn('outline')}>Sweep Overdue</button>
           <button onClick={() => load()} style={btn('outline')}><RefreshCw size={14} /> Refresh</button>
         </div>
@@ -146,8 +158,8 @@ export default function ObligationsTab({ headers, contracts = [] }: Props) {
                     <div>
                       <div style={{ fontWeight: 600, color: '#0f172a' }}>{o.description}</div>
                       <div style={{ fontSize: '12px', color: '#64748b' }}>
-                        Contract: {contractTitle(o.contract_id)} · Due {new Date(o.due_date).toLocaleDateString()}
-                        {o.completed_at ? ` · Completed ${new Date(o.completed_at).toLocaleDateString()}` : ''}
+                        Contract: <a href={`#/contracts/${o.contract_id}/post-award`} style={{ color: 'var(--color-accent)', textDecoration: 'none', fontWeight: 600 }}>{contractTitle(o.contract_id)}</a> · Due {formatLocaleDate(o.due_date, i18n.language)}
+                        {o.completed_at ? ` · Completed ${formatLocaleDate(o.completed_at, i18n.language)}` : ''}
                       </div>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>

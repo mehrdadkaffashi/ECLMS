@@ -1,7 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import { Plus, RefreshCw, X, CheckCircle2, AlertCircle, Download, Search } from 'lucide-react';
 import { api } from '../api';
-import { downloadAuthenticated } from '../download';
+import { exportCsv } from '../utils/csv';
+import { formatLocaleDate } from '../utils/date';
 
 interface Props {
   headers: Record<string, string>;
@@ -40,6 +42,7 @@ const st = (s: string) => {
 };
 
 export default function FinancesTab({ headers, contracts = [] }: Props) {
+  const { i18n } = useTranslation();
   const [commitments, setCommitments] = useState<Commitment[]>([]);
   const [payments, setPayments] = useState<Record<string, Payment[]>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
@@ -49,7 +52,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
 
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
-  const [currency, setCurrency] = useState('USD');
+  const [currency, setCurrency] = useState('IRR');
   const [contractId, setContractId] = useState('');
 
   const [pAmount, setPAmount] = useState('');
@@ -61,6 +64,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
+    setError('');
     try {
       const data = await api<{ items: Commitment[] }>('/api/v1/finances/commitments', {}, headers);
       setCommitments(data.items || []);
@@ -149,6 +153,24 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
     return !q || c.description.toLowerCase().includes(q) || c.status.toLowerCase().includes(q) || contractTitle(c.contract_id).toLowerCase().includes(q);
   });
 
+  const currencyTotals = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const c of visible) {
+      if (c.status === 'CANCELLED') continue;
+      const code = (c.currency || 'IRR').toUpperCase();
+      totals.set(code, (totals.get(code) || 0) + (Number(c.amount) || 0));
+    }
+    return [...totals.entries()];
+  }, [visible]);
+
+  const exportCommitments = () => {
+    exportCsv(
+      'finances-commitments.csv',
+      ['Contract', 'Description', 'Amount', 'Currency', 'Status'],
+      visible.map(c => [contractTitle(c.contract_id), c.description, c.amount, c.currency, c.status]),
+    );
+  };
+
   return (
     <div>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
@@ -158,7 +180,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
         </div>
         <div style={{ display: 'flex', gap: '10px' }}>
           <button onClick={sweep} style={btn('outline')}>Sweep Overdue</button>
-          <button onClick={() => downloadAuthenticated('/api/v1/reporting/export.csv', headers, 'eclms-report.csv')} style={btn('outline')}><Download size={14} /> Export CSV</button>
+          <button onClick={exportCommitments} style={btn('outline')}><Download size={14} /> Export CSV</button>
           <button onClick={() => load()} style={btn('outline')}><RefreshCw size={14} /> Refresh</button>
         </div>
       </div>
@@ -174,6 +196,16 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
         />
       </div>
 
+      {currencyTotals.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '14px' }}>
+          {currencyTotals.map(([code, total]) => (
+            <span key={code} style={{ background: 'var(--color-accent-soft)', color: 'var(--color-accent)', padding: '5px 11px', borderRadius: '999px', fontSize: '12px', fontWeight: 700 }}>
+              {code}: {total.toLocaleString()}
+            </span>
+          ))}
+        </div>
+      )}
+
       {error && <div style={banner('#fee2e2', '#991b1b')}><AlertCircle size={16} /> {error}</div>}
       {msg && <div style={banner('#dcfce7', '#166534')}><CheckCircle2 size={16} /> {msg}</div>}
 
@@ -188,22 +220,26 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
               const ps = payments[c.id] ?? [];
               return (
               <div key={c.id} style={card()}>
-                <button
-                  type="button"
-                  aria-label={`Toggle commitment ${c.description}`}
-                  aria-expanded={Boolean(expanded[c.id])}
-                  style={{ display: 'flex', width: '100%', border: 0, padding: 0, background: 'transparent', textAlign: 'left', justifyContent: 'space-between', alignItems: 'center', cursor: 'pointer' }}
-                  onClick={() => toggle(c.id)}
-                >
-                  <div>
-                    <div style={{ fontWeight: 600, color: '#0f172a' }}>{c.description}</div>
-                    <div style={{ fontSize: '12px', color: '#64748b' }}>Contract: {contractTitle(c.contract_id)}</div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px' }}>
+                  <div style={{ minWidth: 0 }}>
+                    <button
+                      type="button"
+                      aria-label={`Toggle commitment ${c.description}`}
+                      aria-expanded={Boolean(expanded[c.id])}
+                      style={{ border: 0, padding: 0, background: 'transparent', textAlign: 'start', fontWeight: 600, color: '#0f172a', fontSize: '14px', cursor: 'pointer' }}
+                      onClick={() => toggle(c.id)}
+                    >
+                      {c.description}
+                    </button>
+                    <div style={{ fontSize: '12px', color: '#64748b', marginTop: '2px' }}>
+                      Contract: <a href={`#/contracts/${c.contract_id}/post-award`} style={{ color: 'var(--color-accent)', textDecoration: 'none', fontWeight: 600 }}>{contractTitle(c.contract_id)}</a>
+                    </div>
                   </div>
-                  <div style={{ textAlign: 'right' }}>
+                  <div style={{ textAlign: 'end', flexShrink: 0 }}>
                     <div style={{ fontSize: '16px', fontWeight: 700, color: '#0f172a' }}>{c.currency} {Number(c.amount).toLocaleString()}</div>
                     <span style={pill(c.status)}>{c.status}</span>
                   </div>
-                </button>
+                </div>
 
                 {expanded[c.id] && (
                   <div style={{ marginTop: '16px', borderTop: '1px solid #f1f5f9', paddingTop: '14px' }}>
@@ -226,7 +262,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
                         <div key={p.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 10px', borderRadius: '6px', border: '1px solid #e2e8f0', marginBottom: '6px', background: '#f8fafc' }}>
                           <div>
                             <span style={{ fontWeight: 600, fontSize: '13px' }}>{c.currency} {Number(p.amount).toLocaleString()}</span>
-                            <span style={{ color: '#64748b', fontSize: '12px', marginLeft: '8px' }}>due {new Date(p.due_date).toLocaleDateString()}</span>
+                            <span style={{ color: '#64748b', fontSize: '12px', marginInlineStart: '8px' }}>due {formatLocaleDate(p.due_date, i18n.language)}</span>
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <span style={pill(p.status)}>{p.status}</span>
@@ -276,7 +312,7 @@ export default function FinancesTab({ headers, contracts = [] }: Props) {
                 <div style={{ flex: 1 }}>
                   <label style={label()}>Currency
                     <select value={currency} onChange={e => setCurrency(e.target.value)} style={{ ...input(), display: 'block', background: '#fff', marginTop: '4px' }}>
-                      <option>USD</option><option>EUR</option><option>GBP</option>
+                      <option>IRR</option><option>IRT</option><option>USD</option><option>EUR</option><option>AED</option><option>GBP</option>
                     </select>
                   </label>
                 </div>

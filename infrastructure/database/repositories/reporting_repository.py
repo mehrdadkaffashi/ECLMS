@@ -180,6 +180,49 @@ class SqlReportingRepository:
         )
       )) or 0.0
 
+      # Separate totals by currency so mixed currencies are never summed silently (UX spec Q54).
+      by_currency: dict[str, dict[str, float]] = {}
+      exp_rows = (
+        await session.execute(
+          select(
+            FinanceCommitmentModel.currency,
+            func.coalesce(func.sum(FinanceCommitmentModel.amount), 0.0),
+          )
+          .where(
+            FinanceCommitmentModel.organization_id == organization_id,
+            FinanceCommitmentModel.status == 'OPEN',
+          )
+          .group_by(FinanceCommitmentModel.currency)
+        )
+      ).all()
+      for curr, amount in exp_rows:
+        code = (curr or 'IRR').upper()
+        by_currency.setdefault(code, {'total_value': 0.0, 'paid': 0.0, 'active_exposure': 0.0})
+        by_currency[code]['active_exposure'] = round(float(amount), 2)
+
+      pay_rows = (
+        await session.execute(
+          select(
+            FinanceCommitmentModel.currency,
+            FinancePaymentModel.status,
+            func.coalesce(func.sum(FinancePaymentModel.amount), 0.0),
+          )
+          .join(FinanceCommitmentModel, FinanceCommitmentModel.id == FinancePaymentModel.commitment_id)
+          .where(
+            FinancePaymentModel.organization_id == organization_id,
+            FinancePaymentModel.status != 'CANCELLED',
+          )
+          .group_by(FinanceCommitmentModel.currency, FinancePaymentModel.status)
+        )
+      ).all()
+      for curr, status, amount in pay_rows:
+        code = (curr or 'IRR').upper()
+        bucket = by_currency.setdefault(code, {'total_value': 0.0, 'paid': 0.0, 'active_exposure': 0.0})
+        val = float(amount)
+        bucket['total_value'] = round(bucket['total_value'] + val, 2)
+        if status == 'PAID':
+          bucket['paid'] = round(bucket['paid'] + val, 2)
+
       return {
         'total_value': round(float(total_value), 2),
         'paid': round(float(paid), 2),
@@ -187,6 +230,7 @@ class SqlReportingRepository:
         'total_payments': total_payments,
         'overdue_payments': overdue_payments,
         'active_exposure': round(float(active_exposure), 2),
+        'by_currency': by_currency,
       }
 
   async def portfolio_trends(self, *, organization_id: str, months: int = 6) -> list[dict]:

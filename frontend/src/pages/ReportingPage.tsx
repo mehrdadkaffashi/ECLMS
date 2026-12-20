@@ -150,16 +150,20 @@ function ReportingCards({ reporting, t }: { reporting: ReportingOverview; t: (ke
           <h3 style={{ fontSize: '16px', margin: 0, display: 'flex', alignItems: 'center', gap: '8px', color: '#0f172a' }}>
             <Activity size={18} color="#7c3aed" /> {t('page.reporting.financialExposure')}
           </h3>
-          <span style={{ fontSize: '20px', fontWeight: 700, color: '#7c3aed' }}>${(reporting.finances?.total_value || 0).toLocaleString()} Value</span>
+          <span style={{ fontSize: '18px', fontWeight: 700, color: '#7c3aed' }}>
+            {Object.keys(reporting.finances?.by_currency || {}).length === 1
+              ? `${Object.keys(reporting.finances?.by_currency || {})[0]} ${(reporting.finances?.total_value || 0).toLocaleString()}`
+              : (reporting.finances?.total_value || 0).toLocaleString()}
+          </span>
         </div>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px', marginBottom: '16px' }}>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
             <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.totalPaid')}</div>
-            <div style={{ fontSize: '18px', fontWeight: 700, color: '#166534', marginTop: '4px' }}>${(reporting.finances?.paid || 0).toLocaleString()}</div>
+            <div style={{ fontSize: '18px', fontWeight: 700, color: '#166534', marginTop: '4px' }}>{(reporting.finances?.paid || 0).toLocaleString()}</div>
           </div>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
             <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.activeExposure')}</div>
-            <div style={{ fontSize: '18px', fontWeight: 700, color: '#d97706', marginTop: '4px' }}>${(reporting.finances?.active_exposure || 0).toLocaleString()}</div>
+            <div style={{ fontSize: '18px', fontWeight: 700, color: '#d97706', marginTop: '4px' }}>{(reporting.finances?.active_exposure || 0).toLocaleString()}</div>
           </div>
           <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
             <div style={{ fontSize: '11px', color: '#64748b', fontWeight: 600 }}>{t('page.reporting.completionRate')}</div>
@@ -168,6 +172,15 @@ function ReportingCards({ reporting, t }: { reporting: ReportingOverview; t: (ke
             </div>
           </div>
         </div>
+        {Object.keys(reporting.finances?.by_currency || {}).length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+            {Object.entries(reporting.finances?.by_currency || {}).map(([code, bucket]) => (
+              <span key={code} style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '12px', fontSize: '12px', color: '#334155' }}>
+                <strong>{code}</strong>: {(bucket.active_exposure || 0).toLocaleString()} open / {(bucket.paid || 0).toLocaleString()} paid
+              </span>
+            ))}
+          </div>
+        )}
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: '#64748b', background: '#f8fafc', padding: '8px 12px', borderRadius: '6px' }}>
           <span>{t('page.reporting.scheduledInstallments')}: <strong>{reporting.finances?.total_payments || 0}</strong></span>
           <span>{t('page.reporting.overduePayments')}: <strong style={{ color: reporting.finances?.overdue_payments ? '#dc2626' : '#166534' }}>{reporting.finances?.overdue_payments || 0}</strong></span>

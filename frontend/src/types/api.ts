@@ -43,6 +43,7 @@ export interface ReportingFinanceOverview {
   overdue_amount: number;
   overdue_payments?: number;
   payment_completion_rate?: number;
+  by_currency?: Record<string, { total_value: number; paid: number; active_exposure: number }>;
 }
 
 export interface ReportingOverview {
